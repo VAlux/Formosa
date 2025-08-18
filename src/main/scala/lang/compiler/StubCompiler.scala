@@ -2,10 +2,12 @@ package lang.compiler
 
 import lang.BlockDef
 
+import scala.concurrent.ExecutionContext
+
 object StubCompiler extends Compiler:
   import scala.concurrent.Future
 
-  override def generateWAT(block: BlockDef): Future[String] =
+  override def generateWAT(block: BlockDef)(using ExecutionContext): Future[String] =
     // Very naive adder if there are exactly two i32 inputs.
     val fnBody =
       if block.inputs.size == 2

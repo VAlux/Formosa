@@ -2,8 +2,7 @@ package lang.compiler
 
 import lang.BlockDef
 
-import scala.concurrent.Future
-
+import scala.concurrent.{ExecutionContext, Future}
 
 trait Compiler:
-  def generateWAT(block: BlockDef): Future[String]
+  def generateWAT(block: BlockDef)(using ExecutionContext): Future[String]
