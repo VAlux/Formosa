@@ -2,22 +2,22 @@ package lang.compiler
 
 import lang.assembler.WasmAssembler
 import lang.runtime.GraalWasmRunner
-import lang.{BlockDef, BlockState}
+import lang.{Block, BlockDef, BlockState}
 
 import scala.concurrent.{ExecutionContext, Future}
 
 object Crystalliser:
-
-  def crystallise(block: BlockDef, compiler: Compiler, asm: WasmAssembler)(using ExecutionContext): Future[BlockDef] =
+  def crystallise(blockDef: BlockDef, compiler: Compiler, asm: WasmAssembler)(using ExecutionContext): Future[Block] =
     for
-      wat <- compiler.generateWAT(block)
+      wat <- compiler.generateWAT(blockDef)
       bytes <- Future(asm.watToWasm(wat))
-      examplesPassed = runExamples(block, bytes)
+      examplesPassed = runExamples(blockDef, bytes)
     yield
-      if examplesPassed then {
-        println(s"✓ All examples passed for block: ${block.name}")
-        block.copy(state = BlockState.Crystallized, wat = Some(wat), wasmBytes = Some(bytes))
-      } else sys.error(s"Tests failed for block: ${block.name}")
+      if examplesPassed then
+        println(s"✓ All examples passed for block: ${blockDef.name}")
+        blockDef.copy(state = BlockState.Crystallized)
+        Block(blockDef, wat = wat, wasmBytes = bytes)
+      else sys.error(s"Tests failed for block: ${blockDef.name}")
 
   private def runExamples(block: BlockDef, bytes: Array[Byte]): Boolean =
     block.examples.forall { ex =>

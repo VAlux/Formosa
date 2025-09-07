@@ -2,7 +2,7 @@ package lang
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.{BlockDef, Example, Port, Program}
+import lang.{BlockDef, Example, Port, ProgramDef}
 
 object Parser:
   private def nl[$: P]: P[Unit] = P(("\r\n" | "\n").rep(1))
@@ -52,9 +52,9 @@ object Parser:
       yield BlockDef(name, inputs, output.head, desc, ex)
     )
 
-  private def parser[$: P]: P[Program] = P(block.rep()).map(blocks => Program(blocks.toList))
+  private def parser[$: P]: P[ProgramDef] = P(block.rep()).map(blocks => ProgramDef(blocks.toList))
 
-  def parseProgram(src: String): Program =
+  def parseProgramDef(src: String): ProgramDef =
     parse(src, p => parser(using p)) match
       case Parsed.Success(b, _) => b
       case f: Parsed.Failure    => sys.error(f.msg)

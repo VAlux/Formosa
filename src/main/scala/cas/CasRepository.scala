@@ -1,6 +1,6 @@
 package cas
 
-import lang.BlockDef
+import lang.{Block, BlockDef}
 import ujson.{Arr, Obj}
 
 import java.nio.file.{Files, Path}
@@ -10,7 +10,7 @@ import scala.io.Source
 import scala.util.Using
 
 final case class VersionRef(digest: String)
-final case class Snapshot(block: BlockDef, wat: String, wasm: Array[Byte], metadata: Obj)
+final case class Snapshot(block: Block, metadata: Obj)
 
 class CasRepository(private val root: Path):
   private val cas = root.resolve("sha256")
@@ -29,9 +29,9 @@ class CasRepository(private val root: Path):
 
     if !Files.exists(dir) then
       Files.createDirectories(dir)
-      Files.writeString(dir.resolve("block.md"), renderBlock(snapshot.block))
-      Files.writeString(dir.resolve("block.wat"), snapshot.wat)
-      Files.write(dir.resolve("block.wasm"), snapshot.wasm)
+      Files.writeString(dir.resolve("block.md"), snapshot.block.show())
+      Files.writeString(dir.resolve("block.wat"), snapshot.block.wat)
+      Files.write(dir.resolve("block.wasm"), snapshot.block.wasmBytes)
       Files.writeString(dir.resolve("metadata.json"), snapshot.metadata.render(2))
 
     appendHistory(blockId, ref, snapshot)
@@ -49,7 +49,7 @@ class CasRepository(private val root: Path):
         .toList
     }.getOrElse(List.empty[(String, String)])
 
-  def pin(blockId: String, ref: String): Unit =
+  private def pin(blockId: String, ref: String): Unit =
     val json = if Files.exists(lock) then ujson.read(Files.readString(lock)) else Obj()
     json(blockId) = ref
     Files.writeString(lock, json.render(2))
@@ -66,8 +66,8 @@ class CasRepository(private val root: Path):
     val line = Obj(
       "ref" -> ref,
       "timestamp" -> Instant.now.toString,
-      "wat" -> Obj("size" -> s.wat.length, "sha256" -> sha256Hex(s.wat.getBytes("UTF-8"))),
-      "wasm" -> Obj("size" -> s.wasm.length, "sha256" -> sha256Hex(s.wasm)),
+      "wat" -> Obj("size" -> s.block.wat.length, "sha256" -> sha256Hex(s.block.wat.getBytes("UTF-8"))),
+      "wasm" -> Obj("size" -> s.block.wasmBytes.length, "sha256" -> sha256Hex(s.block.wasmBytes)),
       "toolchain" -> s.metadata("toolchain")
     ).render()
     val f = history.resolve(s"$blockId.log")
@@ -80,9 +80,9 @@ class CasRepository(private val root: Path):
 
   private def sha256Hex(s: Snapshot): String =
     val md = MessageDigest.getInstance("SHA-256")
-    md.update(normalizeBlock(s.block).getBytes("UTF-8"))
-    md.update(s.wat.getBytes("UTF-8"))
-    md.update(s.wasm)
+    md.update(normalizeBlock(s.block.definition).getBytes("UTF-8"))
+    md.update(s.block.wat.getBytes("UTF-8"))
+    md.update(s.block.wasmBytes)
     bytesToHex(md.digest)
 
   private def sha256Hex(bytes: Array[Byte]): String =
@@ -93,12 +93,12 @@ class CasRepository(private val root: Path):
   private def bytesToHex(bs: Array[Byte]) =
     bs.map(b => f"$b%02x").mkString
 
+  // stable textual form (avoid whitespace diffs in digest)
   private def normalizeBlock(b: BlockDef): String =
-    // stable textual form (avoid whitespace diffs in digest)
     Obj(
       "name" -> b.name,
       "inputs" -> Arr.from(b.inputs.map(p => Obj("n" -> p.name, "t" -> p.tpe))),
-      "outputs" -> Arr.from(b.outputs.map(p => Obj("n" -> p.name, "t" -> p.tpe))),
+      "output" -> Obj("n" -> b.output.name, "t" -> b.output.tpe),
       "desc" -> b.description.trim,
-      "examples" -> Arr.from(b.examples.map(e => Obj("args" -> e.args, "exp" -> e.expected)))
+      "examples" -> Arr.from(b.examples.map(e => Obj("args" -> e.args, "exp" -> e.value)))
     ).render()
