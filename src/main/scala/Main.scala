@@ -1,46 +1,65 @@
-import cas.{BlockStorage, CasRepository}
-import http.{OpenAIApiClient, OpenAIClientConfig}
-import lang.assembler.Wat2WasmBundledAssembler
-import lang.compiler.{Crystalliser, LLMCompiler}
-import lang.{Block, Parser, Program}
+import http.OpenAIClientConfig
+import lang.compiler.Crystalliser
+import lang.{Block, Parser, Program, ProgramDef}
 
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 import scala.concurrent.{Await, ExecutionContext}
 
 object Main:
-  def main(args: Array[String]): Unit =
-    if args.length != 1 then
-      System.err.println("Usage: run <program.md>")
-      sys.exit(1)
-
-    given ExecutionContext = ExecutionContext.global
-
-    val localClientConfig = OpenAIClientConfig(
+  val core = Core(
+    OpenAIClientConfig(
       baseUrl = "http://localhost:11434/v1",
       apiKey = null,
-      model = "gpt-oss:20b",
+      model = "codellama:34b",
       timeoutSeconds = 3000
     )
+  )
 
-    val casRepository = CasRepository(Paths.get(".formosa"))
-    val blockStorage = BlockStorage(casRepository)
-    val source = Files.readString(Path.of(args(0)))
+  private def runFile(file: String): Unit = {
+    given ExecutionContext = ExecutionContext.global
+
+    val source = Files.readString(Path.of(file))
     val program = Parser.parseProgramDef(source)
-    val assembler = Wat2WasmBundledAssembler()
-    val client = OpenAIApiClient(localClientConfig)
-    val compiler = LLMCompiler(client)
 
-    val crystallised = program.blocks.foldLeft(List.empty[Block]) { (acc, blockDef) =>
+    program.flows
+      .find(_.name.toLowerCase() == "main")
+      .foreach(mainFlow => {
+        println(s"Executing MAIN flow:")
+        core.dagExecutor.runFlow(program, flow = mainFlow, flowInputs = Map("a" -> 10, "b" -> 20))
+      })
+  }
+
+  private def cristallize(programDef: ProgramDef): Program = {
+    given ExecutionContext = ExecutionContext.global
+
+    val crystallisedBlocks = programDef.blocks.foldLeft(List.empty[Block]) { (acc, blockDef) =>
       println(s"Crystallising block definition: $blockDef")
       val done = Await.result(
-        Crystalliser.crystallise(blockDef, compiler, assembler).map(blockStorage.storeBlock),
-        localClientConfig.timeoutSeconds.seconds
+        Crystalliser.crystallise(blockDef, core.compiler, core.assembler).map(core.blockStorage.storeBlock),
+        core.clientConfig.timeoutSeconds.seconds
       )
 
       println(s"✓ Crystallised: ${done.versionRef.digest}")
       acc :+ done.block
     }
 
-    val finalProgram = Program(crystallised)
-    println(s"Is coherent: ${finalProgram.coherent}")
+    Program(crystallisedBlocks)
+  }
+
+  private def parseProgramDef(file: String): ProgramDef =
+    val source = Files.readString(Path.of(file))
+    Parser.parseProgramDef(source)
+
+  def main(args: Array[String]): Unit =
+    args match
+      case Array("cristallize", file) => cristallize(parseProgramDef(file))
+      case Array("execute", file)     => runFile(file)
+      case Array("parse", file) =>
+        val program = parseProgramDef(file)
+        println(s"Parsed program with ${program.blocks.length} blocks and ${program.flows.length} flows.")
+        program.blocks.foreach(block => println(block.show()))
+        program.flows.foreach(flow => println(flow.show()))
+      case _ =>
+        System.err.println("Usage: run <program.md>")
+        sys.exit(1)

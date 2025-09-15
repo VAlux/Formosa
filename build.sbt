@@ -14,7 +14,11 @@ lazy val root = project
     libraryDependencies += "org.graalvm.polyglot" % "wasm" % "24.2.2" % Runtime,
     libraryDependencies += "com.github.oshi" % "oshi-core" % "6.8.2" % Test,
     ThisBuild / fork := true,
-    ThisBuild / javaOptions += "--enable-native-access=ALL-UNNAMED",
+    ThisBuild / javaOptions ++= Seq(
+      "--enable-native-access=ALL-UNNAMED",
+      "-XX:+UnlockExperimentalVMOptions",
+      "-XX:+EnableJVMCI"
+    ),
     assembly / mainClass := (Compile / mainClass).value,
     assembly / assemblyJarName := s"${name.value}-${version.value}-all.jar",
 

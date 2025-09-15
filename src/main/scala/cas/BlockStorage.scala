@@ -1,9 +1,9 @@
 package cas
 
-import lang.{Block, BlockDef}
+import lang.Block
 import ujson.Obj
 
-import java.nio.file.Paths
+import scala.util.Try
 
 class BlockStorage(private val repository: CasRepository):
   case class StoredBlock(block: Block, versionRef: VersionRef)
@@ -18,3 +18,10 @@ class BlockStorage(private val repository: CasRepository):
     val snapshot = Snapshot(block, createGeneralMetadata())
     val versionRef = repository.commit(blockId = block.definition.name, snapshot = snapshot)
     StoredBlock(block, versionRef)
+
+  def pinned(blockId: String): Option[String] = repository.pinned(blockId)
+
+  def versions(blockId: String): List[(String, String)] = repository.versions(blockId)
+
+  def loadWasm(versionRef: String): Option[Array[Byte]] =
+    Try(repository.loadWasm(versionRef)).toOption

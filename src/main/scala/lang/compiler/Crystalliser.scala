@@ -23,10 +23,10 @@ object Crystalliser:
     block.examples.forall { ex =>
       val args = block.inputs
         .zip(ex.args.value)
-        .map { case (port, arg) => GraalWasmRunner.jsonToJvmArg(port.tpe, arg) }
+        .map { case (port, arg) => GraalWasmRunner.jsonToValue(port.tpe, arg) }
 
-      val out = GraalWasmRunner.callRun(bytes, args*)
-      val result = GraalWasmRunner.jvmToJson(block.output.tpe, out)
+      val out = GraalWasmRunner.run(bytes, args*)
+      val result = GraalWasmRunner.valueToJson(block.output.tpe, out)
 
       println(s"Checking example for block: ${block.name} :: ${ex.args} => ${ex.value}, got: $result")
       // very naive equality; refine (tolerances for floats, object/array deep equals, etc.)
