@@ -1,6 +1,6 @@
 import http.OpenAIClientConfig
 import lang.compiler.Crystalliser
-import lang.{Block, Parser, Program, ProgramDef}
+import lang.*
 
 import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
@@ -16,7 +16,7 @@ object Main:
     )
   )
 
-  private def runFile(file: String): Unit = {
+  private def runFile(file: String): Unit =
     given ExecutionContext = ExecutionContext.global
 
     val source = Files.readString(Path.of(file))
@@ -24,16 +24,19 @@ object Main:
 
     program.flows
       .find(_.name.toLowerCase() == "main")
+      .orElse({
+        sys.error("No MAIN flow found. Available flows: " + program.flows.map(_.name).mkString(", "))
+        None
+      })
       .foreach(mainFlow => {
         println(s"Executing MAIN flow:")
         core.dagExecutor.runFlow(program, flow = mainFlow, flowInputs = Map("a" -> 10, "b" -> 20))
       })
-  }
 
-  private def cristallize(programDef: ProgramDef): Program = {
+  private def crystallize(programDef: ProgramDef): Program =
     given ExecutionContext = ExecutionContext.global
 
-    val crystallisedBlocks = programDef.blocks.foldLeft(List.empty[Block]) { (acc, blockDef) =>
+    val crystallisedBlocks = programDef.blocks.foldLeft(List.empty[Block]): (acc, blockDef) =>
       println(s"Crystallising block definition: $blockDef")
       val done = Await.result(
         Crystalliser.crystallise(blockDef, core.compiler, core.assembler).map(core.blockStorage.storeBlock),
@@ -42,10 +45,8 @@ object Main:
 
       println(s"✓ Crystallised: ${done.versionRef.digest}")
       acc :+ done.block
-    }
 
     Program(crystallisedBlocks)
-  }
 
   private def parseProgramDef(file: String): ProgramDef =
     val source = Files.readString(Path.of(file))
@@ -53,7 +54,7 @@ object Main:
 
   def main(args: Array[String]): Unit =
     args match
-      case Array("cristallize", file) => cristallize(parseProgramDef(file))
+      case Array("crystallize", file) => crystallize(parseProgramDef(file))
       case Array("execute", file)     => runFile(file)
       case Array("parse", file) =>
         val program = parseProgramDef(file)
@@ -61,5 +62,5 @@ object Main:
         program.blocks.foreach(block => println(block.show()))
         program.flows.foreach(flow => println(flow.show()))
       case _ =>
-        System.err.println("Usage: run <program.md>")
+        sys.error("Usage: run <program.md>")
         sys.exit(1)

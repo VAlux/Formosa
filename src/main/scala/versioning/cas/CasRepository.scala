@@ -1,4 +1,4 @@
-package cas
+package versioning.cas
 
 import lang.{Block, BlockDef}
 import ujson.{Arr, Obj}

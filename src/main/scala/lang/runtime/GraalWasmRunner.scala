@@ -4,33 +4,25 @@ import org.graalvm.polyglot.io.ByteSequence
 import org.graalvm.polyglot.{Context, Source, Value}
 
 object GraalWasmRunner:
-  def run(bytes: Array[Byte], args: Any*): Value = {
-    val ctx = Context
+  def run(bytes: Array[Byte], args: Any*): Value =
+    val context = Context
       .newBuilder("wasm")
-      // if you prefer old behavior (eval returns module), uncomment:
+      // for old behavior (eval returns module), uncomment:
       // .option("wasm.EvalReturnsInstance", "false")
       .build()
-    try {
-      val value: Value = ctx.eval(Source.newBuilder("wasm", ByteSequence.create(bytes), "module").build())
-
-      // value is either a module (canInstantiate=true) or already an instance
-      val inst: Value = if value.canInstantiate then value.newInstance() else value
-
-      // First try the documented "exports" bag
-      val exports = inst.getMember("exports")
-      val run =
+    try
+      val value: Value = context.eval(Source.newBuilder("wasm", ByteSequence.create(bytes), "module").build())
+      val instance: Value = if value.canInstantiate then value.newInstance() else value
+      val exports: Value = instance.getMember("exports")
+      val run: Value =
         if (exports != null && exports.hasMember("run")) exports.getMember("run")
-        else if (inst.hasMember("run")) inst.getMember("run") // some builds expose exports as top-level members
+        else if (instance.hasMember("run")) instance.getMember("run") // some builds expose exports as top-level members
         else
-          val keys = if (exports != null) exports.getMemberKeys else inst.getMemberKeys
+          val keys = if (exports != null) exports.getMemberKeys else instance.getMemberKeys
           throw new IllegalStateException(s"`run` not exported. Available: $keys")
 
-      println(s"Running wasm, bytes size: ${bytes.length}, args: $args")
-      val res = run.execute(args*)
-      println(s"Wasm run completed, result: $res")
-      res
-    } finally ctx.close()
-  }
+      run.execute(args*)
+    finally context.close()
 
   def jsonToValue(tpe: String, value: ujson.Value): Any =
     value match

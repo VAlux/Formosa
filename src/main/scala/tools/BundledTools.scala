@@ -33,7 +33,7 @@ object BundledTools:
     // e.g. "macos-aarch64/wat2wasm" -> "ab12cd34..."
   )
 
-  private def sha256Hex(bytes: Array[Byte]): String =
+  def sha256Hex(bytes: Array[Byte]): String =
     val md = MessageDigest.getInstance("SHA-256")
     md.update(bytes)
     md.digest.map("%02x".format(_)).mkString

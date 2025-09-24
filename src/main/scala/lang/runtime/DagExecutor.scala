@@ -1,8 +1,7 @@
 package lang.runtime
 
-import cas.BlockStorage
 import lang.*
-import ujson.*
+import versioning.cas.BlockStorage
 
 import scala.collection.mutable
 
@@ -29,6 +28,7 @@ final class DagExecutor(cas: BlockStorage):
     }.toMap
 
     val readyValues = mutable.Map[String, ujson.Value]() // keys: "Block.port" and "OUT.port"
+
     // seed "IN.*"
     flow.inputs.foreach { flowInputPort =>
       val flowInputValue = flowInputs.getOrElse(
@@ -72,16 +72,13 @@ final class DagExecutor(cas: BlockStorage):
           }
 
         // 4) memoized block call
-        val ref = pinnedRef(blockName) // "sha256:..."
-        val argsBytes = inputs.toString.getBytes("UTF-8")
+        // "sha256:..."
+        cas
+          .loadWasm(pinnedRef(blockName))
+          .map(wasm => GraalWasmRunner.run(wasm, inputs.toArray*))
+          .map(out => GraalWasmRunner.valueToJson(blockDefinition.output.tpe, out))
+          .foreach(result => readyValues += s"$blockName.${blockDefinition.output.name}" -> result)
 
-        val result: ujson.Value = for
-          wasm <- cas.loadWasm(ref)
-          out = GraalWasmRunner.run(wasm, inputs.toArray*)
-        yield GraalWasmRunner.valueToJson(blockDefinition.output.tpe, out)
-
-        // 5) publish outputs into readyValues
-        readyValues += s"$blockName.${blockDefinition.output.name}" -> result
         executed += blockName
         progressed = true
     }
