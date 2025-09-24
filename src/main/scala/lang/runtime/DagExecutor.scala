@@ -1,12 +1,13 @@
 package lang.runtime
 
 import lang.*
+import ujson.Value
 import versioning.cas.BlockStorage
+import versioning.excache.BlockExecutionCache
 
 import scala.collection.mutable
 
-final class DagExecutor(cas: BlockStorage):
-
+final class DagExecutor(cas: BlockStorage, exCache: BlockExecutionCache):
   /** Execute a flow with given flow-level inputs; returns flow-level outputs. */
   def runFlow(program: ProgramDef, flow: Flow, flowInputs: Map[String, ujson.Value]): Map[String, ujson.Value] =
     // 1) Validate presence of blocks and types
@@ -54,30 +55,37 @@ final class DagExecutor(cas: BlockStorage):
       progressed = false
       for blockName <- allBlockNames if !executed(blockName) do
         val blockDefinition = blocksByName(blockName)
-        // gather inputs for this block
-        val inputs: Seq[Any] =
-          blockDefinition.inputs.flatMap { pin =>
+        // gather input arguments for this block
+        val args: Seq[Any] =
+          blockDefinition.inputs.flatMap { inputPort =>
             // source can be IN.pin or another block's output
             inWires
-              .get(blockName -> pin.name)
-              .flatMap(inoutPortName => readyValues.get(s"IN.$inoutPortName"))
+              .get(blockName -> inputPort.name)
+              .flatMap(inputPortName => readyValues.get(s"IN.$inputPortName"))
               .orElse {
                 edgeWires
-                  .get(blockName -> pin.name)
+                  .get(blockName -> inputPort.name)
                   .flatMap { case (sourceBlockName, sourceOutPort) =>
                     readyValues.get(s"$sourceBlockName.$sourceOutPort")
                   }
               }
-              .map(v => GraalWasmRunner.jsonToValue(pin.tpe, v))
+              .map(v => GraalWasmRunner.jsonToValue(inputPort.tpe, v))
           }
 
         // 4) memoized block call
-        // "sha256:..."
-        cas
-          .loadWasm(pinnedRef(blockName))
-          .map(wasm => GraalWasmRunner.run(wasm, inputs.toArray*))
-          .map(out => GraalWasmRunner.valueToJson(blockDefinition.output.tpe, out))
-          .foreach(result => readyValues += s"$blockName.${blockDefinition.output.name}" -> result)
+        val ref = pinnedRef(blockName)
+        val argsBytes = args.flatMap(_.toString.getBytes("UTF-8")).toArray
+
+        exCache.get(ref, argsBytes).getOrElse {
+          cas
+            .loadWasm(ref)
+            .map(wasm => GraalWasmRunner.run(wasm, args.toArray*))
+            .map(out => GraalWasmRunner.valueToJson(blockDefinition.output.tpe, out))
+            .foreach((result: Value) => {
+              readyValues += s"$blockName.${blockDefinition.output.name}" -> result
+              exCache.put(ref, argsBytes, result)
+            })
+        }
 
         executed += blockName
         progressed = true
