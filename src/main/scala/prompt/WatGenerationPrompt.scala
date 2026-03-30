@@ -2,12 +2,7 @@ package prompt
 
 import lang.BlockDef
 
-object WatGenerationPrompt:
-  /** Map our simple Port types to WAT scalar types (first version). */
-  private def watScalar(t: String): String = t match
-    case "i32" | "i64" | "f32" | "f64" => t
-    case other                         => throw new IllegalArgumentException(s"Unsupported type in v1: $other")
-
+object WatGenerationPrompt extends FormosaPrompt:
   def renderSystem: String =
     """
       |You are a compiler from natural-language blocks to WebAssembly Text (WAT).

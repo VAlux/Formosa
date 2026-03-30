@@ -1,5 +1,7 @@
-### Block: Fibonacci
-- **Inputs:** n i32
-- **Output:** fib i32
-- **Description:** Return the n'th fibonacci sequence number
-- **Example:** 4 => 3
+### fib(n: int) -> int
+
+Returns the n-th Fibonacci number.
+
+- fib(n=0) == 0
+- fib(n=1) == 1
+- fib(n=4) == 3

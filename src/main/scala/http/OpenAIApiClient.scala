@@ -6,6 +6,7 @@ import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.charset.StandardCharsets
 import java.time.Duration
+import scala.io.Source
 
 final case class OpenAIClientConfig(
     baseUrl: String,
@@ -18,6 +19,8 @@ final case class ChatMessage(role: String, content: String):
   def asJson() = Obj("role" -> role, "content" -> content)
 
 final class OpenAIApiClient(config: OpenAIClientConfig):
+  private val astSchema = ujson.read(Source.fromResource("grammar/AST.json").mkString)
+
   private val http = HttpClient
     .newBuilder()
     .connectTimeout(Duration.ofSeconds(config.timeoutSeconds))
@@ -27,7 +30,12 @@ final class OpenAIApiClient(config: OpenAIClientConfig):
     val payload = Obj(
       "model" -> Str(config.model),
       "messages" -> Arr.from(messages.map(_.asJson())),
-      "temperature" -> Num(temperature)
+      "temperature" -> Num(temperature),
+      "format" -> Obj(
+        "type" -> Str("json_schema"),
+        "name" -> Str("AST"),
+        "schema" -> astSchema
+      )
     )
 
     println(s"calling completion with payload: ${payload.render(2)}")

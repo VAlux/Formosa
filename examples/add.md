@@ -1,5 +1,6 @@
-### Block: AddTwo
-- **Inputs:** a i32, b i32
-- **Output:** sum i32
-- **Description:** Return the sum of the two integers.
-- **Example:** [40, 2] => 42
+### add(a: int, b: int) -> int
+
+Returns the sum of the two integers.
+
+- add(a=40, b=2) == 42
+- add(a=0, b=0) == 0

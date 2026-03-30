@@ -1,6 +1,6 @@
 import http.OpenAIClientConfig
-import lang.compiler.Crystalliser
 import lang.*
+import lang.compiler.Crystalliser
 
 import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
@@ -30,7 +30,8 @@ object Main:
       })
       .foreach(mainFlow => {
         println(s"Executing MAIN flow:")
-        core.dagExecutor.runFlow(program, flow = mainFlow, flowInputs = Map("a" -> 10, "b" -> 20))
+        val flowResult = core.dagExecutor.runFlow(program, flow = mainFlow, flowInputs = Map("a" -> 10, "b" -> 20))
+        println(s"Flow result: $flowResult")
       })
 
   private def crystallize(programDef: ProgramDef): Program =
@@ -55,7 +56,7 @@ object Main:
   def main(args: Array[String]): Unit =
     args match
       case Array("crystallize", file) => crystallize(parseProgramDef(file))
-      case Array("execute", file)     => runFile(file)
+      case Array("run", file)         => runFile(file)
       case Array("parse", file) =>
         val program = parseProgramDef(file)
         println(s"Parsed program with ${program.blocks.length} blocks and ${program.flows.length} flows.")

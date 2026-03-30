@@ -33,3 +33,5 @@ object StubCompiler extends Compiler:
          |""".stripMargin
 
     Future.successful(wat.trim)
+
+  override def generateJsonAST(block: BlockDef)(using ExecutionContext): Future[String] = ???

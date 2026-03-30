@@ -5,98 +5,178 @@ import fastparse.NoWhitespace.*
 import lang.{BlockDef, Example, Port, ProgramDef}
 
 object Parser:
-  private def nl[$: P]: P[Unit] = P(("\r\n" | "\n").rep(1))
-  private def ws[$: P]: P[Unit] = P(" " | "\t")
-  private def dash[$: P]: P[Unit] = P(ws.rep ~ "-" ~ ws.rep)
-  private def rest[$: P]: P[String] = P(CharsWhile(_ != '\n').! ~ nl)
 
-  private def headingBlock[$: P]: P[String] =
-    P("###" ~ ws.rep ~ "Block:" ~ ws.rep ~ CharsWhile(_ != '\n').! ~ nl)
+  /** Maps friendly type aliases to WASM scalar types. Raw WASM types pass through unchanged. */
+  private def normalizeType(raw: String): String = raw.trim match
+    case "int"    => "i32"
+    case "long"   => "i64"
+    case "float"  => "f32"
+    case "double" => "f64"
+    case wasm     => wasm
 
-  private def headingFlow[$: P] =
-    P("###" ~ ws.rep ~ "Flow:" ~ ws.rep ~ CharsWhile(_ != '\n').! ~ nl)
+  private def nl[$: P]: P[Unit]      = P(("\r\n" | "\n").rep(1))
+  private def ws[$: P]: P[Unit]      = P(CharIn(" \t"))
+  private def anyLine[$: P]: P[Unit] = P(CharsWhile(_ != '\n', 0) ~ nl)
 
-  private def ioLine[$: P](kw: String): P[List[Port]] =
-    P(dash ~ "**" ~ kw ~ ":**" ~ ws.rep ~ rest).map { line =>
-      if line.trim.isEmpty then Nil
-      else
-        line.split(",").toList.map { entry =>
-          val parts = entry.trim.split("\\s+", 2)
-          val (n, t) = parts.length match
-            case 1 => (parts(0), "i32")
-            case _ => (parts(0), parts(1))
-          Port(n, t)
-        }
+  /** Alphanumeric identifier including underscore, min 1 char. */
+  private def ident[$: P]: P[String] =
+    P(CharsWhileIn("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_").!)
+
+  private def typeName[$: P]: P[String] = P(ident.map(normalizeType))
+
+  /** Parses a single typed port parameter: `name: type`. */
+  private def portParam[$: P]: P[Port] =
+    P(ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName).map(Port(_, _))
+
+  /** Parses a parenthesised port list: `(a: int, b: int)` or `()`. */
+  private def portList[$: P]: P[List[Port]] =
+    P("(" ~ ws.rep ~
+      (portParam ~ (ws.rep ~ "," ~ ws.rep ~ portParam).rep).?.map {
+        case None            => Nil
+        case Some((h, tail)) => h :: tail.toList
+      } ~
+      ws.rep ~ ")")
+
+  /**
+   * Parses the return type after `->`.
+   * Accepts either an explicit `name: type` form or a bare `type`,
+   * returning `(Some(name), tpe)` or `(None, tpe)` respectively.
+   * When the name is absent the block name is used as the output port name.
+   */
+  private def outputSpec[$: P]: P[(Option[String], String)] =
+    P((ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName).map((n, t) => (Some(n), t))
+    | typeName.map(t => (None, t)))
+
+  /** Parses `### blockName(params) -> [name:]type`. */
+  private def blockHeading[$: P]: P[(String, List[Port], Port)] =
+    P("###" ~ ws.rep(1) ~ !("Flow:") ~ ident ~ ws.rep ~
+      portList ~ ws.rep ~ "->" ~ ws.rep ~ outputSpec ~
+      CharsWhile(_ != '\n', 0) ~ nl)
+    .map { case (name, inputs, (optOutName, tpe)) =>
+      (name, inputs, Port(optOutName.getOrElse(name), tpe))
     }
 
-  private def description[$: P]: P[String] =
-    P((dash ~ "**Description:**" ~ ws.rep ~ rest).rep).map { _.map(_.trim).mkString("\n").trim }
+  /**
+   * Matches a single non-blank, non-heading, non-bullet line.
+   * Used to collect the free-prose description that follows a block heading.
+   */
+  private def descLine[$: P]: P[String] =
+    P(!("###") ~ !("\n") ~ !(ws.rep ~ "-") ~
+      CharsWhile(_ != '\n').! ~ nl)
+    .map(_.trim).filter(_.nonEmpty)
 
-  private def exampleLineToExample(line: String): Example =
-    // Format: [1,2] => 3 (both sides are JSON: args array => expected)
-    val pieces = line.split("=>").map(_.trim)
-    val args = ujson.read(pieces(0)) match
-      case arr: ujson.Arr => arr
-      case other          => ujson.Arr(other) // allow single value as arg
+  private def descOrBlank[$: P]: P[Option[String]] =
+    P(descLine.map(Some(_)) | nl.map(_ => None))
 
-    val expected = if pieces.length > 1 then ujson.read(pieces(1)) else ujson.Null
-    Example(args, expected)
+  /**
+   * Collects the block description: all prose lines and blank lines up to the
+   * first bullet item or heading. Blank lines between paragraphs are kept as
+   * word separators so multi-paragraph descriptions are joined into one string.
+   */
+  private def descriptionParagraph[$: P]: P[String] =
+    P(descOrBlank.rep.map(_.toList.flatten.mkString(" ").trim))
+
+  /**
+   * Matches a raw example line of the form `- blockName(a=val, b=val) == expected`.
+   * Lines without `==` are rejected so wire lines inside flows are never captured.
+   */
+  private def exampleRawLine[$: P]: P[String] =
+    P(ws.rep ~ "-" ~ ws.rep ~ CharsWhile(_ != '\n').! ~ nl)
+    .filter(_.contains("=="))
+
+  /**
+   * Extracts positional arg values from a named-arg call expression.
+   * `add(a=40, b=2)` → `Arr(40, 2)`. The arg names are parsed but
+   * discarded; values are kept in declaration order.
+   */
+  private def namedArgsToArr(callPart: String): ujson.Arr =
+    val open  = callPart.indexOf('(')
+    val close = callPart.lastIndexOf(')')
+    if open < 0 || close <= open then ujson.Arr()
+    else
+      val inner = callPart.substring(open + 1, close).trim
+      if inner.isEmpty then ujson.Arr()
+      else
+        val values = inner.split(",").map { seg =>
+          val eq = seg.indexOf('=')
+          if eq >= 0 then ujson.read(seg.substring(eq + 1).trim)
+          else ujson.read(seg.trim)
+        }
+        ujson.Arr(values*)
+
+  private def exampleFromLine(line: String): Example =
+    val Array(call, expected) = line.split("==", 2).map(_.trim)
+    Example(namedArgsToArr(call), ujson.read(expected))
 
   private def examples[$: P]: P[List[Example]] =
-    P(dash ~ (IgnoreCase("**Example:**") ~ ws.rep ~ rest).rep).map(_.toList.map(exampleLineToExample))
+    P(exampleRawLine.rep.map(_.toList.map(exampleFromLine)))
 
-  private def wiresHeader[$: P] = P(dash ~ "**Wires:**" ~ ws.rep ~ nl)
+  private def block[$: P]: P[BlockDef] =
+    P(for
+      header <- blockHeading
+      desc   <- descriptionParagraph
+      exs    <- examples
+    yield
+      val (name, inputs, output) = header
+      BlockDef(name, inputs, output, desc, exs))
 
-  private def wireLine[$: P] =
-    P(dash ~ CharsWhile(_ != '\n', min = 1).! ~ nl)
-      .map(_.trim)
-      .filter(l => l.nonEmpty && !l.startsWith("#"))
+  /** Parses `### Flow: Name(params) -> (params)`. */
+  private def flowHeading[$: P]: P[(String, List[Port], List[Port])] =
+    P("###" ~ ws.rep(1) ~ "Flow:" ~ ws.rep(1) ~ ident ~ ws.rep ~
+      portList ~ ws.rep ~ "->" ~ ws.rep ~ portList ~
+      CharsWhile(_ != '\n', 0) ~ nl)
 
-  private def endpointFromString(endpoint: String): Endpoint = {
+  /** Matches a single wire bullet: `- A.port -> B.port`. Non-wire bullets are rejected. */
+  private def wireLine[$: P]: P[String] =
+    P(ws.rep ~ "-" ~ ws.rep ~ CharsWhile(_ != '\n').! ~ nl)
+    .map(_.trim).filter(_.contains("->"))
+
+  private def flow[$: P]: P[Flow] =
+    P(for
+      header <- flowHeading
+      _      <- nl.rep
+      lines  <- wireLine.rep
+    yield
+      val (name, ins, outs) = header
+      Flow(name, ins, outs, lines.toList.map(parseWireLine)))
+
+  /**
+   * Tolerant skip: consumes one item that is not a block or flow heading.
+   * Handles HR separators (`---`), blank lines, and any other content line.
+   */
+  private def skipItem[$: P]: P[Unit] =
+    P("---" ~ CharsWhile(_ != '\n', 0) ~ nl | nl | anyLine)
+
+  private def topLevel[$: P]: P[Option[Product]] =
+    P((block | flow).map(Some(_)) | skipItem.map(_ => None))
+
+  private def parser[$: P]: P[Seq[Product]] =
+    P(topLevel.rep.map(_.flatten))
+
+  private def endpointFromString(endpoint: String): Endpoint =
     endpoint.trim.split("\\.", 2) match
       case Array("IN", port)  => Endpoint.In(port)
       case Array("OUT", port) => Endpoint.Out(port)
-      case Array(block, port) => Endpoint.Block(block, port)
-      case _ => throw new IllegalArgumentException(s"Bad endpoint '$endpoint', expected IN.x, OUT.y, Block.port")
-  }
+      case Array(blk, port)   => Endpoint.Block(blk, port)
+      case _ =>
+        throw new IllegalArgumentException(
+          s"Bad endpoint '$endpoint', expected IN.x, OUT.y, Block.port"
+        )
 
-  private def parseWireLine(wireLine: String): Wire = {
-    wireLine.split("->").map(_.trim) match
+  private def parseWireLine(wl: String): Wire =
+    wl.split("->").map(_.trim) match
       case Array(from, to) => Wire(endpointFromString(from), endpointFromString(to))
-      case _               => throw new IllegalArgumentException(s"Bad wire '$wireLine', expected 'A.b -> B.c'")
-  }
+      case _ =>
+        throw new IllegalArgumentException(s"Bad wire '$wl', expected 'A.b -> B.c'")
 
-  private def block[$: P]: P[BlockDef] =
-    P(
-      for
-        name <- headingBlock
-        inputs <- ioLine("Inputs")
-        output <- ioLine("Output")
-        desc <- description
-        ex <- examples
-      yield BlockDef(name, inputs, output.head, desc, ex)
-    )
-
-  private def flow[$: P]: P[Flow] =
-    P(
-      for
-        name <- headingFlow
-        ins <- ioLine("Inputs")
-        outs <- ioLine("Outputs")
-        _ <- wiresHeader
-        lines <- wireLine.rep
-      yield Flow(name, ins, outs, lines.toList.map(parseWireLine))
-    )
-
-  private def parser[$: P]: P[Seq[Product]] =
-    (block | flow).rep()
-
+  /** Parses a Formosa markdown source file into a [[ProgramDef]]. */
   def parseProgramDef(src: String): ProgramDef =
-    parse(src, p => parser(using p)) match
+    val normalised = if src.endsWith("\n") then src else src + "\n"
+    parse(normalised, p => parser(using p)) match
       case Parsed.Success(value, _) =>
         val (blocks, flows) = value.toList.partitionMap:
-          case block: BlockDef => Left(block)
-          case flow: Flow      => Right(flow)
-
+          case b: BlockDef => Left(b)
+          case f: Flow     => Right(f)
         ProgramDef(blocks, flows)
-      case failure: Parsed.Failure => sys.error(failure.msg)
+      case failure: Parsed.Failure =>
+        sys.error(failure.trace().longAggregateMsg)

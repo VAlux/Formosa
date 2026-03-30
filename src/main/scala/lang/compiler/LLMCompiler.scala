@@ -2,12 +2,25 @@ package lang.compiler
 
 import http.{ChatMessage, OpenAIApiClient}
 import lang.BlockDef
-import prompt.WatGenerationPrompt
+import prompt.{FormosaPrompt, JsonASTGenerationPrompt, WatGenerationPrompt}
 
 import scala.concurrent.ExecutionContext
 
 final class LLMCompiler(client: OpenAIApiClient) extends Compiler:
   import scala.concurrent.Future
+
+  def generateJsonAST(block: BlockDef)(using executionContext: ExecutionContext): Future[String] =
+    Future {
+      val sys = ChatMessage("system", JsonASTGenerationPrompt.renderSystem)
+      val usr = ChatMessage("user", JsonASTGenerationPrompt.renderUser(block))
+      val raw = client.complete(Seq(sys, usr), temperature = 0.2)
+
+      println(s"""raw JSON AST output:
+           |${raw}
+           |""".stripMargin)
+
+      raw
+    }
 
   def generateWAT(block: BlockDef)(using executionContext: ExecutionContext): Future[String] =
     Future {

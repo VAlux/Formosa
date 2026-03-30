@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Formosa WebAssembly AST",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "params", "results", "locals", "ops"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Function name; not emitted, but kept for traceability."
+    },
+    "params": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/valType" },
+      "description": "Ordered parameter value types."
+    },
+    "results": {
+      "type": "array",
+      "maxItems": 1,
+      "items": { "$ref": "#/$defs/valType" },
+      "description": "Optional single return value type."
+    },
+    "locals": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/valType" },
+      "description": "Local stack slots declared ahead of ops."
+    },
+    "ops": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/op" },
+      "description": "Linearized instruction list."
+    }
+  },
+  "$defs": {
+    "valType": {
+      "type": "string",
+      "enum": ["i32", "i64", "f32", "f64"]
+    },
+    "localGetOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "idx"],
+      "properties": {
+        "op": { "const": "local.get" },
+        "idx": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "localSetOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "idx"],
+      "properties": {
+        "op": { "const": "local.set" },
+        "idx": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "localTeeOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "idx"],
+      "properties": {
+        "op": { "const": "local.tee" },
+        "idx": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "constOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "type", "value"],
+      "properties": {
+        "op": { "const": "const" },
+        "type": { "$ref": "#/$defs/valType" },
+        "value": { "type": "number" }
+      }
+    },
+    "numericBinOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "type"],
+      "properties": {
+        "op": { "enum": ["add", "sub", "mul", "div_s", "div_u"] },
+        "type": { "$ref": "#/$defs/valType" }
+      }
+    },
+    "op": {
+      "anyOf": [
+        { "$ref": "#/$defs/localGetOp" },
+        { "$ref": "#/$defs/localSetOp" },
+        { "$ref": "#/$defs/localTeeOp" },
+        { "$ref": "#/$defs/constOp" },
+        { "$ref": "#/$defs/numericBinOp" }
+      ]
+    }
+  }
+}

@@ -76,16 +76,18 @@ final class DagExecutor(cas: BlockStorage, exCache: BlockExecutionCache):
         val ref = pinnedRef(blockName)
         val argsBytes = args.flatMap(_.toString.getBytes("UTF-8")).toArray
 
-        exCache.get(ref, argsBytes).getOrElse {
-          cas
-            .loadWasm(ref)
-            .map(wasm => GraalWasmRunner.run(wasm, args.toArray*))
-            .map(out => GraalWasmRunner.valueToJson(blockDefinition.output.tpe, out))
-            .foreach((result: Value) => {
-              readyValues += s"$blockName.${blockDefinition.output.name}" -> result
-              exCache.put(ref, argsBytes, result)
-            })
-        }
+        exCache
+          .get(ref, argsBytes)
+          .orElse {
+            cas
+              .loadWasm(ref)
+              .map(wasm => GraalWasmRunner.run(wasm, args.toArray*))
+              .map(out => GraalWasmRunner.valueToJson(blockDefinition.output.tpe, out))
+          }
+          .foreach((result: Value) => {
+            readyValues += s"$blockName.${blockDefinition.output.name}" -> result
+            exCache.put(ref, argsBytes, result)
+          })
 
         executed += blockName
         progressed = true
