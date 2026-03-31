@@ -6,7 +6,7 @@ import lang.{BlockDef, Example, Port, ProgramDef}
 
 object Parser:
 
-  val typeAliasMapping = Map(
+  private val typeAliasMapping: Map[String, String] = Map(
     "int" -> "i32",
     "long" -> "i64",
     "float" -> "f32",

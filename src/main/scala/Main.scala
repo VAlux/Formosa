@@ -1,27 +1,49 @@
-import http.OpenAIClientConfig
+import com.monovore.decline.*
+import config.FormosaConfig
 import lang.*
 import lang.compiler.Crystalliser
 
-import java.nio.file.{Files, Path}
+import java.nio.file.{Files, Path, Paths}
 import scala.concurrent.duration.*
 import scala.concurrent.{Await, ExecutionContext}
 
 object Main:
-  val core = Core(
-    OpenAIClientConfig(
-      baseUrl = "http://localhost:11434/v1",
-      apiKey = null,
-      model = "codellama:34b",
-      timeoutSeconds = 3000
-    )
-  )
+  private var core: Core = scala.compiletime.uninitialized
 
-  private def runFile(file: String): Unit =
+  private val file = Opts.argument[Path](metavar = "program.md")
+
+  private val parseCmd = Command("parse", "Parse a program file and print its block/flow structure") {
+    file.map(printProgramDef)
+  }
+
+  private val runCmd = Command("run", "Execute the MAIN flow of a program") {
+    file.map(runFile)
+  }
+
+  private val crystallizeCmd = Command("crystallize", "Compile blocks via LLM + assembler and persist to CAS") {
+    file.map(p => crystallize(parseProgramDef(p)))
+  }
+
+  private val cli = Command("formosa", "GenAI-based programming language") {
+    Opts.subcommand(parseCmd) orElse
+      Opts.subcommand(runCmd) orElse
+      Opts.subcommand(crystallizeCmd)
+  }
+
+  private def parseProgramDef(file: Path): ProgramDef =
+    val source = Files.readString(file)
+    Parser.parseProgramDef(source)
+
+  private def printProgramDef(file: Path): Unit =
+    val program = parseProgramDef(file)
+    println(s"Parsed program with ${program.blocks.length} blocks and ${program.flows.length} flows.")
+    program.blocks.foreach(block => println(block.show()))
+    program.flows.foreach(flow => println(flow.show()))
+
+  private def runFile(file: Path): Unit =
     given ExecutionContext = ExecutionContext.global
 
-    val source = Files.readString(Path.of(file))
-    val program = Parser.parseProgramDef(source)
-
+    val program = parseProgramDef(file)
     program.flows
       .find(_.name.toLowerCase() == "main")
       .orElse({
@@ -34,34 +56,22 @@ object Main:
         println(s"Flow result: $flowResult")
       })
 
-  private def crystallize(programDef: ProgramDef): Program =
+  private def crystallize(programDef: ProgramDef): Unit =
     given ExecutionContext = ExecutionContext.global
 
-    val crystallisedBlocks = programDef.blocks.foldLeft(List.empty[Block]): (acc, blockDef) =>
+    programDef.blocks.foldLeft(List.empty[Block]): (acc, blockDef) =>
       println(s"Crystallising block definition: $blockDef")
       val done = Await.result(
         Crystalliser.crystallise(blockDef, core.compiler, core.assembler).map(core.blockStorage.storeBlock),
         core.clientConfig.timeoutSeconds.seconds
       )
-
       println(s"✓ Crystallised: ${done.versionRef.digest}")
       acc :+ done.block
 
-    Program(crystallisedBlocks)
-
-  private def parseProgramDef(file: String): ProgramDef =
-    val source = Files.readString(Path.of(file))
-    Parser.parseProgramDef(source)
-
   def main(args: Array[String]): Unit =
-    args match
-      case Array("crystallize", file) => crystallize(parseProgramDef(file))
-      case Array("run", file)         => runFile(file)
-      case Array("parse", file) =>
-        val program = parseProgramDef(file)
-        println(s"Parsed program with ${program.blocks.length} blocks and ${program.flows.length} flows.")
-        program.blocks.foreach(block => println(block.show()))
-        program.flows.foreach(flow => println(flow.show()))
-      case _ =>
-        sys.error("Usage: run <program.md>")
-        sys.exit(1)
+    core = Core(FormosaConfig.load(Paths.get(".formosa")))
+    cli.parse(args.toList, sys.env) match
+      case Right(action) => action
+      case Left(help) =>
+        System.err.println(help)
+        sys.exit(if help.errors.isEmpty then 0 else 1)

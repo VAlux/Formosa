@@ -79,8 +79,114 @@
       "additionalProperties": false,
       "required": ["op", "type"],
       "properties": {
-        "op": { "enum": ["add", "sub", "mul", "div_s", "div_u"] },
+        "op": { "enum": ["add", "sub", "mul", "div_s", "div_u", "rem_s", "rem_u"] },
         "type": { "$ref": "#/$defs/valType" }
+      }
+    },
+    "compareOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "type"],
+      "description": "Binary comparison; result is always i32 (0 or 1).",
+      "properties": {
+        "op": {
+          "enum": [
+            "eq", "ne",
+            "lt_s", "lt_u", "gt_s", "gt_u", "le_s", "le_u", "ge_s", "ge_u",
+            "lt",   "gt",   "le",   "ge"
+          ]
+        },
+        "type": { "$ref": "#/$defs/valType" }
+      }
+    },
+    "eqzOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "type"],
+      "description": "Unary zero-test; result is i32 (0 or 1). Only valid for i32 and i64.",
+      "properties": {
+        "op":   { "const": "eqz" },
+        "type": { "enum": ["i32", "i64"] }
+      }
+    },
+    "ifOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "then"],
+      "description": "Conditional branch; consumes an i32 condition from the stack.",
+      "properties": {
+        "op":     { "const": "if" },
+        "result": { "$ref": "#/$defs/valType" },
+        "then":   { "type": "array", "items": { "$ref": "#/$defs/op" } },
+        "else":   { "type": "array", "items": { "$ref": "#/$defs/op" } }
+      }
+    },
+    "blockOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "body"],
+      "description": "Structured block; br/br_if with depth 0 exits this block.",
+      "properties": {
+        "op":     { "const": "block" },
+        "result": { "$ref": "#/$defs/valType" },
+        "body":   { "type": "array", "items": { "$ref": "#/$defs/op" } }
+      }
+    },
+    "loopOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "body"],
+      "description": "Loop block; br/br_if with depth 0 jumps back to the top.",
+      "properties": {
+        "op":     { "const": "loop" },
+        "result": { "$ref": "#/$defs/valType" },
+        "body":   { "type": "array", "items": { "$ref": "#/$defs/op" } }
+      }
+    },
+    "brOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "depth"],
+      "description": "Unconditional branch. depth 0 = innermost enclosing block/loop.",
+      "properties": {
+        "op":    { "const": "br" },
+        "depth": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "brIfOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "depth"],
+      "description": "Conditional branch; consumes an i32 condition from the stack.",
+      "properties": {
+        "op":    { "const": "br_if" },
+        "depth": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "returnOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": { "const": "return" }
+      }
+    },
+    "selectOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "description": "Pops condition (i32), val2, val1; pushes val1 if condition != 0, else val2.",
+      "properties": {
+        "op": { "const": "select" }
+      }
+    },
+    "dropOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "description": "Discards the top stack value.",
+      "properties": {
+        "op": { "const": "drop" }
       }
     },
     "op": {
@@ -89,7 +195,17 @@
         { "$ref": "#/$defs/localSetOp" },
         { "$ref": "#/$defs/localTeeOp" },
         { "$ref": "#/$defs/constOp" },
-        { "$ref": "#/$defs/numericBinOp" }
+        { "$ref": "#/$defs/numericBinOp" },
+        { "$ref": "#/$defs/compareOp" },
+        { "$ref": "#/$defs/eqzOp" },
+        { "$ref": "#/$defs/ifOp" },
+        { "$ref": "#/$defs/blockOp" },
+        { "$ref": "#/$defs/loopOp" },
+        { "$ref": "#/$defs/brOp" },
+        { "$ref": "#/$defs/brIfOp" },
+        { "$ref": "#/$defs/returnOp" },
+        { "$ref": "#/$defs/selectOp" },
+        { "$ref": "#/$defs/dropOp" }
       ]
     }
   }
