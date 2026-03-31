@@ -1,4 +1,4 @@
-import http.{OpenAIApiClient, OpenAIClientConfig}
+import http.CompletionClient
 import lang.assembler.Wat2WasmBundledAssembler
 import lang.compiler.LLMCompiler
 import lang.runtime.DagExecutor
@@ -7,7 +7,7 @@ import versioning.excache.BlockExecutionCache
 
 import java.nio.file.Paths
 
-final class Core(val clientConfig: OpenAIClientConfig):
+final class Core(client: CompletionClient, val timeoutSeconds: Int):
   private val formosaBaseDir = Paths.get(".formosa")
 
   val casRepository = CasRepository(formosaBaseDir)
@@ -15,5 +15,4 @@ final class Core(val clientConfig: OpenAIClientConfig):
   val blockStorage = BlockStorage(casRepository)
   val dagExecutor = DagExecutor(blockStorage, blockExecutionCache)
   val assembler = Wat2WasmBundledAssembler()
-  val client = OpenAIApiClient(clientConfig)
   val compiler = LLMCompiler(client)

@@ -1,12 +1,12 @@
 package lang.compiler
 
-import http.{ChatMessage, OpenAIApiClient}
+import http.{ChatMessage, CompletionClient}
 import lang.BlockDef
 import prompt.{JsonASTGenerationPrompt, WatGenerationPrompt}
 
 import scala.concurrent.ExecutionContext
 
-final class LLMCompiler(client: OpenAIApiClient) extends Compiler:
+final class LLMCompiler(client: CompletionClient) extends Compiler:
   import scala.concurrent.Future
 
   def generateJsonAST(block: BlockDef)(using executionContext: ExecutionContext): Future[String] =

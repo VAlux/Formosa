@@ -1,18 +1,19 @@
 package config
 
-import http.OpenAIClientConfig
+import http.{AzureOpenAIApiClient, AzureOpenAIClientConfig, CompletionClient, OpenAIApiClient, OpenAIClientConfig}
 import org.virtuslab.yaml.*
 
 import java.nio.file.{Files, Path}
 import scala.util.matching.Regex
 
-/** Reads [[OpenAIClientConfig]] from `.formosa/config.yaml`.
+/** Reads the active [[CompletionClient]] and its timeout from `.formosa/config.yaml`.
   *
-  * String values support `${VAR}` and `${VAR:-default}` placeholders that are
-  * resolved against environment variables at load time. If a placeholder has
-  * no default and the variable is absent the field resolves to `null`.
+  * String values support `${VAR}` and `${VAR:-default}` placeholders resolved
+  * against environment variables at load time. A placeholder with no default
+  * and no matching env var resolves to `null`.
   *
-  * The file is created with defaults on the first run.
+  * `azure-open-ai-client` takes precedence over `open-ai-client` when both
+  * sections are present. The file is created with defaults on the first run.
   */
 object FormosaConfig:
 
@@ -24,6 +25,14 @@ object FormosaConfig:
        |  api-key: "${OPENAI_API_KEY}"
        |  model: "${OPENAI_MODEL:-codellama:34b}"
        |  timeout-seconds: 3000
+       |
+       |# Uncomment and fill in to use Azure OpenAI Service instead:
+       |# azure-open-ai-client:
+       |#   endpoint: "${AZURE_OPENAI_ENDPOINT}"
+       |#   deployment-name: "${AZURE_OPENAI_DEPLOYMENT}"
+       |#   api-version: "2024-02-01"
+       |#   api-key: "${AZURE_OPENAI_API_KEY}"
+       |#   timeout-seconds: 3000
        |""".stripMargin
 
   private case class OpenAiClientSection(
@@ -33,9 +42,22 @@ object FormosaConfig:
     `timeout-seconds`: Int
   ) derives YamlDecoder
 
-  private case class FormosaConfigYaml(`open-ai-client`: OpenAiClientSection) derives YamlDecoder
+  private case class AzureOpenAiClientSection(
+    endpoint: String,
+    `deployment-name`: String,
+    `api-version`: String,
+    `api-key`: Option[String],
+    `timeout-seconds`: Int
+  ) derives YamlDecoder
 
-  def load(formosaDir: Path): OpenAIClientConfig =
+  private case class FormosaConfigYaml(
+    `open-ai-client`: Option[OpenAiClientSection],
+    `azure-open-ai-client`: Option[AzureOpenAiClientSection]
+  ) derives YamlDecoder
+
+  final case class Settings(client: CompletionClient, timeoutSeconds: Int)
+
+  def load(formosaDir: Path): Settings =
     val configPath = formosaDir.resolve("config.yaml")
 
     if !Files.exists(configPath) then
@@ -44,15 +66,39 @@ object FormosaConfig:
       println(s"Created default config: $configPath")
 
     Files.readString(configPath).as[FormosaConfigYaml] match
-      case Right(FormosaConfigYaml(client)) =>
-        OpenAIClientConfig(
-          baseUrl        = resolveEnv(client.`base-url`),
-          apiKey         = client.`api-key`.map(resolveEnv).orNull,
-          model          = resolveEnv(client.model),
-          timeoutSeconds = client.`timeout-seconds`
-        )
-      case Left(error) =>
-        throw RuntimeException(s"Failed to parse .formosa/config.yaml: $error")
+      case Right(yaml) => buildSettings(yaml)
+      case Left(error) => throw RuntimeException(s"Failed to parse .formosa/config.yaml: $error")
+
+  private def buildSettings(yaml: FormosaConfigYaml): Settings =
+    yaml.`azure-open-ai-client` match
+      case Some(az) => settingsFromAzure(az)
+      case None     =>
+        yaml.`open-ai-client` match
+          case Some(oa) => settingsFromOpenAI(oa)
+          case None     => throw RuntimeException(
+            "config.yaml must contain either 'open-ai-client' or 'azure-open-ai-client'"
+          )
+
+  private def settingsFromOpenAI(s: OpenAiClientSection): Settings =
+    val config = OpenAIClientConfig(
+      baseUrl        = resolveEnv(s.`base-url`),
+      apiKey         = s.`api-key`.map(resolveEnv).orNull,
+      model          = resolveEnv(s.model),
+      timeoutSeconds = s.`timeout-seconds`
+    )
+
+    Settings(OpenAIApiClient(config), config.timeoutSeconds)
+
+  private def settingsFromAzure(s: AzureOpenAiClientSection): Settings =
+    val config = AzureOpenAIClientConfig(
+      endpoint       = resolveEnv(s.endpoint),
+      deploymentName = resolveEnv(s.`deployment-name`),
+      apiVersion     = resolveEnv(s.`api-version`),
+      apiKey         = s.`api-key`.map(resolveEnv).orNull,
+      timeoutSeconds = s.`timeout-seconds`
+    )
+
+    Settings(AzureOpenAIApiClient(config), config.timeoutSeconds)
 
   /** Resolves `${VAR}` and `${VAR:-default}` expressions against [[sys.env]].
     *

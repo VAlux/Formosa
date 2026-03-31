@@ -18,7 +18,7 @@ final case class OpenAIClientConfig(
 final case class ChatMessage(role: String, content: String):
   def asJson() = Obj("role" -> role, "content" -> content)
 
-final class OpenAIApiClient(config: OpenAIClientConfig):
+final class OpenAIApiClient(config: OpenAIClientConfig) extends CompletionClient:
   private val astSchema = ujson.read(Source.fromResource("grammar/AST.json").mkString)
 
   private val http = HttpClient
@@ -48,6 +48,8 @@ final class OpenAIApiClient(config: OpenAIClientConfig):
       .header("Authorization", s"Bearer ${config.apiKey}")
       .POST(HttpRequest.BodyPublishers.ofString(payload.render()))
       .build()
+
+    println(s"Sending request to ${request.uri()}")
 
     val response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
 

@@ -63,13 +63,14 @@ object Main:
       println(s"Crystallising block definition: $blockDef")
       val done = Await.result(
         Crystalliser.crystallise(blockDef, core.compiler, core.assembler).map(core.blockStorage.storeBlock),
-        core.clientConfig.timeoutSeconds.seconds
+        core.timeoutSeconds.seconds
       )
       println(s"✓ Crystallised: ${done.versionRef.digest}")
       acc :+ done.block
 
   def main(args: Array[String]): Unit =
-    core = Core(FormosaConfig.load(Paths.get(".formosa")))
+    val settings = FormosaConfig.load(Paths.get(".formosa"))
+    core = Core(settings.client, settings.timeoutSeconds)
     cli.parse(args.toList, sys.env) match
       case Right(action) => action
       case Left(help) =>

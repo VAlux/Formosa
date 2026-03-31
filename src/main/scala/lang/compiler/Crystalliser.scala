@@ -1,6 +1,7 @@
 package lang.compiler
 
 import lang.assembler.WasmAssembler
+import lang.ast.ASTToolkit
 import lang.runtime.GraalWasmRunner
 import lang.{Block, BlockDef, BlockState}
 
@@ -9,7 +10,8 @@ import scala.concurrent.{ExecutionContext, Future}
 object Crystalliser:
   def crystallise(blockDef: BlockDef, compiler: Compiler, asm: WasmAssembler)(using ExecutionContext): Future[Block] =
     for
-      wat <- compiler.generateWAT(blockDef)
+      jsonAst <- compiler.generateJsonAST(blockDef)
+      wat = ASTToolkit.astToWat(ujson.read(jsonAst))
       bytes <- Future(asm.watToWasm(wat))
       examplesPassed = runExamples(blockDef, bytes)
     yield
