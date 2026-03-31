@@ -2,7 +2,7 @@ package lang.compiler
 
 import http.{ChatMessage, OpenAIApiClient}
 import lang.BlockDef
-import prompt.{FormosaPrompt, JsonASTGenerationPrompt, WatGenerationPrompt}
+import prompt.{JsonASTGenerationPrompt, WatGenerationPrompt}
 
 import scala.concurrent.ExecutionContext
 

@@ -1,22 +1,22 @@
 package config
 
 import http.OpenAIClientConfig
-import org.yaml.snakeyaml.Yaml
+import org.virtuslab.yaml.*
 
 import java.nio.file.{Files, Path}
-import scala.jdk.CollectionConverters.*
 import scala.util.matching.Regex
 
 /** Reads [[OpenAIClientConfig]] from `.formosa/config.yaml`.
   *
-  * String values support `${VAR}` and `${VAR:-default}` placeholders that are resolved against environment variables at
-  * load time. If a placeholder has no default and the variable is absent the field resolves to `null`.
+  * String values support `${VAR}` and `${VAR:-default}` placeholders that are
+  * resolved against environment variables at load time. If a placeholder has
+  * no default and the variable is absent the field resolves to `null`.
   *
-  * The file is created with commented defaults on the first run.
+  * The file is created with defaults on the first run.
   */
 object FormosaConfig:
 
-  private val placeholder: Regex = """\$\{([^}:-]+)(?::-(.[^}]*))?\}""".r
+  private val placeholder: Regex = """\$\{([^}:-]+)(?::-([^}]*))?}""".r
 
   private val defaultConfigYaml =
     """|open-ai-client:
@@ -26,6 +26,15 @@ object FormosaConfig:
        |  timeout-seconds: 3000
        |""".stripMargin
 
+  private case class OpenAiClientSection(
+    `base-url`: String,
+    `api-key`: Option[String],
+    model: String,
+    `timeout-seconds`: Int
+  ) derives YamlDecoder
+
+  private case class FormosaConfigYaml(`open-ai-client`: OpenAiClientSection) derives YamlDecoder
+
   def load(formosaDir: Path): OpenAIClientConfig =
     val configPath = formosaDir.resolve("config.yaml")
 
@@ -34,30 +43,28 @@ object FormosaConfig:
       Files.writeString(configPath, defaultConfigYaml)
       println(s"Created default config: $configPath")
 
-    val root = Yaml().load[java.util.Map[String, Any]](Files.readString(configPath)).asScala
-    val client = root("open-ai-client").asInstanceOf[java.util.Map[String, Any]].asScala
-
-    def str(key: String): String =
-      client.get(key).map(v => resolveEnv(v.toString)).orNull
-
-    def int(key: String, default: Int): Int =
-      client.get(key).map(_.toString.toInt).getOrElse(default)
-
-    OpenAIClientConfig(
-      baseUrl = str("base-url"),
-      apiKey = str("api-key"),
-      model = str("model"),
-      timeoutSeconds = int("timeout-seconds", 3000)
-    )
+    Files.readString(configPath).as[FormosaConfigYaml] match
+      case Right(FormosaConfigYaml(client)) =>
+        OpenAIClientConfig(
+          baseUrl        = resolveEnv(client.`base-url`),
+          apiKey         = client.`api-key`.map(resolveEnv).orNull,
+          model          = resolveEnv(client.model),
+          timeoutSeconds = client.`timeout-seconds`
+        )
+      case Left(error) =>
+        throw RuntimeException(s"Failed to parse .formosa/config.yaml: $error")
 
   /** Resolves `${VAR}` and `${VAR:-default}` expressions against [[sys.env]].
     *
-    * When the whole value is a single placeholder whose variable is unset and has no default, returns `null` so
-    * optional fields (e.g. `api-key`) remain absent rather than becoming an empty string.
+    * When the whole value is a single placeholder whose variable is unset and
+    * has no default, returns `null` so optional fields (e.g. `api-key`) remain
+    * absent rather than becoming an empty string.
     */
   private def resolveEnv(value: String): String =
     placeholder.findFirstMatchIn(value) match
       case Some(m) if m.matched == value =>
         sys.env.getOrElse(m.group(1), Option(m.group(2)).orNull)
       case _ =>
-        placeholder.replaceAllIn(value, m => sys.env.getOrElse(m.group(1), Option(m.group(2)).getOrElse("")))
+        placeholder.replaceAllIn(value, m =>
+          sys.env.getOrElse(m.group(1), Option(m.group(2)).getOrElse(""))
+        )
