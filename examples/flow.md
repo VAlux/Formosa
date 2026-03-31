@@ -1,15 +1,11 @@
 ### add(a: int, b: int) -> int
-
 Returns the sum of the two integers.
-
 - add(a=40, b=2) == 42
 
 ---
 
 ### timesTwo(x: int) -> int
-
 Returns the input integer multiplied by 2.
-
 - timesTwo(x=21) == 42
 
 ---
