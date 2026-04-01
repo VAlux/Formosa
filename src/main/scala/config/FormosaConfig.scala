@@ -33,6 +33,9 @@ object FormosaConfig:
        |#   api-version: "2024-02-01"
        |#   api-key: "${AZURE_OPENAI_API_KEY}"
        |#   timeout-seconds: 3000
+       |
+       |debug:
+       |  build-artifacts: false
        |""".stripMargin
 
   private case class OpenAiClientSection(
@@ -50,12 +53,17 @@ object FormosaConfig:
     `timeout-seconds`: Int
   ) derives YamlDecoder
 
-  private case class FormosaConfigYaml(
-    `open-ai-client`: Option[OpenAiClientSection],
-    `azure-open-ai-client`: Option[AzureOpenAiClientSection]
+  private case class DebugSection(
+    `build-artifacts`: Boolean
   ) derives YamlDecoder
 
-  final case class Settings(client: CompletionClient, timeoutSeconds: Int)
+  private case class FormosaConfigYaml(
+    `open-ai-client`: Option[OpenAiClientSection],
+    `azure-open-ai-client`: Option[AzureOpenAiClientSection],
+    debug: Option[DebugSection]
+  ) derives YamlDecoder
+
+  final case class Settings(client: CompletionClient, timeoutSeconds: Int, buildArtifacts: Boolean)
 
   def load(formosaDir: Path): Settings =
     val configPath = formosaDir.resolve("config.yaml")
@@ -70,7 +78,8 @@ object FormosaConfig:
       case Left(error) => throw RuntimeException(s"Failed to parse .formosa/config.yaml: $error")
 
   private def buildSettings(yaml: FormosaConfigYaml): Settings =
-    yaml.`azure-open-ai-client` match
+    val buildArtifacts = yaml.debug.exists(_.`build-artifacts`)
+    val base = yaml.`azure-open-ai-client` match
       case Some(az) => settingsFromAzure(az)
       case None     =>
         yaml.`open-ai-client` match
@@ -78,6 +87,7 @@ object FormosaConfig:
           case None     => throw RuntimeException(
             "config.yaml must contain either 'open-ai-client' or 'azure-open-ai-client'"
           )
+    base.copy(buildArtifacts = buildArtifacts)
 
   private def settingsFromOpenAI(s: OpenAiClientSection): Settings =
     val config = OpenAIClientConfig(
@@ -87,7 +97,7 @@ object FormosaConfig:
       timeoutSeconds = s.`timeout-seconds`
     )
 
-    Settings(OpenAIApiClient(config), config.timeoutSeconds)
+    Settings(OpenAIApiClient(config), config.timeoutSeconds, buildArtifacts = false)
 
   private def settingsFromAzure(s: AzureOpenAiClientSection): Settings =
     val config = AzureOpenAIClientConfig(
@@ -98,7 +108,7 @@ object FormosaConfig:
       timeoutSeconds = s.`timeout-seconds`
     )
 
-    Settings(AzureOpenAIApiClient(config), config.timeoutSeconds)
+    Settings(AzureOpenAIApiClient(config), config.timeoutSeconds, buildArtifacts = false)
 
   /** Resolves `${VAR}` and `${VAR:-default}` expressions against [[sys.env]].
     *

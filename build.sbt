@@ -12,14 +12,10 @@ lazy val root = project
     libraryDependencies += "io.cequence" %% "openai-scala-client" % "1.2.0",
     libraryDependencies += "com.lihaoyi" %% "fastparse" % "3.1.1",
     libraryDependencies += "com.lihaoyi" %% "ujson" % "4.2.1",
-    libraryDependencies += "org.graalvm.polyglot" % "polyglot" % "24.2.2",
-    libraryDependencies += "org.graalvm.polyglot" % "wasm" % "24.2.2" % Runtime,
     libraryDependencies += "com.github.oshi" % "oshi-core" % "6.8.2" % Test,
     ThisBuild / fork := true,
     ThisBuild / javaOptions ++= Seq(
-      "--enable-native-access=ALL-UNNAMED",
-      "-XX:+UnlockExperimentalVMOptions",
-      "-XX:+EnableJVMCI"
+      "--enable-native-access=ALL-UNNAMED"
     ),
     assembly / mainClass := (Compile / mainClass).value,
     assembly / assemblyJarName := s"${name.value}-${version.value}-all.jar",

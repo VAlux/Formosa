@@ -51,8 +51,7 @@ object BlockDef:
 
 final case class Block(
     definition: BlockDef,
-    wat: String,
-    wasmBytes: Array[Byte]
+    cSource: String
 )
 
 object Block:
@@ -107,5 +106,3 @@ object Flow:
 
 final case class ProgramDef(blocks: List[BlockDef], flows: List[Flow] = Nil)
 
-final case class Program(blocks: List[Block], flows: List[Flow] = Nil):
-  def coherent: Boolean = blocks.forall(_.definition.state == BlockState.Crystallized)

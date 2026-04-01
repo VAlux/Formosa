@@ -6,6 +6,9 @@ trait FormosaPrompt:
   def renderSystem: String
   def renderUser(blockDef: BlockDef): String
 
-  def watScalar(t: String): String = t match
-    case "i32" | "i64" | "f32" | "f64" => t
-    case other => throw new IllegalArgumentException(s"Unsupported type in v1: $other")
+  def cType(t: String): String = t match
+    case "i32" | "int"    => "int32_t"
+    case "i64" | "long"   => "int64_t"
+    case "f32" | "float"  => "float"
+    case "f64" | "double" => "double"
+    case other => throw new IllegalArgumentException(s"Unsupported type: $other")

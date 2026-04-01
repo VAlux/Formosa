@@ -2,53 +2,121 @@ package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
 import lang.BlockDef
-import prompt.{JsonASTGenerationPrompt, WatGenerationPrompt}
+import prompt.CGenerationPrompt
 
-import scala.concurrent.ExecutionContext
+import java.nio.file.{Files, Path}
+import scala.concurrent.{ExecutionContext, Future}
 
 final class LLMCompiler(client: CompletionClient) extends Compiler:
-  import scala.concurrent.Future
 
-  def generateJsonAST(block: BlockDef)(using executionContext: ExecutionContext): Future[String] =
+  private val maxAttempts = 3
+
+  def generateC(block: BlockDef, buildDir: Option[Path] = None)(using ExecutionContext): Future[String] =
     Future {
-      val sys = ChatMessage("system", JsonASTGenerationPrompt.renderSystem)
-      val usr = ChatMessage("user", JsonASTGenerationPrompt.renderUser(block))
-      val raw = client.complete(Seq(sys, usr), temperature = 0.2)
-
-      println(s"""raw JSON AST output:
-           |${raw}
-           |""".stripMargin)
-
-      raw
+      val sys  = ChatMessage("system", CGenerationPrompt.renderSystem)
+      val user = ChatMessage("user", CGenerationPrompt.renderUser(block))
+      retry(block, messages = Seq(sys, user), attempt = 1, buildDir = buildDir)
     }
 
-  def generateWAT(block: BlockDef)(using executionContext: ExecutionContext): Future[String] =
-    Future {
-      val sys = ChatMessage("system", WatGenerationPrompt.renderSystem)
-      val usr = ChatMessage("user", WatGenerationPrompt.renderUser(block))
-      val raw = client.complete(Seq(sys, usr), temperature = 0.2)
-      val sanitizedWAT = sanitizeWat(raw)
+  private def retry(block: BlockDef, messages: Seq[ChatMessage], attempt: Int, buildDir: Option[Path]): String =
+    println(s"[llm] sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
+    val raw  = client.complete(messages, temperature = 0.2)
+    val code = sanitizeC(raw)
+    println(s"[llm] received ${code.linesIterator.length} lines for '${block.name}':\n$code\n")
 
-      println(s"""sanitized WAT output:
-           |${sanitizedWAT}
-           |""".stripMargin)
+    println(s"[validate] compiling and running harness for '${block.name}'")
+    val harness = buildValidationHarness(block, code)
+    val result  = ClangCompiler.compileAndRun(code, harness)
 
-      sanitizedWAT
-    }
+    if result.succeeded then
+      buildDir.foreach { dir =>
+        val artifact = dir.resolve(s"${block.name}_harness.c")
+        Files.writeString(artifact, harness)
+        println(s"[validate] harness written → $artifact")
+      }
+      println(s"[validate] ✓ all ${block.examples.size} example(s) passed for '${block.name}'")
+      code
+    else if attempt >= maxAttempts then
+      sys.error(
+        s"Block '${block.name}' failed validation after $maxAttempts attempts.\n" +
+          s"stderr: ${result.stderr}\nstdout: ${result.stdout}"
+      )
+    else
+      println(s"[validate] ✗ examples failed for '${block.name}' (attempt $attempt/$maxAttempts):")
+      if result.stderr.nonEmpty then println(s"  stderr: ${result.stderr}")
+      if result.stdout.nonEmpty then println(s"  stdout: ${result.stdout}")
+      println(s"[llm] retrying '${block.name}'...")
+      val failures     = Seq(result.stderr, result.stdout).filter(_.nonEmpty).mkString("\n")
+      val nextMessages = messages
+        :+ ChatMessage("assistant", code)
+        :+ ChatMessage("user", CGenerationPrompt.renderRetry(code, failures))
+      retry(block, nextMessages, attempt + 1, buildDir)
 
-  private def sanitizeWat(s: String): String =
-    // Remove common ```wat fences or ``` blocks
-    val noFences = s
-      .replaceAll("WAT:", "")
-      .replaceAll("(?s)```wat\\s*", "")
+  private def buildValidationHarness(block: BlockDef, _fnSource: String): String =
+    val cName = CGenerationPrompt.sanitizeName(block.name)
+    val params = block.inputs.map(p => s"${cType(p.tpe)} ${p.name}").mkString(", ")
+    val retType = cType(block.output.tpe)
+    val retFmt = formatSpec(block.output.tpe)
+
+    val tests = block.examples.zipWithIndex
+      .map { case (ex, i) =>
+        val args = block.inputs
+          .zip(ex.args.value)
+          .map { case (port, v) =>
+            jsonToCLiteral(port.tpe, v)
+          }
+          .mkString(", ")
+        val expected = jsonToCLiteral(block.output.tpe, ex.value)
+        s"""|{
+            |  $retType got = $cName($args);
+            |  if (got != $expected) {
+            |    printf("FAIL example $i: $cName($args) expected $expected got $retFmt\\n", got);
+            |    failed = 1;
+            |  }
+            |}
+            """.stripMargin
+      }
+      .mkString("\n")
+
+    val decl = if block.examples.isEmpty then "" else s"  int failed = 0;\n"
+    val check = if block.examples.isEmpty then "" else s"\n  if (failed) return 1;\n  printf(\"OK\\n\");"
+
+    s"""|#include <stdint.h>
+        |#include <stdio.h>
+        |
+        |$retType $cName($params);
+        |
+        |int main(void) {
+        |  $decl$tests$check
+        |  return 0;
+        |}""".stripMargin
+
+  private def sanitizeC(s: String): String =
+    s.replaceAll("(?s)```c\\s*", "")
       .replaceAll("(?s)```\\s*", "")
       .replaceAll("(?s)<think>.*?</think>", "")
+      .trim
 
-    // Trim leading/trailing junk and try to clip to the first (module ... ) form
-    val start = noFences.indexOf("(module")
-    if start >= 0 then
-      val clipped = noFences.substring(start)
-      // naive: try to find final ')'
-      val last = clipped.lastIndexOf(')')
-      if last > 0 then clipped.substring(0, last + 1).trim else clipped.trim
-    else noFences.trim
+  private def cType(tpe: String): String = tpe match
+    case "i32" | "int"    => "int32_t"
+    case "i64" | "long"   => "int64_t"
+    case "f32" | "float"  => "float"
+    case "f64" | "double" => "double"
+    case other            => throw new IllegalArgumentException(s"Unsupported type: $other")
+
+  private def formatSpec(tpe: String): String = tpe match
+    case "i32" | "int"    => "%d"
+    case "i64" | "long"   => "%ld"
+    case "f32" | "float"  => "%f"
+    case "f64" | "double" => "%lf"
+    case _                => "%d"
+
+  private def jsonToCLiteral(tpe: String, v: ujson.Value): String = v match
+    case ujson.Num(n) =>
+      tpe match
+        case "i32" | "i64" | "int" | "long" => n.toLong.toString
+        case "f32" | "float"                => s"${n}f"
+        case _                              => n.toString
+    case ujson.True  => "1"
+    case ujson.False => "0"
+    case other       => throw new IllegalArgumentException(s"Unsupported example value: $other")

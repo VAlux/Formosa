@@ -1,36 +1,24 @@
 package lang.compiler
 
-import lang.assembler.WasmAssembler
-import lang.ast.ASTToolkit
-import lang.runtime.GraalWasmRunner
 import lang.{Block, BlockDef, BlockState}
 
+import java.nio.file.{Files, Path}
 import scala.concurrent.{ExecutionContext, Future}
 
 object Crystalliser:
-  def crystallise(blockDef: BlockDef, compiler: Compiler, asm: WasmAssembler)(using ExecutionContext): Future[Block] =
-    for
-      jsonAst <- compiler.generateJsonAST(blockDef)
-      wat = ASTToolkit.astToWat(ujson.read(jsonAst))
-      bytes <- Future(asm.watToWasm(wat))
-      examplesPassed = runExamples(blockDef, bytes)
-    yield
-      if examplesPassed then
-        println(s"✓ All examples passed for block: ${blockDef.name}")
-        blockDef.copy(state = BlockState.Crystallized)
-        Block(blockDef, wat = wat, wasmBytes = bytes)
-      else sys.error(s"Tests failed for block: ${blockDef.name}")
-
-  private def runExamples(block: BlockDef, bytes: Array[Byte]): Boolean =
-    block.examples.forall { ex =>
-      val args = block.inputs
-        .zip(ex.args.value)
-        .map { case (port, arg) => GraalWasmRunner.jsonToValue(port.tpe, arg) }
-
-      val out = GraalWasmRunner.run(bytes, args*)
-      val result = GraalWasmRunner.valueToJson(block.output.tpe, out)
-
-      println(s"Checking example for block: ${block.name} :: ${ex.args} => ${ex.value}, got: $result")
-      // very naive equality; refine (tolerances for floats, object/array deep equals, etc.)
-      result == ex.value
+  def crystallise(
+    blockDef: BlockDef,
+    compiler: Compiler,
+    buildDir: Option[Path] = None
+  )(using ExecutionContext): Future[Block] =
+    println(s"[crystallise] starting '${blockDef.name}' — ${blockDef.inputs.map(p => s"${p.name}:${p.tpe}").mkString(", ")} → ${blockDef.output.tpe} (${blockDef.examples.size} example(s))")
+    compiler.generateC(blockDef, buildDir).map { cSource =>
+      buildDir.foreach { dir =>
+        Files.createDirectories(dir)
+        val artifact = dir.resolve(s"${blockDef.name}.c")
+        Files.writeString(artifact, cSource)
+        println(s"[crystallise] artifact written → $artifact")
+      }
+      println(s"[crystallise] '${blockDef.name}' crystallized (${cSource.linesIterator.length} lines of C)")
+      Block(blockDef.copy(state = BlockState.Crystallized), cSource = cSource)
     }

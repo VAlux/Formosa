@@ -6,15 +6,19 @@ import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.charset.StandardCharsets
 import java.time.Duration
-import scala.io.Source
 
 /** Configuration for Azure OpenAI Service.
   *
-  * @param endpoint       Azure resource endpoint, e.g. `https://my-resource.openai.azure.com`
-  * @param deploymentName Name of the deployed model, used in the URL path instead of a `model` body field
-  * @param apiVersion     Azure OpenAI REST API version, e.g. `2024-02-01`
-  * @param apiKey         Azure API key (sent as `Api-Key` header)
-  * @param timeoutSeconds HTTP connect and request timeout
+  * @param endpoint
+  *   Azure resource endpoint, e.g. `https://my-resource.openai.azure.com`
+  * @param deploymentName
+  *   Name of the deployed model, used in the URL path instead of a `model` body field
+  * @param apiVersion
+  *   Azure OpenAI REST API version, e.g. `2024-02-01`
+  * @param apiKey
+  *   Azure API key (sent as `Api-Key` header)
+  * @param timeoutSeconds
+  *   HTTP connect and request timeout
   */
 final case class AzureOpenAIClientConfig(
     endpoint: String,
@@ -25,15 +29,8 @@ final case class AzureOpenAIClientConfig(
 )
 
 /** [[CompletionClient]] backed by Azure OpenAI Service.
-  *
-  * Differences from the standard OpenAI client:
-  *   - URL: `{endpoint}/openai/deployments/{deploymentName}/chat/completions?api-version={apiVersion}`
-  *   - Auth: `Api-Key` header instead of `Authorization: Bearer`
-  *   - No `model` field in the request body (deployment is encoded in the URL)
   */
 final class AzureOpenAIApiClient(config: AzureOpenAIClientConfig) extends CompletionClient:
-  private val astSchema = ujson.read(Source.fromResource("grammar/AST.json").mkString)
-
   private val http = HttpClient
     .newBuilder()
     .connectTimeout(Duration.ofSeconds(config.timeoutSeconds))
@@ -44,18 +41,9 @@ final class AzureOpenAIApiClient(config: AzureOpenAIClientConfig) extends Comple
 
   def complete(messages: Seq[ChatMessage], temperature: Double = 2.0): String =
     val payload = Obj(
-      "messages" -> Arr.from(messages.map(_.asJson())),
-      "temperature" -> Num(temperature),
-      "response_format" -> Obj(
-        "type" -> Str("json_schema"),
-        "json_schema" -> Obj(
-          "name"   -> Str("AST"),
-          "schema" -> astSchema
-        )
-      )
+      "messages"    -> Arr.from(messages.map(_.asJson())),
+      "temperature" -> Num(temperature)
     )
-
-    println(s"calling completion with payload: ${payload.render(2)}")
 
     val request = HttpRequest
       .newBuilder()
@@ -65,8 +53,6 @@ final class AzureOpenAIApiClient(config: AzureOpenAIClientConfig) extends Comple
       .header("Api-Key", config.apiKey)
       .POST(HttpRequest.BodyPublishers.ofString(payload.render()))
       .build()
-
-    println(s"Sending request to ${request.uri()}")
 
     val response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
 

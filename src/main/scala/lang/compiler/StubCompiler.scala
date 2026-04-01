@@ -1,37 +1,31 @@
 package lang.compiler
 
 import lang.BlockDef
+import prompt.CGenerationPrompt
 
-import scala.concurrent.ExecutionContext
+import scala.concurrent.{ExecutionContext, Future}
 
+/** Trivial compiler for tests: returns a naive C function without calling the LLM. */
 object StubCompiler extends Compiler:
-  import scala.concurrent.Future
 
-  override def generateWAT(block: BlockDef)(using ExecutionContext): Future[String] =
-    // Very naive adder if there are exactly two i32 inputs.
-    val fnBody =
+  def generateC(block: BlockDef, buildDir: Option[java.nio.file.Path] = None)(using ExecutionContext): Future[String] =
+    val cName   = CGenerationPrompt.sanitizeName(block.name)
+    val params  = block.inputs.map(p => s"${cType(p.tpe)} ${p.name}").mkString(", ")
+    val retType = cType(block.output.tpe)
+    val body =
       if block.inputs.size == 2
-        && block.inputs.forall(_.tpe == "i32")
-        && block.output.tpe == "i32"
-      then "(i32.add (local.get 0) (local.get 1))"
-      else "(local.get 0)"
+        && block.inputs.forall(p => p.tpe == "i32" || p.tpe == "int")
+        && (block.output.tpe == "i32" || block.output.tpe == "int")
+      then s"return ${block.inputs.head.name} + ${block.inputs(1).name};"
+      else block.inputs.headOption
+        .map(p => s"return ${p.name};")
+        .getOrElse("return 0;")
 
-    val params = block.inputs.map(_ => "(param i32)").mkString(" ")
+    Future.successful(s"$retType $cName($params) {\n  $body\n}")
 
-    val results = s"(result ${block.output.tpe})"
-
-    val locals = "" // no locals
-
-    val wat =
-      s"""
-         |(module
-         |  (func (export "run") $params $results
-         |    $locals
-         |    $fnBody
-         |  )
-         |)
-         |""".stripMargin
-
-    Future.successful(wat.trim)
-
-  override def generateJsonAST(block: BlockDef)(using ExecutionContext): Future[String] = ???
+  private def cType(tpe: String): String = tpe match
+    case "i32" | "int"    => "int32_t"
+    case "i64" | "long"   => "int64_t"
+    case "f32" | "float"  => "float"
+    case "f64" | "double" => "double"
+    case other => throw new IllegalArgumentException(s"Unsupported type: $other")

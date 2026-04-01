@@ -6,7 +6,6 @@ import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.charset.StandardCharsets
 import java.time.Duration
-import scala.io.Source
 
 final case class OpenAIClientConfig(
     baseUrl: String,
@@ -19,8 +18,6 @@ final case class ChatMessage(role: String, content: String):
   def asJson() = Obj("role" -> role, "content" -> content)
 
 final class OpenAIApiClient(config: OpenAIClientConfig) extends CompletionClient:
-  private val astSchema = ujson.read(Source.fromResource("grammar/AST.json").mkString)
-
   private val http = HttpClient
     .newBuilder()
     .connectTimeout(Duration.ofSeconds(config.timeoutSeconds))
@@ -28,17 +25,10 @@ final class OpenAIApiClient(config: OpenAIClientConfig) extends CompletionClient
 
   def complete(messages: Seq[ChatMessage], temperature: Double = 2.0): String =
     val payload = Obj(
-      "model" -> Str(config.model),
-      "messages" -> Arr.from(messages.map(_.asJson())),
-      "temperature" -> Num(temperature),
-      "format" -> Obj(
-        "type" -> Str("json_schema"),
-        "name" -> Str("AST"),
-        "schema" -> astSchema
-      )
+      "model"       -> Str(config.model),
+      "messages"    -> Arr.from(messages.map(_.asJson())),
+      "temperature" -> Num(temperature)
     )
-
-    println(s"calling completion with payload: ${payload.render(2)}")
 
     val request = HttpRequest
       .newBuilder()
@@ -48,8 +38,6 @@ final class OpenAIApiClient(config: OpenAIClientConfig) extends CompletionClient
       .header("Authorization", s"Bearer ${config.apiKey}")
       .POST(HttpRequest.BodyPublishers.ofString(payload.render()))
       .build()
-
-    println(s"Sending request to ${request.uri()}")
 
     val response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
 
