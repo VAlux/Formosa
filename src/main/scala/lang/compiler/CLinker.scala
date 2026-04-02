@@ -18,12 +18,11 @@ class CLinker(clangPath: String = "clang"):
       flow: Flow,
       blockDefs: Map[String, BlockDef],
       blockSources: Map[String, String],
-      flowInputs: Map[String, String],
       outputDir: Path,
       binaryName: String
   ): CompileResult =
     Files.createDirectories(outputDir)
-    val mainC = generateMainC(flow, blockDefs, flowInputs)
+    val mainC = generateMainC(flow, blockDefs)
     val mainFile = outputDir.resolve(s"${binaryName}_main.c")
     Files.writeString(mainFile, mainC)
 
@@ -52,32 +51,32 @@ class CLinker(clangPath: String = "clang"):
 
     CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
 
-  private def generateMainC(
-      flow: Flow,
-      blockDefs: Map[String, BlockDef],
-      flowInputs: Map[String, String]
-  ): String =
-    val blockNames = topologicalOrder(flow)
+  private def generateMainC(flow: Flow, blockDefs: Map[String, BlockDef]): String =
+    val blockNames  = topologicalOrder(flow)
+    val inputCount  = flow.inputs.size
+    val expectedArgc = inputCount + 1 // argv[0] is the binary name
 
     // extern declarations for each block function
     val externs = blockNames
       .flatMap { name =>
         blockDefs.get(name).map { bd =>
-          val params = bd.inputs.map(p => s"${cType(bd, p.tpe)} ${p.name}").mkString(", ")
+          val params  = bd.inputs.map(p => s"${cType(bd, p.tpe)} ${p.name}").mkString(", ")
           val retType = cType(bd, bd.output.tpe)
-          val cName = CGenerationPrompt.sanitizeName(name)
+          val cName   = CGenerationPrompt.sanitizeName(name)
           s"extern $retType $cName($params);"
         }
       }
       .mkString("\n")
 
-    // flow input declarations with hard-coded values
-    val inputDecls = flow.inputs
-      .map { port =>
-        val t = cType(null, port.tpe)
-        val v = flowInputs.getOrElse(port.name, "0")
-        val fmt = formatLiteral(port.tpe, v)
-        s"  $t in_${port.name} = $fmt;"
+    // usage hint listing each input port and its type
+    val usageArgs = flow.inputs.map(p => s"<${p.name}:${cType(null, p.tpe)}>").mkString(" ")
+
+    // parse each flow input from argv
+    val inputDecls = flow.inputs.zipWithIndex
+      .map { case (port, i) =>
+        val t      = cType(null, port.tpe)
+        val parser = argvParser(port.tpe, i + 1)
+        s"  $t in_${port.name} = $parser;"
       }
       .mkString("\n")
 
@@ -85,9 +84,8 @@ class CLinker(clangPath: String = "clang"):
     val calls = blockNames
       .flatMap { name =>
         blockDefs.get(name).map { bd =>
-          val cName = CGenerationPrompt.sanitizeName(name)
+          val cName   = CGenerationPrompt.sanitizeName(name)
           val retType = cType(bd, bd.output.tpe)
-          // resolve each input port: find the wire whose target is this block port
           val args = bd.inputs
             .map { port =>
               flow.wires
@@ -123,13 +121,18 @@ class CLinker(clangPath: String = "clang"):
 
     s"""|#include <stdint.h>
         |#include <stdio.h>
+        |#include <stdlib.h>
         |
         |$externs
         |
-        |int main(void) {
-        |  $inputDecls
-        |  $calls
-        |  $outputs
+        |int main(int argc, char** argv) {
+        |  if (argc != $expectedArgc) {
+        |    fprintf(stderr, "Usage: %s $usageArgs\\n", argv[0]);
+        |    return 1;
+        |  }
+        |$inputDecls
+        |$calls
+        |$outputs
         |  return 0;
         |}""".stripMargin
 
@@ -170,6 +173,9 @@ class CLinker(clangPath: String = "clang"):
     case "f64" | "double" => "%lf"
     case _                => "%d"
 
-  private def formatLiteral(tpe: String, v: String): String = tpe match
-    case "f32" | "float" => if v.contains('.') then s"${v}f" else s"${v}.0f"
-    case _               => v
+  private def argvParser(tpe: String, idx: Int): String = tpe match
+    case "i32" | "int"    => s"(int32_t)atoi(argv[$idx])"
+    case "i64" | "long"   => s"(int64_t)atoll(argv[$idx])"
+    case "f32" | "float"  => s"(float)atof(argv[$idx])"
+    case "f64" | "double" => s"(double)atof(argv[$idx])"
+    case other            => throw new IllegalArgumentException(s"Unsupported type: $other")

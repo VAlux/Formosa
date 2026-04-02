@@ -1,3 +1,4 @@
+import cats.syntax.all.*
 import com.monovore.decline.*
 import config.FormosaConfig
 import lang.*
@@ -17,8 +18,10 @@ object Main:
     file.map(printProgramDef)
   }
 
+  private val flowArgs = Opts.arguments[String]("value").orEmpty
+
   private val runCmd = Command("run", "Execute the binary produced by crystallize for the MAIN flow") {
-    file.map(runFile)
+    (file, flowArgs).mapN(runFile)
   }
 
   private val crystallizeCmd = Command("crystallize", "Compile blocks via LLM + clang and link into a native binary") {
@@ -40,7 +43,7 @@ object Main:
     program.blocks.foreach(block => println(block.show()))
     program.flows.foreach(flow => println(flow.show()))
 
-  private def runFile(file: Path): Unit =
+  private def runFile(file: Path, args: List[String]): Unit =
     val program = parseProgramDef(file)
     program.flows
       .find(_.name.toLowerCase == "main")
@@ -52,7 +55,7 @@ object Main:
         val binaryPath = core.formosaBaseDir.resolve("build").resolve("main")
         if !Files.isExecutable(binaryPath) then
           sys.error(s"Binary not found at $binaryPath. Run 'crystallize' first.")
-        val output = binaryPath.toString.!!
+        val output = Process(Seq(binaryPath.toString) ++ args).!!
         println(s"Flow output:\n$output")
       }
 
@@ -79,7 +82,6 @@ object Main:
         flow         = flow,
         blockDefs    = blockDefs,
         blockSources = blockSources,
-        flowInputs   = Map("a" -> "10", "b" -> "20"),
         outputDir    = binaryDir,
         binaryName   = binaryName
       )
