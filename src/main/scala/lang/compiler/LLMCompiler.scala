@@ -2,6 +2,7 @@ package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
 import lang.BlockDef
+import logging.Logger
 import prompt.CGenerationPrompt
 
 import java.nio.file.{Files, Path}
@@ -19,12 +20,12 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
     }
 
   private def retry(block: BlockDef, messages: Seq[ChatMessage], attempt: Int, buildDir: Option[Path]): String =
-    println(s"[llm] sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
+    Logger.info("llm", s"sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
     val raw  = client.complete(messages, temperature = 0.2)
     val code = sanitizeC(raw)
-    println(s"[llm] received ${code.linesIterator.length} lines for '${block.name}':\n$code\n")
+    Logger.debug("llm", s"received ${code.linesIterator.length} lines for '${block.name}':\n$code\n")
 
-    println(s"[validate] compiling and running harness for '${block.name}'")
+    Logger.debug("validate", s"compiling and running harness for '${block.name}'")
     val harness = buildValidationHarness(block, code)
     val result  = ClangCompiler.compileAndRun(code, harness)
 
@@ -32,9 +33,9 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       buildDir.foreach { dir =>
         val artifact = dir.resolve(s"${block.name}_harness.c")
         Files.writeString(artifact, harness)
-        println(s"[validate] harness written → $artifact")
+        Logger.debug("validate", s"harness written → $artifact")
       }
-      println(s"[validate] ✓ all ${block.examples.size} example(s) passed for '${block.name}'")
+      Logger.info("validate", s"✓ all ${block.examples.size} example(s) passed for '${block.name}'")
       code
     else if attempt >= maxAttempts then
       sys.error(
@@ -42,10 +43,10 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
           s"stderr: ${result.stderr}\nstdout: ${result.stdout}"
       )
     else
-      println(s"[validate] ✗ examples failed for '${block.name}' (attempt $attempt/$maxAttempts):")
-      if result.stderr.nonEmpty then println(s"  stderr: ${result.stderr}")
-      if result.stdout.nonEmpty then println(s"  stdout: ${result.stdout}")
-      println(s"[llm] retrying '${block.name}'...")
+      Logger.error("validate", s"✗ examples failed for '${block.name}' (attempt $attempt/$maxAttempts):")
+      if result.stderr.nonEmpty then Logger.debug("validate", s"stderr: ${result.stderr}")
+      if result.stdout.nonEmpty then Logger.debug("validate", s"stdout: ${result.stdout}")
+      Logger.info("llm", s"retrying '${block.name}'...")
       val failures     = Seq(result.stderr, result.stdout).filter(_.nonEmpty).mkString("\n")
       val nextMessages = messages
         :+ ChatMessage("assistant", code)

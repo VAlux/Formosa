@@ -1,6 +1,7 @@
 package config
 
 import http.{AzureOpenAIApiClient, AzureOpenAIClientConfig, CompletionClient, OpenAIApiClient, OpenAIClientConfig}
+import logging.Logger
 import org.virtuslab.yaml.*
 
 import java.nio.file.{Files, Path}
@@ -36,6 +37,9 @@ object FormosaConfig:
        |
        |debug:
        |  build-artifacts: false
+       |
+       |logging:
+       |  level: INFO
        |""".stripMargin
 
   private case class OpenAiClientSection(
@@ -57,13 +61,18 @@ object FormosaConfig:
     `build-artifacts`: Boolean
   ) derives YamlDecoder
 
+  private case class LoggingSection(
+    level: Option[String]
+  ) derives YamlDecoder
+
   private case class FormosaConfigYaml(
     `open-ai-client`: Option[OpenAiClientSection],
     `azure-open-ai-client`: Option[AzureOpenAiClientSection],
-    debug: Option[DebugSection]
+    debug: Option[DebugSection],
+    logging: Option[LoggingSection]
   ) derives YamlDecoder
 
-  final case class Settings(client: CompletionClient, timeoutSeconds: Int, buildArtifacts: Boolean)
+  final case class Settings(client: CompletionClient, timeoutSeconds: Int, buildArtifacts: Boolean, logLevel: Logger.Level)
 
   def load(formosaDir: Path): Settings =
     val configPath = formosaDir.resolve("config.yaml")
@@ -79,6 +88,7 @@ object FormosaConfig:
 
   private def buildSettings(yaml: FormosaConfigYaml): Settings =
     val buildArtifacts = yaml.debug.exists(_.`build-artifacts`)
+    val logLevel = yaml.logging.flatMap(_.level).map(Logger.Level.parse).getOrElse(Logger.Level.Info)
     val base = yaml.`azure-open-ai-client` match
       case Some(az) => settingsFromAzure(az)
       case None     =>
@@ -87,7 +97,7 @@ object FormosaConfig:
           case None     => throw RuntimeException(
             "config.yaml must contain either 'open-ai-client' or 'azure-open-ai-client'"
           )
-    base.copy(buildArtifacts = buildArtifacts)
+    base.copy(buildArtifacts = buildArtifacts, logLevel = logLevel)
 
   private def settingsFromOpenAI(s: OpenAiClientSection): Settings =
     val config = OpenAIClientConfig(
@@ -97,7 +107,7 @@ object FormosaConfig:
       timeoutSeconds = s.`timeout-seconds`
     )
 
-    Settings(OpenAIApiClient(config), config.timeoutSeconds, buildArtifacts = false)
+    Settings(OpenAIApiClient(config), config.timeoutSeconds, buildArtifacts = false, logLevel = Logger.Level.Info)
 
   private def settingsFromAzure(s: AzureOpenAiClientSection): Settings =
     val config = AzureOpenAIClientConfig(
@@ -108,7 +118,7 @@ object FormosaConfig:
       timeoutSeconds = s.`timeout-seconds`
     )
 
-    Settings(AzureOpenAIApiClient(config), config.timeoutSeconds, buildArtifacts = false)
+    Settings(AzureOpenAIApiClient(config), config.timeoutSeconds, buildArtifacts = false, logLevel = Logger.Level.Info)
 
   /** Resolves `${VAR}` and `${VAR:-default}` expressions against [[sys.env]].
     *

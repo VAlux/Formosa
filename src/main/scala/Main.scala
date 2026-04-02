@@ -3,6 +3,7 @@ import com.monovore.decline.*
 import config.FormosaConfig
 import lang.*
 import lang.compiler.Crystalliser
+import logging.Logger
 
 import java.nio.file.{Files, Path, Paths}
 import scala.concurrent.duration.*
@@ -39,9 +40,9 @@ object Main:
 
   private def printProgramDef(file: Path): Unit =
     val program = parseProgramDef(file)
-    println(s"Parsed program with ${program.blocks.length} blocks and ${program.flows.length} flows.")
-    program.blocks.foreach(block => println(block.show()))
-    program.flows.foreach(flow => println(flow.show()))
+    Logger.info("parse", s"${program.blocks.length} block(s), ${program.flows.length} flow(s)")
+    program.blocks.foreach(block => Logger.info("parse", block.show()))
+    program.flows.foreach(flow => Logger.info("parse", flow.show()))
 
   private def runFile(file: Path, args: List[String]): Unit =
     val program = parseProgramDef(file)
@@ -56,19 +57,18 @@ object Main:
         if !Files.isExecutable(binaryPath) then
           sys.error(s"Binary not found at $binaryPath. Run 'crystallize' first.")
         val output = Process(Seq(binaryPath.toString) ++ args).!!
-        println(s"Flow output:\n$output")
+        Logger.info("run", s"output:\n$output")
       }
 
   private def crystallize(programDef: ProgramDef): Unit =
     given ExecutionContext = ExecutionContext.global
 
     val blocks = programDef.blocks.foldLeft(List.empty[Block]): (acc, blockDef) =>
-      println(s"Crystallising block: ${blockDef.name}")
       val done = Await.result(
         Crystalliser.crystallise(blockDef, core.compiler, core.buildDir).map(core.blockStorage.storeBlock),
         core.timeoutSeconds.seconds
       )
-      println(s"✓ Crystallised: ${done.versionRef.digest}")
+      Logger.info("crystallise", s"stored ${done.versionRef.digest}")
       acc :+ done.block
 
     val blockSources: Map[String, String] = blocks.map(b => b.definition.name -> b.cSource).toMap
@@ -76,7 +76,7 @@ object Main:
     val binaryDir = core.formosaBaseDir.resolve("build")
 
     programDef.flows.foreach { flow =>
-      println(s"[link] linking flow '${flow.name}' (${Flow.getBlockNames(flow).size} block(s))")
+      Logger.info("link", s"linking flow '${flow.name}' (${Flow.getBlockNames(flow).size} block(s))")
       val binaryName = flow.name.toLowerCase
       val result = core.cLinker.link(
         flow         = flow,
@@ -86,13 +86,14 @@ object Main:
         binaryName   = binaryName
       )
       if result.succeeded then
-        println(s"[link] ✓ binary ready → ${binaryDir.resolve(binaryName)}")
+        Logger.info("link", s"✓ binary ready → ${binaryDir.resolve(binaryName)}")
       else
         sys.error(s"Linking flow '${flow.name}' failed:\n${result.stderr}\n${result.stdout}")
     }
 
   def main(args: Array[String]): Unit =
     val settings = FormosaConfig.load(Paths.get(".formosa"))
+    Logger.setLevel(settings.logLevel)
     core = Core(settings.client, settings.timeoutSeconds, settings.buildArtifacts)
     cli.parse(args.toList, sys.env) match
       case Right(action) => action
