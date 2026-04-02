@@ -33,3 +33,4 @@ metals.sbt
 
 # Project specific
 .formosa
+.claude
