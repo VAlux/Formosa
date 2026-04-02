@@ -2,6 +2,7 @@ val scala3Version = "3.7.2"
 
 lazy val root = project
   .in(file("."))
+  .enablePlugins(NativeImagePlugin)
   .settings(
     name := "Formosa",
     version := "0.1.0-SNAPSHOT",
@@ -9,7 +10,6 @@ lazy val root = project
     libraryDependencies += "org.scalameta" %% "munit" % "1.1.1" % Test,
     libraryDependencies += "com.monovore" %% "decline" % "2.4.1",
     libraryDependencies += "org.virtuslab" %% "scala-yaml" % "0.0.8",
-    libraryDependencies += "io.cequence" %% "openai-scala-client" % "1.2.0",
     libraryDependencies += "com.lihaoyi" %% "fastparse" % "3.1.1",
     libraryDependencies += "com.lihaoyi" %% "ujson" % "4.2.1",
     libraryDependencies += "com.github.oshi" % "oshi-core" % "6.8.2" % Test,
@@ -19,6 +19,18 @@ lazy val root = project
     ),
     assembly / mainClass := (Compile / mainClass).value,
     assembly / assemblyJarName := s"${name.value}-${version.value}-all.jar",
+
+    // Native image output binary and build-time flags.
+    // Reflection/resource config captured by the agent is stored under
+    // src/main/resources/META-INF/native-image/ and picked up automatically.
+    nativeImageGraalHome := java.nio.file.Paths.get(sys.props("java.home")),
+    nativeImageOutput := baseDirectory.value / "target" / "formosa",
+    nativeImageOptions ++= Seq(
+      "--no-fallback",
+      "-H:+ReportExceptionStackTraces",
+      // Include all bundled wabt binaries and support files as resources
+      "-H:IncludeResources=wabt/.*",
+    ),
 
     // Merge strategy to avoid META-INF hell (tweak as needed)
     assembly / assemblyMergeStrategy := {

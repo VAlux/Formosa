@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-04-02 (2)
+
+### Added native binary build via GraalVM native-image
+
+#### Added
+- `project/plugins.sbt` — `sbt-native-image` plugin (0.3.4)
+- `scripts/build-native.sh` — three-step build script: fat JAR → native-image agent capture → `sbt nativeImage`; supports `--skip-agent` flag to reuse committed agent config
+
+#### Changed
+- `build.sbt` — enabled `NativeImagePlugin`; added `nativeImageGraalHome` (uses running JVM, bypasses coursier auto-download), `nativeImageOutput` (binary at `target/formosa`), and `nativeImageOptions` (`--no-fallback`, `-H:+ReportExceptionStackTraces`, `-H:IncludeResources=wabt/.*`)
+- `build.sbt` — removed unused `io.cequence:openai-scala-client` dependency (leftover from WASM pipeline; brought Akka onto the classpath which would have caused native-image analysis failures)
+
+#### Build
+```bash
+./scripts/build-native.sh              # full build: agent capture + native image
+./scripts/build-native.sh --skip-agent # skip agent, use committed config
+./target/formosa parse examples/add.md
+./target/formosa crystallize examples/add.md
+```
+
+Agent-generated reflection/resource config is written to
+`src/main/resources/META-INF/native-image/` and picked up automatically by
+native-image on subsequent builds. Commit those files to skip the agent step
+in CI.
+
 ## 2026-04-02
 
 ### Replaced WASM pipeline with C/clang pipeline
