@@ -71,25 +71,26 @@ final case class Wire(from: Endpoint, to: Endpoint)
 final case class Flow(
     name: String,
     inputs: List[Port], // external flow inputs (IN.*)
-    outputs: List[Port], // external flow outputs (OUT.*)
+    output: Port,       // external flow output (OUT.*)
     wires: List[Wire]
 )
 
 object Flow:
-  def getBlockNames(flow: Flow): Set[String] =
+  /** Returns the names of all blocks and sub-flows referenced as callees in the flow's wires. */
+  def getCalleeNames(flow: Flow): Set[String] =
     flow.wires.flatMap {
-      case Wire(Endpoint.Block(blockName, _), _) => Some(blockName)
-      case Wire(_, Endpoint.Block(blockName, _)) => Some(blockName)
-      case _                                     => None
+      case Wire(Endpoint.Block(name, _), _) => Some(name)
+      case Wire(_, Endpoint.Block(name, _)) => Some(name)
+      case _                                => None
     }.toSet
 
   given Show[Flow] with
     extension (flow: Flow)
       override def show(): String =
         s"""FlowDef(
-           |  name=${flow.name}, 
-           |  inputs=${flow.inputs}, 
-           |  outputs=${flow.outputs}, 
+           |  name=${flow.name},
+           |  inputs=${flow.inputs},
+           |  output=${flow.output},
            |  wires=
            |${flow.wires.map(w => s"\t\t${w.from.owner}.${w.from.port} -> ${w.to.owner}.${w.to.port}").mkString("\n")}
            |)""".stripMargin
@@ -99,7 +100,7 @@ object Flow:
       override def show(): String =
         s"""## Flow: ${flow.name}
              |- **Inputs:** ${flow.inputs}
-             |- **Outputs:** ${flow.outputs}
+             |- **Output:** ${flow.output}
              |- **Wires:**
              |${flow.wires.map(w => s"  - ${w.from.owner}.${w.from.port} -> ${w.to.owner}.${w.to.port}").mkString("\n")}
              |""".stripMargin

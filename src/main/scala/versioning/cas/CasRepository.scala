@@ -1,6 +1,7 @@
 package versioning.cas
 
 import lang.{Block, BlockDef}
+import logging.Logger
 import ujson.{Arr, Obj}
 
 import java.nio.file.{Files, Path}
@@ -13,19 +14,19 @@ final case class VersionRef(digest: String)
 final case class Snapshot(block: Block, metadata: Obj)
 
 class CasRepository(private val root: Path):
-  private val cas     = root.resolve("sha256")
+  private val cas = root.resolve("sha256")
   private val history = root.resolve("history")
-  private val lock    = root.resolve("lock.json")
+  private val lock = root.resolve("lock.json")
 
   Files.createDirectories(cas)
   Files.createDirectories(history)
 
   def commit(blockId: String, snapshot: Snapshot): VersionRef =
     val digest = sha256Hex(snapshot)
-    val ref    = s"sha256:$digest"
-    val dir    = shardDir(digest)
+    val ref = s"sha256:$digest"
+    val dir = shardDir(digest)
 
-    println(s"committing block: $blockId with digest: $digest")
+    Logger.info("cas", s"committing block: $blockId with digest: $digest")
 
     if !Files.exists(dir) then
       Files.createDirectories(dir)
@@ -39,10 +40,13 @@ class CasRepository(private val root: Path):
 
   def versions(blockId: String): List[(String, String)] =
     Using(Source.fromFile(history.resolve(s"$blockId.log").toUri)) { file =>
-      file.getLines().map { line =>
-        val json = ujson.read(line)
-        (json("ref").str, json("timestamp").str)
-      }.toList
+      file
+        .getLines()
+        .map { line =>
+          val json = ujson.read(line)
+          (json("ref").str, json("timestamp").str)
+        }
+        .toList
     }.getOrElse(List.empty)
 
   def pinned(blockId: String): Option[String] =
@@ -61,15 +65,13 @@ class CasRepository(private val root: Path):
   private def appendHistory(blockId: String, ref: String, s: Snapshot): Unit =
     val cBytes = s.block.cSource.getBytes("UTF-8")
     val line = Obj(
-      "ref"       -> ref,
+      "ref" -> ref,
       "timestamp" -> Instant.now.toString,
-      "c"         -> Obj("size" -> cBytes.length, "sha256" -> sha256Hex(cBytes)),
+      "c" -> Obj("size" -> cBytes.length, "sha256" -> sha256Hex(cBytes)),
       "toolchain" -> s.metadata("toolchain")
     ).render()
     val f = history.resolve(s"$blockId.log")
-    Files.writeString(f, line + "\n",
-      java.nio.file.StandardOpenOption.CREATE,
-      java.nio.file.StandardOpenOption.APPEND)
+    Files.writeString(f, line + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
 
   private def shardDir(digest: String): Path =
     cas.resolve(digest.substring(0, 2)).resolve(digest.substring(2, 4)).resolve(digest)
@@ -90,9 +92,9 @@ class CasRepository(private val root: Path):
 
   private def normalizeBlock(b: BlockDef): String =
     Obj(
-      "name"     -> b.name,
-      "inputs"   -> Arr.from(b.inputs.map(p => Obj("n" -> p.name, "t" -> p.tpe))),
-      "output"   -> Obj("n" -> b.output.name, "t" -> b.output.tpe),
-      "desc"     -> b.description.trim,
+      "name" -> b.name,
+      "inputs" -> Arr.from(b.inputs.map(p => Obj("n" -> p.name, "t" -> p.tpe))),
+      "output" -> Obj("n" -> b.output.name, "t" -> b.output.tpe),
+      "desc" -> b.description.trim,
       "examples" -> Arr.from(b.examples.map(e => Obj("args" -> e.args, "exp" -> e.value)))
     ).render()

@@ -10,8 +10,6 @@ Returns the input integer multiplied by 2.
 
 ---
 
-### Flow: Main(a: int, b: int) -> (y: int)
-- IN.a -> add.a
-- IN.b -> add.b
-- add.add -> timesTwo.x
-- timesTwo.y -> OUT.y
+### Flow: Main(a: int, b: int) -> y: int
+sum = add(a, b)
+y   = timesTwo(sum)

@@ -54,8 +54,7 @@ object Main:
       }
       .foreach { _ =>
         val binaryPath = core.formosaBaseDir.resolve("build").resolve("main")
-        if !Files.isExecutable(binaryPath) then
-          sys.error(s"Binary not found at $binaryPath. Run 'crystallize' first.")
+        if !Files.isExecutable(binaryPath) then sys.error(s"Binary not found at $binaryPath. Run 'crystallize' first.")
         val output = Process(Seq(binaryPath.toString) ++ args).!!
         Logger.info("run", s"output:\n$output")
       }
@@ -72,24 +71,29 @@ object Main:
       acc :+ done.block
 
     val blockSources: Map[String, String] = blocks.map(b => b.definition.name -> b.cSource).toMap
-    val blockDefs: Map[String, BlockDef]  = blocks.map(b => b.definition.name -> b.definition).toMap
+    val blockDefs: Map[String, BlockDef] = blocks.map(b => b.definition.name -> b.definition).toMap
     val binaryDir = core.formosaBaseDir.resolve("build")
 
-    programDef.flows.foreach { flow =>
-      Logger.info("link", s"linking flow '${flow.name}' (${Flow.getBlockNames(flow).size} block(s))")
-      val binaryName = flow.name.toLowerCase
-      val result = core.cLinker.link(
-        flow         = flow,
-        blockDefs    = blockDefs,
-        blockSources = blockSources,
-        outputDir    = binaryDir,
-        binaryName   = binaryName
-      )
-      if result.succeeded then
-        Logger.info("link", s"✓ binary ready → ${binaryDir.resolve(binaryName)}")
-      else
-        sys.error(s"Linking flow '${flow.name}' failed:\n${result.stderr}\n${result.stdout}")
-    }
+    val mainFlow = programDef.flows
+      .find(_.name.equalsIgnoreCase("Main"))
+      .getOrElse(sys.error("No MAIN flow found — add a '### Flow: Main(...)' section"))
+
+    val nonMainFlows = programDef.flows
+      .filterNot(_.name.equalsIgnoreCase("Main"))
+      .map(f => f.name -> f)
+      .toMap
+
+    Logger.info("link", s"linking ${nonMainFlows.size} sub-flow(s) + Main (${Flow.getCalleeNames(mainFlow).size} direct callee(s))")
+    val result = core.cLinker.link(
+      flow         = mainFlow,
+      blockDefs    = blockDefs,
+      blockSources = blockSources,
+      allFlows     = nonMainFlows,
+      outputDir    = binaryDir,
+      binaryName   = "main"
+    )
+    if result.succeeded then Logger.info("link", s"✓ binary ready → ${binaryDir.resolve("main")}")
+    else sys.error(s"Linking failed:\n${result.stderr}\n${result.stdout}")
 
   def main(args: Array[String]): Unit =
     val settings = FormosaConfig.load(Paths.get(".formosa"))
@@ -98,5 +102,5 @@ object Main:
     cli.parse(args.toList, sys.env) match
       case Right(action) => action
       case Left(help) =>
-        System.err.println(help)
+        Logger.error("main", help.show)
         sys.exit(if help.errors.isEmpty then 0 else 1)

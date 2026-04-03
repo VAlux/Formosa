@@ -4,13 +4,20 @@ import fastparse.*
 import fastparse.NoWhitespace.*
 import lang.{BlockDef, Example, Port, ProgramDef}
 
+/** Intermediate representation of one assignment line inside a flow body. */
+private case class FlowAssignment(result: String, block: String, args: List[String])
+
+/** Flow before port names are resolved from block definitions. */
+private case class RawFlow(name: String, inputs: List[Port], output: Port, assignments: List[FlowAssignment])
+
 object Parser:
 
   private val typeAliasMapping: Map[String, String] = Map(
     "int" -> "i32",
     "long" -> "i64",
     "float" -> "f32",
-    "double" -> "f64"
+    "double" -> "f64",
+    "str" -> "string"
   )
 
   /** Maps friendly type aliases to WASM scalar types. Raw WASM types pass through unchanged. */
@@ -36,6 +43,17 @@ object Parser:
     P(
       "(" ~ ws.rep ~
         (portParam ~ (ws.rep ~ "," ~ ws.rep ~ portParam).rep).?.map {
+          case None            => Nil
+          case Some((h, tail)) => h :: tail.toList
+        } ~
+        ws.rep ~ ")"
+    )
+
+  /** Parses a comma-separated list of identifiers inside parens: `(a, b, c)` or `()`. */
+  private def argList[$: P]: P[List[String]] =
+    P(
+      "(" ~ ws.rep ~
+        (ident ~ (ws.rep ~ "," ~ ws.rep ~ ident).rep).?.map {
           case None            => Nil
           case Some((h, tail)) => h :: tail.toList
         } ~
@@ -118,29 +136,30 @@ object Parser:
         BlockDef(name, inputs, output, desc, exs)
     )
 
-  /** Parses `### Flow: Name(params) -> (params)`. */
-  private def flowHeading[$: P]: P[(String, List[Port], List[Port])] =
+  /** Parses `### Flow: Name(params) -> [name:]type`. */
+  private def flowHeading[$: P]: P[(String, List[Port], Port)] =
     P(
       "###" ~ ws.rep(1) ~ "Flow:" ~ ws.rep(1) ~ ident ~ ws.rep ~
-        portList ~ ws.rep ~ "->" ~ ws.rep ~ portList ~
+        portList ~ ws.rep ~ "->" ~ ws.rep ~ outputSpec ~
         CharsWhile(_ != '\n', 0) ~ nl
-    )
+    ).map { case (name, inputs, (optOutName, tpe)) => (name, inputs, Port(optOutName.getOrElse(name), tpe)) }
 
-  /** Matches a single wire bullet: `- A.port -> B.port`. Non-wire bullets are rejected. */
-  private def wireLine[$: P]: P[String] =
-    P(ws.rep ~ "-" ~ ws.rep ~ CharsWhile(_ != '\n').! ~ nl)
-      .map(_.trim)
-      .filter(_.contains("->"))
+  /** Parses a single assignment line: `result = block(arg1, arg2, ...)`. */
+  private def assignmentLine[$: P]: P[FlowAssignment] =
+    P(
+      ws.rep ~ ident ~ ws.rep ~ "=" ~ ws.rep ~ ident ~ ws.rep ~ argList ~
+        CharsWhile(_ != '\n', 0) ~ nl
+    ).map { case (result, block, args) => FlowAssignment(result, block, args) }
 
-  private def flow[$: P]: P[Flow] =
+  private def flow[$: P]: P[RawFlow] =
     P(
       for
         header <- flowHeading
         _ <- nl.rep
-        lines <- wireLine.rep
+        assignments <- assignmentLine.rep
       yield
-        val (name, ins, outs) = header
-        Flow(name, ins, outs, lines.toList.map(parseWireLine))
+        val (name, ins, out) = header
+        RawFlow(name, ins, out, assignments.toList)
     )
 
   /** Tolerant skip: consumes one item that is not a block or flow heading. Handles HR separators (`---`), blank lines,
@@ -155,30 +174,65 @@ object Parser:
   private def parser[$: P]: P[Seq[Product]] =
     P(topLevel.rep.map(_.flatten))
 
-  private def endpointFromString(endpoint: String): Endpoint =
-    endpoint.trim.split("\\.", 2) match
-      case Array("IN", port)  => Endpoint.In(port)
-      case Array("OUT", port) => Endpoint.Out(port)
-      case Array(blk, port)   => Endpoint.Block(blk, port)
-      case _ =>
-        throw new IllegalArgumentException(
-          s"Bad endpoint '$endpoint', expected IN.x, OUT.y, Block.port"
-        )
+  /** Converts a [[RawFlow]] into a [[Flow]] by resolving positional args to named ports using block definitions.
+    *
+    * Each assignment `result = calleeName(arg1, arg2, ...)` maps positional args to the callee's declared input ports
+    * (block or non-Main flow), then wires each source variable to the corresponding callee input endpoint. The final
+    * output variable is wired to `OUT`. Flows are resolved against `flowDefs`, which contains only flows defined
+    * earlier in the file — forward references and self-recursion are impossible by construction.
+    */
+  private def desugar(raw: RawFlow, blockDefs: Map[String, BlockDef], flowDefs: Map[String, Flow]): Flow =
+    val varToEndpoint = collection.mutable.Map[String, Endpoint]()
+    raw.inputs.foreach(p => varToEndpoint(p.name) = Endpoint.In(p.name))
 
-  private def parseWireLine(wl: String): Wire =
-    wl.split("->").map(_.trim) match
-      case Array(from, to) => Wire(endpointFromString(from), endpointFromString(to))
-      case _ =>
-        throw new IllegalArgumentException(s"Bad wire '$wl', expected 'A.b -> B.c'")
+    val wires = collection.mutable.ListBuffer[Wire]()
+
+    for FlowAssignment(result, calleeName, args) <- raw.assignments do
+      if calleeName.equalsIgnoreCase("Main") then sys.error(s"Flow 'Main' cannot be called from flow '${raw.name}'")
+
+      val (calleeInputs, calleeOutputName) = blockDefs.get(calleeName) match
+        case Some(bd) => (bd.inputs, bd.output.name)
+        case None =>
+          flowDefs.get(calleeName) match
+            case Some(f) => (f.inputs, f.output.name)
+            case None    => sys.error(s"Unknown block or flow '$calleeName' referenced in flow '${raw.name}'")
+
+      args.zipWithIndex.foreach { case (arg, i) =>
+        val portName = calleeInputs
+          .lift(i)
+          .map(_.name)
+          .getOrElse(
+            sys.error(s"'$calleeName' has no input at position $i (in flow '${raw.name}')")
+          )
+        val source = varToEndpoint.getOrElse(
+          arg,
+          sys.error(s"Undefined variable '$arg' in flow '${raw.name}'")
+        )
+        wires += Wire(source, Endpoint.Block(calleeName, portName))
+      }
+      varToEndpoint(result) = Endpoint.Block(calleeName, calleeOutputName)
+
+    val outName = raw.output.name
+    val outSource = varToEndpoint.getOrElse(
+      outName,
+      sys.error(s"Output variable '$outName' is never assigned in flow '${raw.name}'")
+    )
+    wires += Wire(outSource, Endpoint.Out(outName))
+
+    Flow(raw.name, raw.inputs, raw.output, wires.toList)
 
   /** Parses a Formosa markdown source file into a [[ProgramDef]]. */
   def parseProgramDef(src: String): ProgramDef =
     val normalised = if src.endsWith("\n") then src else src + "\n"
     parse(normalised, p => parser(using p)) match
       case Parsed.Success(value, _) =>
-        val (blocks, flows) = value.toList.partitionMap:
-          case b: BlockDef => Left(b)
-          case f: Flow     => Right(f)
+        val blocks = value.collect { case b: BlockDef => b }.toList
+        val rawFlows = value.collect { case rf: RawFlow => rf }.toList
+        val blockMap = blocks.map(b => b.name -> b).toMap
+        // Build flowDefs incrementally so each flow can only reference previously defined flows.
+        val flows = rawFlows.foldLeft(List.empty[Flow]) { (acc, raw) =>
+          acc :+ desugar(raw, blockMap, acc.map(f => f.name -> f).toMap)
+        }
         ProgramDef(blocks, flows)
       case failure: Parsed.Failure =>
         sys.error(failure.trace().longAggregateMsg)

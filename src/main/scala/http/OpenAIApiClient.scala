@@ -1,5 +1,6 @@
 package http
 
+import logging.Logger
 import ujson.{Arr, Num, Obj, Str}
 
 import java.net.URI
@@ -25,8 +26,8 @@ final class OpenAIApiClient(config: OpenAIClientConfig) extends CompletionClient
 
   def complete(messages: Seq[ChatMessage], temperature: Double = 2.0): String =
     val payload = Obj(
-      "model"       -> Str(config.model),
-      "messages"    -> Arr.from(messages.map(_.asJson())),
+      "model" -> Str(config.model),
+      "messages" -> Arr.from(messages.map(_.asJson())),
       "temperature" -> Num(temperature)
     )
 
@@ -46,6 +47,6 @@ final class OpenAIApiClient(config: OpenAIClientConfig) extends CompletionClient
 
     val responseJson = ujson.read(response.body())
 
-    println(s"received llm answer: ${responseJson.render(2)}")
+    Logger.debug("llm", s"received llm answer: ${responseJson.render(2)}")
 
     responseJson("choices")(0)("message")("content").str

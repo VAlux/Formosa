@@ -80,7 +80,7 @@ object FormosaConfig:
     if !Files.exists(configPath) then
       Files.createDirectories(formosaDir)
       Files.writeString(configPath, defaultConfigYaml)
-      println(s"Created default config: $configPath")
+      Logger.info("config", s"Created default config: $configPath")
 
     Files.readString(configPath).as[FormosaConfigYaml] match
       case Right(yaml) => buildSettings(yaml)

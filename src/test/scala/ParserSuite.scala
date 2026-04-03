@@ -32,6 +32,22 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.blocks.head.inputs.head.tpe, "i32")
     assertEquals(p.blocks.head.output.tpe, "i64")
 
+  test("normalizes str to string"):
+    val p = parse("### f(x: str) -> str\n\nDesc.\n\n- f(x=\"hi\") == \"hi\"\n")
+    assertEquals(p.blocks.head.inputs.head.tpe, "string")
+    assertEquals(p.blocks.head.output.tpe, "string")
+
+  test("passes through string type unchanged"):
+    val p = parse("### f(x: string) -> string\n\nDesc.\n\n- f(x=\"hi\") == \"hi\"\n")
+    assertEquals(p.blocks.head.inputs.head.tpe, "string")
+    assertEquals(p.blocks.head.output.tpe, "string")
+
+  test("parses string example values"):
+    val p = parse("### greet(name: string) -> string\n\nDesc.\n\n- greet(name=\"world\") == \"hello\"\n")
+    val ex = p.blocks.head.examples.head
+    assertEquals(ex.args.value.head, ujson.Str("world"))
+    assertEquals(ex.value, ujson.Str("hello"))
+
   // ─── Block heading ────────────────────────────────────────────────────────
 
   test("parses block name"):
@@ -174,24 +190,94 @@ class ParserSuite extends munit.FunSuite:
 
   // ─── Flow ─────────────────────────────────────────────────────────────────
 
+  private def flowSrc(blocks: String, flowBody: String): String =
+    s"""${blocks}### add(a: int, b: int) -> int
+       |Returns the sum.
+       |- add(a=1, b=2) == 3
+       |$flowBody""".stripMargin
+
   test("parses flow heading name"):
-    val src = "### Flow: Main(a: int) -> (y: int)\n- IN.a -> f.a\n- f.f -> OUT.y\n"
-    val p = parse(src)
-    assertEquals(p.flows.head.name, "Main")
+    val src = flowSrc("", "### Flow: Main(a: int, b: int) -> y: int\ny = add(a, b)\n")
+    assertEquals(parse(src).flows.head.name, "Main")
 
-  test("parses flow inputs and outputs"):
-    val src = "### Flow: Main(a: int, b: int) -> (y: int)\n- IN.a -> f.a\n- IN.b -> f.b\n- f.f -> OUT.y\n"
-    val p = parse(src)
-    val flow = p.flows.head
+  test("parses flow inputs"):
+    val src = flowSrc("", "### Flow: Main(a: int, b: int) -> y: int\ny = add(a, b)\n")
+    val flow = parse(src).flows.head
     assertEquals(flow.inputs.map(_.name), List("a", "b"))
-    assertEquals(flow.outputs.map(_.name), List("y"))
 
-  test("parses wire lines"):
-    val src = "### Flow: Main(a: int) -> (y: int)\n- IN.a -> add.a\n- add.add -> OUT.y\n"
-    val p = parse(src)
-    val wires = p.flows.head.wires
+  test("parses flow single output port"):
+    val src = flowSrc("", "### Flow: Main(a: int, b: int) -> y: int\ny = add(a, b)\n")
+    assertEquals(parse(src).flows.head.output.name, "y")
+
+  test("desugars positional args to named-port wires"):
+    val src = flowSrc("", "### Flow: Main(a: int, b: int) -> y: int\ny = add(a, b)\n")
+    val wires = parse(src).flows.head.wires
     assertEquals(wires(0), Wire(Endpoint.In("a"), Endpoint.Block("add", "a")))
-    assertEquals(wires(1), Wire(Endpoint.Block("add", "add"), Endpoint.Out("y")))
+    assertEquals(wires(1), Wire(Endpoint.In("b"), Endpoint.Block("add", "b")))
+    assertEquals(wires(2), Wire(Endpoint.Block("add", "add"), Endpoint.Out("y")))
+
+  test("desugar resolves sub-flow call to Endpoint.Block wires"):
+    val src =
+      """### add(a: int, b: int) -> int
+        |Desc.
+        |- add(a=1, b=2) == 3
+        |
+        |### Flow: Double(x: int) -> y: int
+        |y = add(x, x)
+        |
+        |### Flow: Main(a: int) -> r: int
+        |r = Double(a)
+        |""".stripMargin
+    val p    = parse(src)
+    assertEquals(p.flows.length, 2)
+    val main = p.flows.find(_.name == "Main").get
+    assertEquals(main.wires(0), Wire(Endpoint.In("a"), Endpoint.Block("Double", "x")))
+    assertEquals(main.wires(1), Wire(Endpoint.Block("Double", "y"), Endpoint.Out("r")))
+
+  test("desugar rejects call to Main from another flow"):
+    val src =
+      """### add(a: int, b: int) -> int
+        |Desc.
+        |- add(a=1, b=2) == 3
+        |
+        |### Flow: Main(a: int, b: int) -> y: int
+        |y = add(a, b)
+        |
+        |### Flow: Bad(a: int, b: int) -> z: int
+        |z = Main(a, b)
+        |""".stripMargin
+    intercept[RuntimeException](parse(src))
+
+  test("desugar rejects forward reference to undefined flow"):
+    val src =
+      """### add(a: int, b: int) -> int
+        |Desc.
+        |- add(a=1, b=2) == 3
+        |
+        |### Flow: Main(a: int, b: int) -> y: int
+        |y = NotDefined(a, b)
+        |""".stripMargin
+    intercept[RuntimeException](parse(src))
+
+  test("desugars multi-step flow with intermediate variables"):
+    val src =
+      """### add(a: int, b: int) -> int
+        |Returns the sum.
+        |- add(a=1, b=2) == 3
+        |
+        |### timesTwo(x: int) -> int
+        |Doubles.
+        |- timesTwo(x=2) == 4
+        |
+        |### Flow: Main(a: int, b: int) -> y: int
+        |sum = add(a, b)
+        |y   = timesTwo(sum)
+        |""".stripMargin
+    val wires = parse(src).flows.head.wires
+    assertEquals(wires(0), Wire(Endpoint.In("a"),              Endpoint.Block("add", "a")))
+    assertEquals(wires(1), Wire(Endpoint.In("b"),              Endpoint.Block("add", "b")))
+    assertEquals(wires(2), Wire(Endpoint.Block("add", "add"),  Endpoint.Block("timesTwo", "x")))
+    assertEquals(wires(3), Wire(Endpoint.Block("timesTwo", "timesTwo"), Endpoint.Out("y")))
 
   // ─── Integration ──────────────────────────────────────────────────────────
 
@@ -230,11 +316,9 @@ class ParserSuite extends munit.FunSuite:
         |
         |---
         |
-        |### Flow: Main(a: int, b: int) -> (y: int)
-        |- IN.a -> add.a
-        |- IN.b -> add.b
-        |- add.add -> timesTwo.x
-        |- timesTwo.y -> OUT.y
+        |### Flow: Main(a: int, b: int) -> y: int
+        |sum = add(a, b)
+        |y   = timesTwo(sum)
         |""".stripMargin
     val p = parse(src)
     assertEquals(p.blocks.length, 2)

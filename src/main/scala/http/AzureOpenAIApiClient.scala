@@ -1,5 +1,6 @@
 package http
 
+import logging.Logger
 import ujson.{Arr, Num, Obj, Str}
 
 import java.net.URI
@@ -61,6 +62,6 @@ final class AzureOpenAIApiClient(config: AzureOpenAIClientConfig) extends Comple
 
     val responseJson = ujson.read(response.body())
 
-    println(s"received llm answer: ${responseJson.render(2)}")
+    Logger.debug("llm", s"received llm answer: ${responseJson.render(2)}")
 
     responseJson("choices")(0)("message")("content").str

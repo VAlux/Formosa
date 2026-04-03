@@ -20,9 +20,9 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
     }
 
   private def retry(block: BlockDef, messages: Seq[ChatMessage], attempt: Int, buildDir: Option[Path]): String =
-    Logger.info("llm", s"sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
+    Logger.debug("llm", s"sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
     val raw  = client.complete(messages, temperature = 0.2)
-    val code = sanitizeC(raw)
+    val code = blockPreamble(block) + sanitizeC(raw)
     Logger.debug("llm", s"received ${code.linesIterator.length} lines for '${block.name}':\n$code\n")
 
     Logger.debug("validate", s"compiling and running harness for '${block.name}'")
@@ -46,7 +46,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       Logger.error("validate", s"✗ examples failed for '${block.name}' (attempt $attempt/$maxAttempts):")
       if result.stderr.nonEmpty then Logger.debug("validate", s"stderr: ${result.stderr}")
       if result.stdout.nonEmpty then Logger.debug("validate", s"stdout: ${result.stdout}")
-      Logger.info("llm", s"retrying '${block.name}'...")
+      Logger.debug("llm", s"retrying '${block.name}'...")
       val failures     = Seq(result.stderr, result.stdout).filter(_.nonEmpty).mkString("\n")
       val nextMessages = messages
         :+ ChatMessage("assistant", code)
@@ -68,10 +68,14 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
           }
           .mkString(", ")
         val expected = jsonToCLiteral(block.output.tpe, ex.value)
+        val isString = block.output.tpe == "string" || block.output.tpe == "str"
+        val cond = if isString then s"strcmp(got, $expected) != 0" else s"got != $expected"
+        val argsMsg    = args.replace("\"", "\\\"")
+        val expectedMsg = expected.replace("\"", "\\\"")
         s"""|{
             |  $retType got = $cName($args);
-            |  if (got != $expected) {
-            |    printf("FAIL example $i: $cName($args) expected $expected got $retFmt\\n", got);
+            |  if ($cond) {
+            |    printf("FAIL example $i: $cName($argsMsg) expected $expectedMsg got $retFmt\\n", got);
             |    failed = 1;
             |  }
             |}
@@ -82,8 +86,9 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
     val decl = if block.examples.isEmpty then "" else s"  int failed = 0;\n"
     val check = if block.examples.isEmpty then "" else s"\n  if (failed) return 1;\n  printf(\"OK\\n\");"
 
+    val extraIncludes = if retType == "const char*" then "\n#include <string.h>" else ""
     s"""|#include <stdint.h>
-        |#include <stdio.h>
+        |#include <stdio.h>$extraIncludes
         |
         |$retType $cName($params);
         |
@@ -91,6 +96,12 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
         |  $decl$tests$check
         |  return 0;
         |}""".stripMargin
+
+  private def blockPreamble(block: BlockDef): String =
+    val allTypes = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
+    val needsString = allTypes.exists(t => t == "string" || t == "str")
+    val stringInclude = if needsString then "#include <string.h>\n" else ""
+    s"#include <stdint.h>\n${stringInclude}"
 
   private def sanitizeC(s: String): String =
     s.replaceAll("(?s)```c\\s*", "")
@@ -103,6 +114,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
     case "i64" | "long"   => "int64_t"
     case "f32" | "float"  => "float"
     case "f64" | "double" => "double"
+    case "string" | "str" => "const char*"
     case other            => throw new IllegalArgumentException(s"Unsupported type: $other")
 
   private def formatSpec(tpe: String): String = tpe match
@@ -110,7 +122,11 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
     case "i64" | "long"   => "%ld"
     case "f32" | "float"  => "%f"
     case "f64" | "double" => "%lf"
+    case "string" | "str" => "%s"
     case _                => "%d"
+
+  private def escapeC(s: String): String =
+    s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t")
 
   private def jsonToCLiteral(tpe: String, v: ujson.Value): String = v match
     case ujson.Num(n) =>
@@ -118,6 +134,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
         case "i32" | "i64" | "int" | "long" => n.toLong.toString
         case "f32" | "float"                => s"${n}f"
         case _                              => n.toString
+    case ujson.Str(s) => s""""${escapeC(s)}""""
     case ujson.True  => "1"
     case ujson.False => "0"
     case other       => throw new IllegalArgumentException(s"Unsupported example value: $other")

@@ -1,5 +1,77 @@
 # Changelog
 
+## 2026-04-03 (2)
+
+### Flows as first-class callables; single output constraint
+
+Non-Main flows can now be called from other flows using the same `result = flowName(args)` syntax as blocks. Each flow produces exactly one output value, enabling direct chaining: a sub-flow's output can be passed as an argument to the next callee. The `Main` flow is the program entry point and cannot be called by other flows.
+
+The linker generates a plain C function per non-Main flow and links everything into one binary. Flows may only reference blocks or flows defined earlier in the file — forward references and self-recursion are prevented by construction.
+
+#### Changed
+- `lang/FormosaProgramModel.scala` — `Flow.outputs: List[Port]` → `output: Port`; `getBlockNames` renamed to `getCalleeNames`
+- `lang/Parser.scala` — `desugar` resolves callee names against both `blockDefs` and `flowDefs`; calling `Main` from another flow is a parse-time error; `parseProgramDef` builds `flowDefs` incrementally via `foldLeft` so each flow can only reference previously defined flows
+- `lang/compiler/CLinker.scala` — `link()` accepts `allFlows: Map[String, Flow]`; new `generateFlowC` emits a C function per non-Main flow; `externDecls` and `callSection` handle block and flow callees uniformly; `topologicalOrder` uses `getCalleeNames`
+- `Main.scala` — single `link()` call targeting the Main flow; non-Main flows passed as `allFlows`
+- `test/ParserSuite.scala` — updated `flow.outputs` reference; added tests for sub-flow call desugaring, rejection of `Main` calls, and undefined flow references
+
+#### Added
+- `examples/calorie-goal.md` — fitness calculator showcasing sub-flow composition: `BMR` and `TDEE` sub-flows chain together inside `Main`
+
+## 2026-04-03
+
+### Added string type
+
+Blocks and flows can now declare ports with type `string` (alias `str`), mapped to `const char*` in generated C. String functions (`strlen`, `strcpy`, `strcmp`, etc.) are available in LLM-generated blocks. String literals in examples use JSON string syntax: `greet(name="world") == "hello"`.
+
+Validation harnesses use `strcmp` instead of `!=` for string output comparison. `<string.h>` is prepended to block source automatically when any port is a string type, so LLM-generated code can call string functions without emitting `#include` directives.
+
+#### Added
+- `lang/compiler/LLMCompiler.scala` — `cType`, `formatSpec` handle `string`; `jsonToCLiteral` handles `ujson.Str`; `escapeC` helper for C string literal escaping; `buildValidationHarness` uses `strcmp` for string comparison and conditionally adds `<string.h>`; `blockPreamble` prepends standard headers to every compiled block source
+- `lang/compiler/CLinker.scala` — `cType`, `printfFmt`, `argvParser` handle `string` (`argv[idx]` passthrough, no conversion needed)
+
+#### Changed
+- `lang/Parser.scala` — `typeAliasMapping` gains `"str" -> "string"`
+- `prompt/FormosaPrompt.scala` — `cType` maps `"string" | "str"` → `"const char*"`
+- `prompt/CGenerationPrompt.scala` — system prompt updated to mention `const char*`, `string.h`, and the no-heap-allocate constraint for string returns
+- `test/ParserSuite.scala` — added tests for `str`→`string` normalization, `string` passthrough, and string example value parsing
+
+#### Fixed
+- Unescaped quotes in validation harness FAIL messages: string literals like `"Hello"` are now escaped to `\"Hello\"` inside the printf format string
+- `[llm]` log lines demoted from `info` to `debug` level
+
+## 2026-04-02 (3)
+
+### Replaced wire-list flow syntax with assignment-style body
+
+Flow bodies are now written as a sequence of assignment lines (`result = block(arg1, arg2, ...)`) instead of explicit wire bullets (`- IN.x -> block.port`). Positional arguments map to block input ports in declaration order; the output variable must match the flow's declared output name.
+
+#### Before
+```
+### Flow: Main(voltage: double, current: double, hours: double, pricePerKwh: double) -> (totalCost: double)
+- IN.voltage -> power.voltage
+- IN.current -> power.current
+- power.watts -> energy.powerWatts
+- IN.hours -> energy.hours
+- energy.kwh -> cost.energyKwh
+- IN.pricePerKwh -> cost.pricePerKwh
+- cost.total -> OUT.totalCost
+```
+
+#### After
+```
+### Flow: Main(voltage: double, current: double, hours: double, pricePerKwh: double) -> totalCost: double
+watts     = power(voltage, current)
+kwh       = energy(watts, hours)
+totalCost = cost(kwh, pricePerKwh)
+```
+
+#### Changed
+- `lang/Parser.scala` — replaced `wireLine` + `parseWireLine` + `endpointFromString` with `assignmentLine` / `argList` parsers; added `FlowAssignment` and `RawFlow` intermediate types; added `desugar` which resolves positional args to named ports using block definitions and emits `Wire` objects; `flowHeading` now uses `outputSpec` (same as block headings) so the output is `-> name: type` rather than `-> (name: type)`; `parseProgramDef` performs desugaring after separating blocks from raw flows
+- `examples/flow.md` — updated to new syntax
+- `examples/electricity.md` — updated to new syntax
+- `test/ParserSuite.scala` — replaced wire-parsing tests with assignment desugaring tests; added `"desugars positional args to named-port wires"` and `"desugars multi-step flow with intermediate variables"`
+
 ## 2026-04-02 (2)
 
 ### Added native binary build via GraalVM native-image

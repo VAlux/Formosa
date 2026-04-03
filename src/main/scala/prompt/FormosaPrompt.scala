@@ -11,4 +11,5 @@ trait FormosaPrompt:
     case "i64" | "long"   => "int64_t"
     case "f32" | "float"  => "float"
     case "f64" | "double" => "double"
+    case "string" | "str" => "const char*"
     case other => throw new IllegalArgumentException(s"Unsupported type: $other")

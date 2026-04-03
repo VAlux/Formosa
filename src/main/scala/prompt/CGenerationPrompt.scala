@@ -9,7 +9,8 @@ object CGenerationPrompt extends FormosaPrompt:
        |Output contract:
        |- Return ONLY the C function implementation. No #include directives. No main function. No markdown fences. No prose.
        |- The function signature will be provided; use it exactly as given.
-       |- Use only int32_t, int64_t, float, double as types (stdint.h is already included by the caller).
+       |- Use only int32_t, int64_t, float, double, const char* as types (stdint.h is pre-included; string.h is pre-included when strings are used).
+       |- For string inputs/outputs use const char*. String functions (strlen, strcpy, strcmp, etc.) are available. Return only string literals or the input pointer; do not heap-allocate.
        |- The function must be self-contained: no global state, no I/O, no external calls.
        |- Prefer simple, readable, correct C over clever tricks.
        |- Loops and recursion are allowed.
