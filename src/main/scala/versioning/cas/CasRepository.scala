@@ -35,7 +35,7 @@ class CasRepository(private val root: Path):
       Files.writeString(dir.resolve("metadata.json"), snapshot.metadata.render(2))
 
     appendHistory(blockId, ref, snapshot)
-    pin(blockId, ref)
+    pin(blockId, ref, defDigest(snapshot.block.definition))
     VersionRef(ref)
 
   def versions(blockId: String): List[(String, String)] =
@@ -50,16 +50,28 @@ class CasRepository(private val root: Path):
     }.getOrElse(List.empty)
 
   def pinned(blockId: String): Option[String] =
+    pinnedEntry(blockId).map(_._1)
+
+  /** Returns `(ref, defHash)` for the pinned version, if any.
+    * Handles old lock entries that stored only a ref string (defHash will be empty).
+    */
+  def pinnedEntry(blockId: String): Option[(String, String)] =
     if !Files.exists(lock) then None
-    else ujson.read(Files.readString(lock)).obj.get(blockId).map(_.str)
+    else
+      ujson.read(Files.readString(lock)).obj.get(blockId).map:
+        case v if v.isInstanceOf[ujson.Str] => (v.str, "")
+        case v                              => (v("ref").str, v("defHash").str)
+
+  def defDigest(blockDef: BlockDef): String =
+    sha256Hex(normalizeBlock(blockDef).getBytes("UTF-8"))
 
   def loadC(ref: String): String =
     val digest = ref.stripPrefix("sha256:")
     Files.readString(shardDir(digest).resolve("block.c"))
 
-  private def pin(blockId: String, ref: String): Unit =
+  private def pin(blockId: String, ref: String, defHash: String): Unit =
     val json = if Files.exists(lock) then ujson.read(Files.readString(lock)) else Obj()
-    json(blockId) = ref
+    json(blockId) = Obj("ref" -> ref, "defHash" -> defHash)
     Files.writeString(lock, json.render(2))
 
   private def appendHistory(blockId: String, ref: String, s: Snapshot): Unit =

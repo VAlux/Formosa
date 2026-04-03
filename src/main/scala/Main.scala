@@ -63,12 +63,18 @@ object Main:
     given ExecutionContext = ExecutionContext.global
 
     val blocks = programDef.blocks.foldLeft(List.empty[Block]): (acc, blockDef) =>
-      val done = Await.result(
-        Crystalliser.crystallise(blockDef, core.compiler, core.buildDir).map(core.blockStorage.storeBlock),
-        core.timeoutSeconds.seconds
-      )
-      Logger.info("crystallise", s"stored ${done.versionRef.digest}")
-      acc :+ done.block
+      val block = core.blockStorage.tryLoad(blockDef) match
+        case Some(cached) =>
+          Logger.info("crystallise", s"'${blockDef.name}' definition unchanged — using cached version")
+          cached
+        case None =>
+          val done = Await.result(
+            Crystalliser.crystallise(blockDef, core.compiler, core.buildDir).map(core.blockStorage.storeBlock),
+            core.timeoutSeconds.seconds
+          )
+          Logger.info("crystallise", s"stored ${done.versionRef.digest}")
+          done.block
+      acc :+ block
 
     val blockSources: Map[String, String] = blocks.map(b => b.definition.name -> b.cSource).toMap
     val blockDefs: Map[String, BlockDef] = blocks.map(b => b.definition.name -> b.definition).toMap

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-04-03 (4)
+
+### Block crystallization cache
+
+Re-running `crystallize` on an unchanged program no longer re-invokes the LLM. Before crystallizing each block, the runtime computes a SHA-256 digest of the normalized block definition (name, ports, description, examples) and compares it against the digest stored in `lock.json` from the previous run. On a match, the previously generated C source is loaded directly from the CAS and the LLM + clang pipeline is skipped entirely.
+
+#### Changed
+- `versioning/cas/CasRepository.scala` — `lock.json` entries upgraded from a bare ref string to `{"ref": "sha256:…", "defHash": "…"}`; `pin()` now stores both; new `pinnedEntry(blockId)` returns `(ref, defHash)`; new `defDigest(blockDef)` hashes only the normalized definition (no C source); backward-compatible with old string-format lock entries (defHash treated as empty, triggering one-time re-crystallization)
+- `versioning/cas/BlockStorage.scala` — new `tryLoad(blockDef)` checks the pinned defHash against the current definition; on a hit, loads C from CAS and returns a `Block` directly without touching the LLM
+- `Main.scala` — `crystallize` attempts `blockStorage.tryLoad` before calling `Crystalliser.crystallise`; logs `'name' definition unchanged — using cached version` on a cache hit
+
 ## 2026-04-03 (3)
 
 ### Simplified type system; flow descriptions; bullet-style assignments
