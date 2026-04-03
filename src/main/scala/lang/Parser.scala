@@ -12,18 +12,6 @@ private case class RawFlow(name: String, inputs: List[Port], output: Port, assig
 
 object Parser:
 
-  private val typeAliasMapping: Map[String, String] = Map(
-    "int" -> "i32",
-    "long" -> "i64",
-    "float" -> "f32",
-    "double" -> "f64",
-    "str" -> "string"
-  )
-
-  /** Maps friendly type aliases to WASM scalar types. Raw WASM types pass through unchanged. */
-  private def normalizeType(raw: String): String =
-    typeAliasMapping.getOrElse(raw.trim, raw.trim)
-
   private def nl[$: P]: P[Unit] = P(("\r\n" | "\n").rep(1))
   private def ws[$: P]: P[Unit] = P(CharIn(" \t"))
   private def anyLine[$: P]: P[Unit] = P(CharsWhile(_ != '\n', 0) ~ nl)
@@ -32,7 +20,7 @@ object Parser:
   private def ident[$: P]: P[String] =
     P(CharsWhileIn("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_").!)
 
-  private def typeName[$: P]: P[String] = P(ident.map(normalizeType))
+  private def typeName[$: P]: P[String] = P(ident)
 
   /** Parses a single typed port parameter: `name: type`. */
   private def portParam[$: P]: P[Port] =
@@ -144,18 +132,25 @@ object Parser:
         CharsWhile(_ != '\n', 0) ~ nl
     ).map { case (name, inputs, (optOutName, tpe)) => (name, inputs, Port(optOutName.getOrElse(name), tpe)) }
 
-  /** Parses a single assignment line: `result = block(arg1, arg2, ...)`. */
+  /** Parses a single assignment line: `[- ]result = block(arg1, arg2, ...)`. The leading `- ` bullet is optional.
+    */
   private def assignmentLine[$: P]: P[FlowAssignment] =
     P(
-      ws.rep ~ ident ~ ws.rep ~ "=" ~ ws.rep ~ ident ~ ws.rep ~ argList ~
+      ws.rep ~ ("-" ~ ws.rep).? ~ ident ~ ws.rep ~ "=" ~ ws.rep ~ ident ~ ws.rep ~ argList ~
         CharsWhile(_ != '\n', 0) ~ nl
     ).map { case (result, block, args) => FlowAssignment(result, block, args) }
+
+  /** Skips a single non-heading, non-assignment line inside a flow body. Allows optional free-prose descriptions
+    * between the flow heading and the wire assignments.
+    */
+  private def flowDescLine[$: P]: P[Unit] =
+    P(!("###") ~ !(ws.rep ~ ident ~ ws.rep ~ "=") ~ !(ws.rep ~ "-" ~ ws.rep ~ ident ~ ws.rep ~ "=") ~ anyLine)
 
   private def flow[$: P]: P[RawFlow] =
     P(
       for
         header <- flowHeading
-        _ <- nl.rep
+        _ <- flowDescLine.rep
         assignments <- assignmentLine.rep
       yield
         val (name, ins, out) = header

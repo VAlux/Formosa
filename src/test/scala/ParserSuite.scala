@@ -7,35 +7,25 @@ class ParserSuite extends munit.FunSuite:
 
   // ─── Type aliases ─────────────────────────────────────────────────────────
 
-  test("normalizes int to i32"):
+  test("passes through int unchanged"):
     val p = parse("### f(x: int) -> int\n\nDesc.\n\n- f(x=1) == 1\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "i32")
-    assertEquals(p.blocks.head.output.tpe, "i32")
+    assertEquals(p.blocks.head.inputs.head.tpe, "int")
+    assertEquals(p.blocks.head.output.tpe, "int")
 
-  test("normalizes long to i64"):
+  test("passes through long unchanged"):
     val p = parse("### f(x: long) -> long\n\nDesc.\n\n- f(x=1) == 1\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "i64")
-    assertEquals(p.blocks.head.output.tpe, "i64")
+    assertEquals(p.blocks.head.inputs.head.tpe, "long")
+    assertEquals(p.blocks.head.output.tpe, "long")
 
-  test("normalizes float to f32"):
+  test("passes through float unchanged"):
     val p = parse("### f(x: float) -> float\n\nDesc.\n\n- f(x=1) == 1\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "f32")
-    assertEquals(p.blocks.head.output.tpe, "f32")
+    assertEquals(p.blocks.head.inputs.head.tpe, "float")
+    assertEquals(p.blocks.head.output.tpe, "float")
 
-  test("normalizes double to f64"):
+  test("passes through double unchanged"):
     val p = parse("### f(x: double) -> double\n\nDesc.\n\n- f(x=1) == 1\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "f64")
-    assertEquals(p.blocks.head.output.tpe, "f64")
-
-  test("passes through raw WASM types unchanged"):
-    val p = parse("### f(x: i32) -> i64\n\nDesc.\n\n- f(x=1) == 1\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "i32")
-    assertEquals(p.blocks.head.output.tpe, "i64")
-
-  test("normalizes str to string"):
-    val p = parse("### f(x: str) -> str\n\nDesc.\n\n- f(x=\"hi\") == \"hi\"\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "string")
-    assertEquals(p.blocks.head.output.tpe, "string")
+    assertEquals(p.blocks.head.inputs.head.tpe, "double")
+    assertEquals(p.blocks.head.output.tpe, "double")
 
   test("passes through string type unchanged"):
     val p = parse("### f(x: string) -> string\n\nDesc.\n\n- f(x=\"hi\") == \"hi\"\n")
@@ -61,7 +51,7 @@ class ParserSuite extends munit.FunSuite:
   test("explicit output port name is used when provided"):
     val p = parse("### add(a: int, b: int) -> sum: int\n\nDesc.\n\n- add(a=1, b=2) == 3\n")
     assertEquals(p.blocks.head.output.name, "sum")
-    assertEquals(p.blocks.head.output.tpe, "i32")
+    assertEquals(p.blocks.head.output.tpe, "int")
 
   test("parses multiple inputs"):
     val p = parse("### f(a: int, b: int, c: int) -> int\n\nDesc.\n\n- f(a=1, b=2, c=3) == 6\n")
@@ -69,7 +59,7 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses single input"):
     val p = parse("### fib(n: int) -> int\n\nDesc.\n\n- fib(n=4) == 3\n")
-    assertEquals(p.blocks.head.inputs, List(Port("n", "i32")))
+    assertEquals(p.blocks.head.inputs, List(Port("n", "int")))
 
   // ─── Description ──────────────────────────────────────────────────────────
 
@@ -294,8 +284,8 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.blocks.length, 1)
     val b = p.blocks.head
     assertEquals(b.name, "add")
-    assertEquals(b.inputs, List(Port("a", "i32"), Port("b", "i32")))
-    assertEquals(b.output, Port("add", "i32"))
+    assertEquals(b.inputs, List(Port("a", "int"), Port("b", "int")))
+    assertEquals(b.output, Port("add", "int"))
     assertEquals(b.examples.length, 2)
 
   test("parses flow.md to 2 blocks and 1 flow"):

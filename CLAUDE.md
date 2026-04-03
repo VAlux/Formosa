@@ -69,15 +69,15 @@ ProgramDef(blocks, flows)
 
 ### Type System
 
-| Formosa type | Alias | C type       |
-|--------------|-------|--------------|
-| `i32`        | `int`    | `int32_t`  |
-| `i64`        | `long`   | `int64_t`  |
-| `f32`        | `float`  | `float`    |
-| `f64`        | `double` | `double`   |
-| `string`     | `str`    | `const char*` |
+| Formosa type | C type        |
+|--------------|---------------|
+| `int`        | `int32_t`     |
+| `long`       | `int64_t`     |
+| `float`      | `float`       |
+| `double`     | `double`      |
+| `string`     | `const char*` |
 
-Type aliases are normalised at parse time (`Parser.typeAliasMapping`). String-typed blocks automatically receive `#include <string.h>` in their source preamble. String validation uses `strcmp`; numeric validation uses `!=`.
+String-typed blocks automatically receive `#include <string.h>` in their source preamble. String validation uses `strcmp`; numeric validation uses `!=`.
 
 ### Prompt Architecture
 

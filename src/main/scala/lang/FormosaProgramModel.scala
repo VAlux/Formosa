@@ -1,5 +1,6 @@
 package lang
 
+import lang.FormosaToCTypeMapping.mapType
 import shared.{Show, ShowMarkdown}
 import ujson.{Arr, Value}
 

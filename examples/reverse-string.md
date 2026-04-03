@@ -1,9 +1,9 @@
-### reverse(input: str) -> str
+### reverse(input: string) -> str
 returns the input string with all characters in reverse order
 - reverse("Hello") == "olleH"
 - reverse("aaa") == "aaa"
 - reverse("") == ""
 - reverse("test test") == "tset tset"
 
-### Flow: Main(input: str) -> result: str
+### Flow: Main(input: string) -> result: string
 result = reverse(input)

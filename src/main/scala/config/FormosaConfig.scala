@@ -21,13 +21,13 @@ object FormosaConfig:
   private val placeholder: Regex = """\$\{([^}:-]+)(?::-([^}]*))?}""".r
 
   private val defaultConfigYaml =
-    """|open-ai-client:
+    """|# By default goes to local ollama
+       |open-ai-client:
        |  base-url: "${OPENAI_BASE_URL:-http://localhost:11434/v1}"
        |  api-key: "${OPENAI_API_KEY}"
        |  model: "${OPENAI_MODEL:-codellama:34b}"
        |  timeout-seconds: 3000
        |
-       |# Uncomment and fill in to use Azure OpenAI Service instead:
        |# azure-open-ai-client:
        |#   endpoint: "${AZURE_OPENAI_ENDPOINT}"
        |#   deployment-name: "${AZURE_OPENAI_DEPLOYMENT}"

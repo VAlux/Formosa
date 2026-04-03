@@ -7,9 +7,9 @@ trait FormosaPrompt:
   def renderUser(blockDef: BlockDef): String
 
   def cType(t: String): String = t match
-    case "i32" | "int"    => "int32_t"
-    case "i64" | "long"   => "int64_t"
-    case "f32" | "float"  => "float"
-    case "f64" | "double" => "double"
-    case "string" | "str" => "const char*"
+    case "int"    => "int32_t"
+    case "long"   => "int64_t"
+    case "float"  => "float"
+    case "double" => "double"
+    case "string" => "const char*"
     case other => throw new IllegalArgumentException(s"Unsupported type: $other")

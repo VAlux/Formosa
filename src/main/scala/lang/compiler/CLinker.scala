@@ -1,10 +1,13 @@
 package lang.compiler
 
+import lang.FormosaToCTypeMapping.*
 import lang.compiler.ClangCompiler.CompileResult
 import lang.{BlockDef, Endpoint, Flow, Wire}
 import prompt.CGenerationPrompt
 
 import java.nio.file.{Files, Path}
+import scala.collection.mutable
+import scala.collection.mutable.ListBuffer
 import scala.sys.process.*
 
 /** Links all crystallized block C sources for a program into a single native binary.
@@ -67,11 +70,11 @@ class CLinker(clangPath: String = "clang"):
 
     val externs = externDecls(calleeNames, blockDefs, allFlows)
 
-    val usageArgs = flow.inputs.map(p => s"<${p.name}:${cType(p.tpe)}>").mkString(" ")
+    val usageArgs = flow.inputs.map(p => s"<${p.name}:${mapType(p.tpe)}>").mkString(" ")
 
     val inputDecls = flow.inputs.zipWithIndex
       .map { case (port, i) =>
-        s"  ${cType(port.tpe)} in_${port.name} = ${argvParser(port.tpe, i + 1)};"
+        s"  ${mapType(port.tpe)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
       }
       .mkString("\n")
 
@@ -87,7 +90,7 @@ class CLinker(clangPath: String = "clang"):
       }
       .getOrElse("0")
 
-    val output = s"""  printf("${outPort.name} = ${printfFmt(outPort.tpe)}\\n", $outSrc);"""
+    val output = s"""printf("${outPort.name} = ${getFormat(outPort.tpe)}\\n", $outSrc);"""
 
     s"""|#include <stdint.h>
         |#include <stdio.h>
@@ -112,8 +115,8 @@ class CLinker(clangPath: String = "clang"):
   /** Generates a C function implementing a non-Main flow. */
   private def generateFlowC(flow: Flow, blockDefs: Map[String, BlockDef], allFlows: Map[String, Flow]): String =
     val cName = CGenerationPrompt.sanitizeName(flow.name)
-    val retType = cType(flow.output.tpe)
-    val params = flow.inputs.map(p => s"${cType(p.tpe)} in_${p.name}").mkString(", ")
+    val retType = mapType(flow.output.tpe)
+    val params = flow.inputs.map(p => s"${mapType(p.tpe)} in_${p.name}").mkString(", ")
     val calleeNames = topologicalOrder(flow, blockDefs, allFlows)
     val externs = externDecls(calleeNames, blockDefs, allFlows)
     val calls = callSection(calleeNames, flow, blockDefs, allFlows)
@@ -131,7 +134,7 @@ class CLinker(clangPath: String = "clang"):
         |$externs
         |
         |$retType $cName($params) {
-        |$calls
+        |  $calls
         |  return $returnSrc;
         |}""".stripMargin
 
@@ -146,17 +149,20 @@ class CLinker(clangPath: String = "clang"):
         blockDefs
           .get(name)
           .map { bd =>
-            val params = bd.inputs.map(p => s"${cType(p.tpe)} ${p.name}").mkString(", ")
-            val retType = cType(bd.output.tpe)
+            val params: String = getParams(bd)
+            val retType = mapType(bd.output.tpe)
             s"extern $retType ${CGenerationPrompt.sanitizeName(name)}($params);"
           }
-          .orElse(allFlows.get(name).map { sf =>
-            val params = sf.inputs.map(p => s"${cType(p.tpe)} in_${p.name}").mkString(", ")
-            val retType = cType(sf.output.tpe)
+          .orElse(allFlows.get(name).map { subFlow =>
+            val params = subFlow.inputs.map(p => s"${mapType(p.tpe)} in_${p.name}").mkString(", ")
+            val retType = mapType(subFlow.output.tpe)
             s"extern $retType ${CGenerationPrompt.sanitizeName(name)}($params);"
           })
       }
       .mkString("\n")
+
+  def getParams(bd: BlockDef) =
+    bd.inputs.map(p => s"${mapType(p.tpe)} ${p.name}").mkString(", ")
 
   /** Generates the body call sequence for a flow in topological order. */
   private def callSection(
@@ -173,7 +179,7 @@ class CLinker(clangPath: String = "clang"):
 
         calleeOpt.map { case (calleeInputs, retTpe) =>
           val cName = CGenerationPrompt.sanitizeName(name)
-          val retType = cType(retTpe)
+          val retType = mapType(retTpe)
           val args = calleeInputs
             .map { port =>
               flow.wires
@@ -205,8 +211,8 @@ class CLinker(clangPath: String = "clang"):
       name -> needed
     }.toMap
 
-    val scheduled = scala.collection.mutable.ListBuffer.empty[String]
-    val remaining = scala.collection.mutable.LinkedHashSet.from(all)
+    val scheduled = ListBuffer.empty[String]
+    val remaining = mutable.LinkedHashSet.from(all)
 
     while remaining.nonEmpty do
       val ready = remaining.filter(b => deps(b).forall(scheduled.contains))
@@ -216,27 +222,3 @@ class CLinker(clangPath: String = "clang"):
       remaining -= next
 
     scheduled.toList
-
-  private def cType(tpe: String): String = tpe match
-    case "i32" | "int"    => "int32_t"
-    case "i64" | "long"   => "int64_t"
-    case "f32" | "float"  => "float"
-    case "f64" | "double" => "double"
-    case "string" | "str" => "const char*"
-    case other            => throw new IllegalArgumentException(s"Unsupported type: $other")
-
-  private def printfFmt(tpe: String): String = tpe match
-    case "i32" | "int"    => "%d"
-    case "i64" | "long"   => "%ld"
-    case "f32" | "float"  => "%f"
-    case "f64" | "double" => "%lf"
-    case "string" | "str" => "%s"
-    case _                => "%d"
-
-  private def argvParser(tpe: String, idx: Int): String = tpe match
-    case "i32" | "int"    => s"(int32_t)atoi(argv[$idx])"
-    case "i64" | "long"   => s"(int64_t)atoll(argv[$idx])"
-    case "f32" | "float"  => s"(float)atof(argv[$idx])"
-    case "f64" | "double" => s"(double)atof(argv[$idx])"
-    case "string" | "str" => s"argv[$idx]"
-    case other            => throw new IllegalArgumentException(s"Unsupported type: $other")

@@ -78,17 +78,17 @@ object Main:
       .find(_.name.equalsIgnoreCase("Main"))
       .getOrElse(sys.error("No MAIN flow found — add a '### Flow: Main(...)' section"))
 
-    val nonMainFlows = programDef.flows
+    val subFlows = programDef.flows
       .filterNot(_.name.equalsIgnoreCase("Main"))
       .map(f => f.name -> f)
       .toMap
 
-    Logger.info("link", s"linking ${nonMainFlows.size} sub-flow(s) + Main (${Flow.getCalleeNames(mainFlow).size} direct callee(s))")
+    Logger.info("link", s"linking ${subFlows.size} sub-flow(s) + Main (${Flow.getCalleeNames(mainFlow).size} direct callee(s))")
     val result = core.cLinker.link(
       flow         = mainFlow,
       blockDefs    = blockDefs,
       blockSources = blockSources,
-      allFlows     = nonMainFlows,
+      allFlows     = subFlows,
       outputDir    = binaryDir,
       binaryName   = "main"
     )
