@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-04-03 (3)
+
+### Simplified type system; flow descriptions; bullet-style assignments
+
+#### Type system cleanup
+Removed all WASM-era type names (`i32`, `i64`, `f32`, `f64`, `str`) from the language. The type system is now a direct Formosa→C mapping with no aliases:
+
+| Formosa | C |
+|---------|---|
+| `int` | `int32_t` |
+| `long` | `int64_t` |
+| `float` | `float` |
+| `double` | `double` |
+| `string` | `const char*` |
+
+#### Changed
+- `lang/Parser.scala` — removed `typeAliasMapping` and `normalizeType`; `typeName` is now a direct `ident` parse with no post-processing
+- `lang/FormosaTypeMapping.scala` — replaced `"str"` with `"string"` in `mapping`, `getFormat`, and `parseArgument`
+- `lang/compiler/LLMCompiler.scala` — `isString` check and `needsString` check use `"string"` only
+- `prompt/FormosaPrompt.scala` — `cType` matches `"string"` only (no `"str"` branch)
+- `CLAUDE.md` — type table updated to remove alias column and WASM names
+- `test/ParserSuite.scala` — removed alias normalisation tests; updated all `Port` assertions to use canonical type names; legacy WASM-type test removed
+- `examples/calculator.md`, `examples/reverse-string.md` — `str` → `string`
+
+#### Flow descriptions
+Flow bodies may now include free-prose description lines between the heading and the wire assignments. Previously any such lines caused the assignments to be silently dropped.
+
+#### Added
+- `lang/Parser.scala` — `flowDescLine` parser skips non-heading, non-assignment lines inside a flow body
+
+#### Bullet-style assignments
+Wire assignments inside flow bodies may optionally be prefixed with `- ` (e.g. `- result = evalExpr(expr)`), matching the bullet style already used for block examples.
+
+#### Changed
+- `lang/Parser.scala` — `assignmentLine` accepts an optional leading `- `; `flowDescLine` negative lookahead extended to also exclude `- ident =` lines
+
+#### Added
+- `examples/calculator.md` — expression evaluator supporting `+`, `-`, `*`, `/`, parentheses, and unary minus via a recursive-descent parser block
+
 ## 2026-04-03 (2)
 
 ### Flows as first-class callables; single output constraint
