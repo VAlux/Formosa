@@ -1,6 +1,7 @@
 package prompt
 
-import lang.BlockDef
+import lang.ir.IRTemplateEngine
+import lang.{BlockDef, StructDef}
 
 object CGenerationPrompt extends FormosaPrompt:
   def renderSystem: String =
@@ -9,17 +10,19 @@ object CGenerationPrompt extends FormosaPrompt:
        |Output contract:
        |- Return ONLY the C function implementation. No #include directives. No main function. No markdown fences. No prose.
        |- The function signature will be provided; use it exactly as given.
-       |- Use only int32_t, int64_t, float, double, const char* as types (stdint.h is pre-included; string.h is pre-included when strings are used).
+       |- Target C23. Use only int32_t, int64_t, float, double, const char*, bool, and any typedef structs given to you.
+       |- stdint.h is pre-included. bool, true, and false are C23 keywords — no include needed. string.h is pre-included when strings are used. Struct typedefs are pre-defined when structs are used.
        |- For string inputs/outputs use const char*. String functions (strlen, strcpy, strcmp, etc.) are available. Return only string literals or the input pointer; do not heap-allocate.
        |- The function must be self-contained: no global state, no I/O, no external calls.
        |- Prefer simple, readable, correct C over clever tricks.
        |- Loops and recursion are allowed.
        |""".stripMargin
 
-  def renderUser(block: BlockDef): String =
-    val params  = block.inputs.map(p => s"${cType(p.tpe)} ${p.name}").mkString(", ")
-    val retType = cType(block.output.tpe)
-    val sig     = s"$retType ${sanitizeName(block.name)}($params)"
+  def renderUser(block: BlockDef, structs: List[StructDef] = Nil): String =
+    val structNames = structs.map(_.name).toSet
+    val params = block.inputs.map(p => s"${cType(p.tpe, structNames)} ${p.name}").mkString(", ")
+    val retType = cType(block.output.tpe, structNames)
+    val sig = s"$retType ${sanitizeName(block.name)}($params)"
     val examples = block.examples
       .map { e =>
         val args = block.inputs.zip(e.args.value).map { case (p, v) => s"${p.name}=${v.render()}" }.mkString(", ")
@@ -27,7 +30,9 @@ object CGenerationPrompt extends FormosaPrompt:
       }
       .mkString("\n")
 
-    s"""|Block specification:
+    val typedefsSection = IRTemplateEngine.renderStructTypedefs(structs)
+
+    s"""|${typedefsSection}Block specification:
         |- Name: ${block.name}
         |- Description: ${block.description}
         |- Examples:
@@ -40,8 +45,10 @@ object CGenerationPrompt extends FormosaPrompt:
         |""".stripMargin
 
   /** Retry message appended to the conversation after a failed validation attempt. */
-  def renderRetry(failedCode: String, failures: String): String =
-    s"""|The previous implementation failed validation:
+  def renderRetry(failedCode: String, failures: String, structs: List[StructDef] = Nil): String =
+    val typedefsSection = IRTemplateEngine.renderStructTypedefs(structs)
+
+    s"""|${typedefsSection}The previous implementation failed validation:
         |
         |$failures
         |

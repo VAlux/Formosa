@@ -1,4 +1,4 @@
-import lang.{BlockDef, Parser, Port}
+import lang.{BlockDef, FieldDef, Parser, Port, StructDef}
 import lang.{Endpoint, Flow, ProgramDef, Wire}
 
 class ParserSuite extends munit.FunSuite:
@@ -31,6 +31,29 @@ class ParserSuite extends munit.FunSuite:
     val p = parse("### f(x: string) -> string\n\nDesc.\n\n- f(x=\"hi\") == \"hi\"\n")
     assertEquals(p.blocks.head.inputs.head.tpe, "string")
     assertEquals(p.blocks.head.output.tpe, "string")
+
+  test("passes through bool type unchanged"):
+    val p = parse("### f(x: bool) -> bool\n\nDesc.\n\n- f(x=true) == true\n")
+    assertEquals(p.blocks.head.inputs.head.tpe, "bool")
+    assertEquals(p.blocks.head.output.tpe, "bool")
+
+  test("parses bool example values as JSON booleans"):
+    val p = parse("### isPos(n: int) -> bool\n\nDesc.\n\n- isPos(n=1) == true\n- isPos(n=-1) == false\n")
+    assertEquals(p.blocks.head.examples(0).value, ujson.True)
+    assertEquals(p.blocks.head.examples(1).value, ujson.False)
+
+  test("bool input accepted in flow port"):
+    val src =
+      """### isEven(n: int) -> bool
+        |Returns true if n is even.
+        |- isEven(n=2) == true
+        |- isEven(n=3) == false
+        |
+        |### Flow: Main(n: int) -> result: bool
+        |result = isEven(n)
+        |""".stripMargin
+    val p = parse(src)
+    assertEquals(p.flows.head.output.tpe, "bool")
 
   test("parses string example values"):
     val p = parse("### greet(name: string) -> string\n\nDesc.\n\n- greet(name=\"world\") == \"hello\"\n")
@@ -314,3 +337,95 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.blocks.length, 2)
     assertEquals(p.flows.length, 1)
     assertEquals(p.flows.head.wires.length, 4)
+
+  // ─── Struct declarations ───────────────────────────────────────────────────
+
+  test("parses a struct declaration with two fields"):
+    val p = parse(
+      """|## Struct: Point
+         |- x: double
+         |- y: double
+         |
+         |""".stripMargin
+    )
+    assertEquals(p.structs, List(StructDef("Point", List(FieldDef("x", "double"), FieldDef("y", "double")))))
+
+  test("parses struct used as port type in a block"):
+    val p = parse(
+      """|## Struct: Vec2
+         |- x: float
+         |- y: float
+         |
+         |### length(v: Vec2) -> float
+         |Returns the Euclidean length.
+         |- length(v={"x": 3.0, "y": 4.0}) == 5.0
+         |""".stripMargin
+    )
+    assertEquals(p.structs.head.name, "Vec2")
+    assertEquals(p.blocks.head.inputs.head.tpe, "Vec2")
+
+  test("parses nested struct (field type is another struct)"):
+    val p = parse(
+      """|## Struct: Vec2
+         |- x: double
+         |- y: double
+         |
+         |## Struct: Line
+         |- start: Vec2
+         |- end: Vec2
+         |
+         |""".stripMargin
+    )
+    assertEquals(p.structs.length, 2)
+    assertEquals(p.structs(1).name, "Line")
+    assertEquals(p.structs(1).fields(0).tpe, "Vec2")
+
+  test("parses struct example with JSON object value"):
+    val p = parse(
+      """|## Struct: Vec2
+         |- x: double
+         |- y: double
+         |
+         |### makeVec2(x: double, y: double) -> Vec2
+         |Constructs a Vec2.
+         |- makeVec2(x=1.0, y=2.0) == {"x": 1.0, "y": 2.0}
+         |""".stripMargin
+    )
+    val ex = p.blocks.head.examples.head
+    assertEquals(ex.value("x").num, 1.0)
+    assertEquals(ex.value("y").num, 2.0)
+
+  test("parses struct example with JSON object as argument"):
+    val p = parse(
+      """|## Struct: Vec2
+         |- x: double
+         |- y: double
+         |
+         |### addVec2(a: Vec2, b: Vec2) -> Vec2
+         |Returns sum.
+         |- addVec2(a={"x": 1.0, "y": 2.0}, b={"x": 3.0, "y": 4.0}) == {"x": 4.0, "y": 6.0}
+         |""".stripMargin
+    )
+    val ex = p.blocks.head.examples.head
+    assertEquals(ex.args.value(0)("x").num, 1.0)
+    assertEquals(ex.args.value(1)("y").num, 4.0)
+    assertEquals(ex.value("x").num, 4.0)
+
+  test("rejects unknown type in block port"):
+    intercept[RuntimeException](
+      parse("### f(v: Unknown) -> double\nDesc.\n- f(v=1.0) == 1.0\n")
+    )
+
+  test("rejects forward reference in struct fields"):
+    intercept[RuntimeException](
+      parse(
+        """|## Struct: Line
+           |- start: Vec2
+           |- end: Vec2
+           |
+           |## Struct: Vec2
+           |- x: double
+           |- y: double
+           |""".stripMargin
+      )
+    )

@@ -32,7 +32,7 @@ object ClangCompiler:
       val logger = ProcessLogger(out => stdout.append(out).append("\n"), err => stderr.append(err).append("\n"))
 
       val compileExit =
-        try Process(Seq(clangPath, srcFile.toString, harnessFile.toString, "-o", binFile.toString)).!(logger)
+        try Process(Seq(clangPath, "-std=c23", srcFile.toString, harnessFile.toString, "-o", binFile.toString)).!(logger)
         catch
           case _: IOException =>
             return CompileResult(

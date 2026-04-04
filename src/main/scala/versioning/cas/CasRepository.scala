@@ -1,6 +1,6 @@
 package versioning.cas
 
-import lang.{Block, BlockDef}
+import lang.{Block, BlockDef, StructDef}
 import logging.Logger
 import ujson.{Arr, Obj}
 
@@ -11,7 +11,7 @@ import scala.io.Source
 import scala.util.Using
 
 final case class VersionRef(digest: String)
-final case class Snapshot(block: Block, metadata: Obj)
+final case class Snapshot(block: Block, metadata: Obj, defHash: String)
 
 class CasRepository(private val root: Path):
   private val cas = root.resolve("sha256")
@@ -35,7 +35,7 @@ class CasRepository(private val root: Path):
       Files.writeString(dir.resolve("metadata.json"), snapshot.metadata.render(2))
 
     appendHistory(blockId, ref, snapshot)
-    pin(blockId, ref, defDigest(snapshot.block.definition))
+    pin(blockId, ref, snapshot.defHash)
     VersionRef(ref)
 
   def versions(blockId: String): List[(String, String)] =
@@ -62,8 +62,14 @@ class CasRepository(private val root: Path):
         case v if v.isInstanceOf[ujson.Str] => (v.str, "")
         case v                              => (v("ref").str, v("defHash").str)
 
-  def defDigest(blockDef: BlockDef): String =
-    sha256Hex(normalizeBlock(blockDef).getBytes("UTF-8"))
+  def defDigest(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
+    val structsJson = Arr.from(structs.map { s =>
+      Obj(
+        "name"   -> s.name,
+        "fields" -> Arr.from(s.fields.map(f => Obj("n" -> f.name, "t" -> f.tpe)))
+      )
+    }).render()
+    sha256Hex((normalizeBlock(blockDef) + structsJson).getBytes("UTF-8"))
 
   def loadC(ref: String): String =
     val digest = ref.stripPrefix("sha256:")

@@ -1,7 +1,7 @@
 package http
 
 import logging.Logger
-import ujson.{Arr, Num, Obj, Str}
+import ujson.{Arr, Num, Obj}
 
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
@@ -42,7 +42,7 @@ final class AzureOpenAIApiClient(config: AzureOpenAIClientConfig) extends Comple
 
   def complete(messages: Seq[ChatMessage], temperature: Double = 2.0): String =
     val payload = Obj(
-      "messages"    -> Arr.from(messages.map(_.asJson())),
+      "messages" -> Arr.from(messages.map(_.asJson())),
       "temperature" -> Num(temperature)
     )
 

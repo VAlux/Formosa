@@ -2,7 +2,7 @@ import cats.syntax.all.*
 import com.monovore.decline.*
 import config.FormosaConfig
 import lang.*
-import lang.compiler.Crystalliser
+import lang.compiler.{Crystalliser, LinkerContext}
 import logging.Logger
 
 import java.nio.file.{Files, Path, Paths}
@@ -40,7 +40,8 @@ object Main:
 
   private def printProgramDef(file: Path): Unit =
     val program = parseProgramDef(file)
-    Logger.info("parse", s"${program.blocks.length} block(s), ${program.flows.length} flow(s)")
+    Logger.info("parse", s"${program.structs.length} struct(s), ${program.blocks.length} block(s), ${program.flows.length} flow(s)")
+    program.structs.foreach(s => Logger.info("parse", s"Struct: ${s.name} { ${s.fields.map(f => s"${f.name}: ${f.tpe}").mkString(", ")} }"))
     program.blocks.foreach(block => Logger.info("parse", block.show()))
     program.flows.foreach(flow => Logger.info("parse", flow.show()))
 
@@ -62,14 +63,17 @@ object Main:
   private def crystallize(programDef: ProgramDef): Unit =
     given ExecutionContext = ExecutionContext.global
 
+    val structs = programDef.structs
+
     val blocks = programDef.blocks.foldLeft(List.empty[Block]): (acc, blockDef) =>
-      val block = core.blockStorage.tryLoad(blockDef) match
+      val block = core.blockStorage.tryLoad(blockDef, structs) match
         case Some(cached) =>
           Logger.info("crystallise", s"'${blockDef.name}' definition unchanged — using cached version")
           cached
         case None =>
           val done = Await.result(
-            Crystalliser.crystallise(blockDef, core.compiler, core.buildDir).map(core.blockStorage.storeBlock),
+            Crystalliser.crystallise(blockDef, core.compiler, core.buildDir, structs)
+              .map(b => core.blockStorage.storeBlock(b, structs)),
             core.timeoutSeconds.seconds
           )
           Logger.info("crystallise", s"stored ${done.versionRef.digest}")
@@ -89,15 +93,20 @@ object Main:
       .map(f => f.name -> f)
       .toMap
 
+
     Logger.info("link", s"linking ${subFlows.size} sub-flow(s) + Main (${Flow.getCalleeNames(mainFlow).size} direct callee(s))")
-    val result = core.cLinker.link(
-      flow         = mainFlow,
-      blockDefs    = blockDefs,
+
+    val context = LinkerContext(
+      flow = mainFlow,
+      blockDefs = blockDefs,
       blockSources = blockSources,
-      allFlows     = subFlows,
-      outputDir    = binaryDir,
-      binaryName   = "main"
+      allFlows = subFlows,
+      structs = structs,
+      outputDir = binaryDir,
+      binaryName = "main"
     )
+    
+    val result = core.cLinker.link(context)
     if result.succeeded then Logger.info("link", s"✓ binary ready → ${binaryDir.resolve("main")}")
     else sys.error(s"Linking failed:\n${result.stderr}\n${result.stdout}")
 

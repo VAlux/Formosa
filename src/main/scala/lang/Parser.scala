@@ -2,7 +2,7 @@ package lang
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.{BlockDef, Example, Port, ProgramDef}
+import lang.{BlockDef, Example, FieldDef, Port, ProgramDef, StructDef}
 
 /** Intermediate representation of one assignment line inside a flow body. */
 private case class FlowAssignment(result: String, block: String, args: List[String])
@@ -55,6 +55,37 @@ object Parser:
   private def outputSpec[$: P]: P[(Option[String], String)] =
     P((ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName).map((n, t) => (Some(n), t)) | typeName.map(t => (None, t)))
 
+  /** Splits `s` on commas that are at brace/bracket depth 0, allowing JSON objects as argument values. */
+  private def splitTopLevel(input: String): Array[String] =
+    val result = collection.mutable.ArrayBuffer[String]()
+    var depth = 0
+    var start = 0
+    var i = 0
+    while i < input.length do
+      input(i) match
+        case '{' | '[' => depth += 1
+        case '}' | ']' => depth -= 1
+        case ',' if depth == 0 =>
+          result += input.substring(start, i)
+          start = i + 1
+        case _ =>
+      i += 1
+    result += input.substring(start)
+    result.toArray
+
+  /** Parses `## Struct: Name` heading. */
+  private def structHeading[$: P]: P[String] =
+    P("##" ~ ws.rep(1) ~ "Struct:" ~ ws.rep(1) ~ ident ~ CharsWhile(_ != '\n', 0) ~ nl)
+
+  /** Parses a single struct field bullet: `- fieldName: type`. */
+  private def structField[$: P]: P[FieldDef] =
+    P(ws.rep ~ "-" ~ ws.rep(1) ~ ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName ~ CharsWhile(_ != '\n', 0) ~ nl)
+      .map(FieldDef(_, _))
+
+  /** Parses a complete struct declaration: heading + one or more field bullets. */
+  private def structDecl[$: P]: P[StructDef] =
+    P(structHeading ~ structField.rep(1)).map((name, fields) => StructDef(name, fields.toList))
+
   /** Parses `### blockName(params) -> [name:]type`. */
   private def blockHeading[$: P]: P[(String, List[Port], Port)] =
     P(
@@ -99,7 +130,7 @@ object Parser:
       val inner = callPart.substring(open + 1, close).trim
       if inner.isEmpty then ujson.Arr()
       else
-        val values = inner.split(",").map { seg =>
+        val values = splitTopLevel(inner).map { seg =>
           val eq = seg.indexOf('=')
           if eq >= 0 then ujson.read(seg.substring(eq + 1).trim)
           else ujson.read(seg.trim)
@@ -164,7 +195,7 @@ object Parser:
     P("---" ~ CharsWhile(_ != '\n', 0) ~ nl | nl | anyLine)
 
   private def topLevel[$: P]: P[Option[Product]] =
-    P((block | flow).map(Some(_)) | skipItem.map(_ => None))
+    P((structDecl | block | flow).map(Some(_)) | skipItem.map(_ => None))
 
   private def parser[$: P]: P[Seq[Product]] =
     P(topLevel.rep.map(_.flatten))
@@ -216,18 +247,53 @@ object Parser:
 
     Flow(raw.name, raw.inputs, raw.output, wires.toList)
 
+  private val scalarTypes = Set("int", "long", "float", "double", "string", "bool")
+
+  private def isKnownType(t: String, structNames: Set[String]): Boolean =
+    scalarTypes.contains(t) || structNames.contains(t)
+
   /** Parses a Formosa markdown source file into a [[ProgramDef]]. */
   def parseProgramDef(src: String): ProgramDef =
     val normalised = if src.endsWith("\n") then src else src + "\n"
     parse(normalised, p => parser(using p)) match
       case Parsed.Success(value, _) =>
+        val structs = value.collect { case s: StructDef => s }.toList
         val blocks = value.collect { case b: BlockDef => b }.toList
         val rawFlows = value.collect { case rf: RawFlow => rf }.toList
+
+        // Validate struct field types in declaration order (no forward refs inside structs).
+        structs.foldLeft(Set.empty[String]) { (knownSoFar, s) =>
+          s.fields.foreach { f =>
+            if !isKnownType(f.tpe, knownSoFar) then
+              sys.error(s"Unknown type '${f.tpe}' in struct '${s.name}.${f.name}'")
+          }
+          knownSoFar + s.name
+        }
+
+        val structNames = structs.map(_.name).toSet
+
+        // Validate block port types.
+        blocks.foreach { b =>
+          (b.inputs :+ b.output).foreach { p =>
+            if !isKnownType(p.tpe, structNames) then
+              sys.error(s"Unknown type '${p.tpe}' in block '${b.name}'")
+          }
+        }
+
         val blockMap = blocks.map(b => b.name -> b).toMap
         // Build flowDefs incrementally so each flow can only reference previously defined flows.
         val flows = rawFlows.foldLeft(List.empty[Flow]) { (acc, raw) =>
           acc :+ desugar(raw, blockMap, acc.map(f => f.name -> f).toMap)
         }
-        ProgramDef(blocks, flows)
+
+        // Validate flow port types.
+        flows.foreach { f =>
+          (f.inputs :+ f.output).foreach { p =>
+            if !isKnownType(p.tpe, structNames) then
+              sys.error(s"Unknown type '${p.tpe}' in flow '${f.name}'")
+          }
+        }
+
+        ProgramDef(structs, blocks, flows)
       case failure: Parsed.Failure =>
         sys.error(failure.trace().longAggregateMsg)

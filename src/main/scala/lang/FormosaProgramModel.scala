@@ -106,5 +106,8 @@ object Flow:
              |${flow.wires.map(w => s"  - ${w.from.owner}.${w.from.port} -> ${w.to.owner}.${w.to.port}").mkString("\n")}
              |""".stripMargin
 
-final case class ProgramDef(blocks: List[BlockDef], flows: List[Flow] = Nil)
+final case class FieldDef(name: String, tpe: String)
+final case class StructDef(name: String, fields: List[FieldDef])
+
+final case class ProgramDef(structs: List[StructDef] = Nil, blocks: List[BlockDef], flows: List[Flow] = Nil)
 

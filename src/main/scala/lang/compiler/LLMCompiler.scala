@@ -1,7 +1,7 @@
 package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
-import lang.BlockDef
+import lang.{BlockDef, StructDef}
 import lang.FormosaToCTypeMapping.*
 import logging.Logger
 import prompt.CGenerationPrompt
@@ -13,23 +13,34 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
 
   private val maxAttempts = 10
 
-  def generate(block: BlockDef, buildDir: Option[Path] = None)(using ExecutionContext): Future[String] =
+  def generate(
+      block: BlockDef,
+      structs: List[StructDef] = Nil,
+      buildDir: Option[Path] = None
+  )(using ExecutionContext): Future[String] =
     Future {
-      val sys = ChatMessage("system", CGenerationPrompt.renderSystem)
-      val user = ChatMessage("user", CGenerationPrompt.renderUser(block))
-      retry(block, messages = Seq(sys, user), attempt = 1, buildDir = buildDir)
+      val sys  = ChatMessage("system", CGenerationPrompt.renderSystem)
+      val user = ChatMessage("user", CGenerationPrompt.renderUser(block, structs))
+      retry(block, structs, messages = Seq(sys, user), attempt = 1, buildDir = buildDir)
     }
 
-  private def retry(block: BlockDef, messages: Seq[ChatMessage], attempt: Int, buildDir: Option[Path]): String =
+  private def retry(
+      block: BlockDef,
+      structs: List[StructDef],
+      messages: Seq[ChatMessage],
+      attempt: Int,
+      buildDir: Option[Path]
+  ): String =
     Logger.debug("llm", s"sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
-    val raw = client.complete(messages, temperature = 0.2)
-    val code = blockPreamble(block) + sanitizeC(raw)
+    val raw  = client.complete(messages, temperature = 0.2)
+    val code = blockPreamble(block, structs) + sanitizeC(raw)
 
     Logger.debug("llm", s"received ${code.linesIterator.length} lines for '${block.name}':\n$code\n")
     Logger.debug("validate", s"compiling and running harness for '${block.name}'")
 
-    val harness = buildValidationHarness(block, code)
-    val result = ClangCompiler.compileAndRun(code, harness)
+    val structMap = structs.map(s => s.name -> s).toMap
+    val harness   = buildValidationHarness(block, code, structMap)
+    val result    = ClangCompiler.compileAndRun(code, harness)
 
     if result.succeeded then
       buildDir.foreach { dir =>
@@ -52,65 +63,94 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       val failures = Seq(result.stderr, result.stdout).filter(_.nonEmpty).mkString("\n")
       val nextMessages = messages
         :+ ChatMessage("assistant", code)
-        :+ ChatMessage("user", CGenerationPrompt.renderRetry(code, failures))
-      retry(block, nextMessages, attempt + 1, buildDir)
+        :+ ChatMessage("user", CGenerationPrompt.renderRetry(code, failures, structs))
+      retry(block, structs, nextMessages, attempt + 1, buildDir)
 
-  private def buildValidationHarness(block: BlockDef, _fnSource: String): String =
-    val cName = CGenerationPrompt.sanitizeName(block.name)
-    val params = block.inputs.map(p => s"${mapType(p.tpe)} ${p.name}").mkString(", ")
-    val retType = mapType(block.output.tpe)
-    val retFmt = getFormat(block.output.tpe)
+  private def buildValidationHarness(
+      block: BlockDef,
+      _fnSource: String,
+      structMap: Map[String, StructDef]
+  ): String =
+    val structNames = structMap.keySet
+    val cName   = CGenerationPrompt.sanitizeName(block.name)
+    val params  = block.inputs.map(p => s"${mapType(p.tpe, structNames)} ${p.name}").mkString(", ")
+    val retType = mapType(block.output.tpe, structNames)
+    val outTpe  = block.output.tpe
+    val isStruct = structMap.contains(outTpe)
+    val isString = outTpe == "string"
 
     val tests = block.examples.zipWithIndex
       .map { case (ex, i) =>
         val args = block.inputs
           .zip(ex.args.value)
-          .map { case (port, v) =>
-            jsonToCLiteral(port.tpe, v)
-          }
+          .map { case (port, v) => jsonToCLiteral(port.tpe, v, structMap) }
           .mkString(", ")
-        val expected = jsonToCLiteral(block.output.tpe, ex.value)
-        val isString = block.output.tpe == "string"
-        val cond = if isString then s"strcmp(got, $expected) != 0" else s"got != $expected"
-        val argsMsg = args.replace("\"", "\\\"")
-        val expectedMsg = expected.replace("\"", "\\\"")
-        s"""|{
-            |  $retType got = $cName($args);
-            |  if ($cond) {
-            |    printf("FAIL example $i: $cName($argsMsg) expected $expectedMsg got $retFmt\\n", got);
-            |    failed = 1;
-            |  }
-            |}
-            """.stripMargin
+
+        if isStruct then
+          val sd = structMap(outTpe)
+          val expected = jsonToCLiteral(outTpe, ex.value, structMap)
+          val fieldConds = sd.fields
+            .map { f =>
+              if f.tpe == "string" then s"""strcmp(got.${f.name}, exp.${f.name}) != 0"""
+              else s"got.${f.name} != exp.${f.name}"
+            }
+            .mkString(" || ")
+          val failPrintf = sd.fields
+            .map(f => s"got.${f.name}")
+            .mkString(", ")
+          val failFmt = sd.fields
+            .map(f => s"${f.name}=${getFormat(f.tpe)}")
+            .mkString(", ")
+          s"""|{
+              |  $retType got = $cName($args);
+              |  $retType exp = $expected;
+              |  if ($fieldConds) {
+              |    printf("FAIL example $i: got {$failFmt}\\n", $failPrintf);
+              |    failed = 1;
+              |  }
+              |}
+              """.stripMargin
+        else
+          val expected = jsonToCLiteral(outTpe, ex.value, structMap)
+          val cond = if isString then s"strcmp(got, $expected) != 0" else s"got != $expected"
+          val argsMsg    = args.replace("\"", "\\\"")
+          val expectedMsg = expected.replace("\"", "\\\"")
+          s"""|{
+              |  $retType got = $cName($args);
+              |  if ($cond) {
+              |    printf("FAIL example $i: $cName($argsMsg) expected $expectedMsg got ${getFormat(outTpe)}\\n", got);
+              |    failed = 1;
+              |  }
+              |}
+              """.stripMargin
       }
       .mkString("\n")
 
-    val decl = if block.examples.isEmpty then "" else s"  int failed = 0;\n"
+    val decl = if block.examples.isEmpty then "" else "  int failed = 0;\n"
 
     val check =
-      if block.examples.isEmpty
-      then ""
-      else s"""
-         |  if (failed) return 1;
-         |  printf("OK");""".stripMargin
+      if block.examples.isEmpty then ""
+      else "\n  if (failed) return 1;\n  printf(\"OK\");"
 
-    val extraIncludes = if retType == "const char*" then "#include <string.h>" else ""
+    val structTypedefs = CGenerationPrompt.renderStructTypedefs(structMap.values.toList.sortBy(_.name))
+    val extraIncludes  = if isString || isStruct then "#include <string.h>" else ""
     s"""|#include <stdint.h>
         |#include <stdio.h>
         |$extraIncludes
         |
-        |$retType $cName($params);
+        |$structTypedefs$retType $cName($params);
         |
         |int main(void) {
         |  $decl$tests$check
         |  return 0;
         |}""".stripMargin
 
-  private def blockPreamble(block: BlockDef): String =
-    val allTypes = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
-    val needsString = allTypes.contains("string")
+  private def blockPreamble(block: BlockDef, structs: List[StructDef]): String =
+    val allTypes    = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
+    val needsString = allTypes.contains("string") || structs.nonEmpty
     val stringInclude = if needsString then "#include <string.h>\n" else ""
-    s"#include <stdint.h>\n${stringInclude}"
+    val structTypedefs = CGenerationPrompt.renderStructTypedefs(structs)
+    s"#include <stdint.h>\n${stringInclude}${structTypedefs}"
 
   private def sanitizeC(s: String): String =
     s.replaceAll("(?s)```c\\s*", "")
@@ -121,13 +161,22 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
   private def escapeC(s: String): String =
     s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t")
 
-  private def jsonToCLiteral(tpe: String, v: ujson.Value): String = v match
+  private def jsonToCLiteral(tpe: String, v: ujson.Value, structMap: Map[String, StructDef]): String = v match
     case ujson.Num(n) =>
       tpe match
         case "int" | "long" => n.toLong.toString
         case "float"        => s"${n}f"
-        case _                              => n.toString
+        case _              => n.toString
     case ujson.Str(s) => s""""${escapeC(s)}""""
     case ujson.True   => "1"
     case ujson.False  => "0"
-    case other        => throw new IllegalArgumentException(s"Unsupported example value: $other")
+    case ujson.Obj(fields) =>
+      structMap.get(tpe) match
+        case Some(sd) =>
+          val inits = sd.fields
+            .map { f => s".${f.name} = ${jsonToCLiteral(f.tpe, fields(f.name), structMap)}" }
+            .mkString(", ")
+          s"($tpe){$inits}"
+        case None =>
+          throw new IllegalArgumentException(s"Received JSON object for non-struct type '$tpe'")
+    case other => throw new IllegalArgumentException(s"Unsupported example value: $other")

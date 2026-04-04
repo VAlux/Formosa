@@ -1,5 +1,5 @@
 import http.CompletionClient
-import lang.compiler.{CLinker, LLMCompiler}
+import lang.compiler.{Linker, LLMCompiler}
 import versioning.cas.{BlockStorage, CasRepository}
 
 import java.nio.file.Paths
@@ -11,4 +11,4 @@ final class Core(client: CompletionClient, val timeoutSeconds: Int, buildArtifac
   val casRepository = CasRepository(formosaBaseDir)
   val blockStorage  = BlockStorage(casRepository)
   val compiler      = LLMCompiler(client)
-  val cLinker       = CLinker()
+  val cLinker       = Linker()

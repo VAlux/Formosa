@@ -18,10 +18,7 @@ object Logger:
     private val levelNameMapping: Map[String, Level] = values.map(value => value.name -> value).toMap
 
     def parse(value: String): Level =
-      levelNameMapping.getOrElse(
-        value.trim.toUpperCase,
-        throw new IllegalArgumentException(s"Unknown log level: $value")
-      )
+      levelNameMapping.getOrElse(value.trim.toUpperCase, sys.error(s"Unknown log level: $value"))
 
   enum LogColor(val escapeSequence: String):
     case Red extends LogColor("\u001b[31m")
