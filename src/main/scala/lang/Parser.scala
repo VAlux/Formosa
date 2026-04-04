@@ -86,6 +86,14 @@ object Parser:
   private def structDecl[$: P]: P[StructDef] =
     P(structHeading ~ structField.rep(1)).map((name, fields) => StructDef(name, fields.toList))
 
+  /** Parses `### Effect: name(params)`. Output port is always Port("_", "unit"). */
+  private def effectHeading[$: P]: P[(String, List[Port])] =
+    P(
+      "###" ~ ws.rep(1) ~ "Effect:" ~ ws.rep(1) ~ ident ~ ws.rep ~
+        portList ~
+        CharsWhile(_ != '\n', 0) ~ nl
+    )
+
   /** Parses `### blockName(params) -> [name:]type`. */
   private def blockHeading[$: P]: P[(String, List[Port], Port)] =
     P(
@@ -155,6 +163,17 @@ object Parser:
         BlockDef(name, inputs, output, desc, exs)
     )
 
+  private def effect[$: P]: P[BlockDef] =
+    P(
+      for
+        header <- effectHeading
+        desc   <- descriptionParagraph
+        _      <- examples
+      yield
+        val (name, inputs) = header
+        BlockDef(name, inputs, Port("_", "unit"), desc, Nil)
+    )
+
   /** Parses `### Flow: Name(params) -> [name:]type`. */
   private def flowHeading[$: P]: P[(String, List[Port], Port)] =
     P(
@@ -195,7 +214,7 @@ object Parser:
     P("---" ~ CharsWhile(_ != '\n', 0) ~ nl | nl | anyLine)
 
   private def topLevel[$: P]: P[Option[Product]] =
-    P((structDecl | block | flow).map(Some(_)) | skipItem.map(_ => None))
+    P((structDecl | effect | block | flow).map(Some(_)) | skipItem.map(_ => None))
 
   private def parser[$: P]: P[Seq[Product]] =
     P(topLevel.rep.map(_.flatten))
@@ -236,18 +255,29 @@ object Parser:
         )
         wires += Wire(source, Endpoint.Block(calleeName, portName))
       }
-      varToEndpoint(result) = Endpoint.Block(calleeName, calleeOutputName)
 
-    val outName = raw.output.name
-    val outSource = varToEndpoint.getOrElse(
-      outName,
-      sys.error(s"Output variable '$outName' is never assigned in flow '${raw.name}'")
-    )
-    wires += Wire(outSource, Endpoint.Out(outName))
+      val isUnitCallee = blockDefs.get(calleeName).exists(_.output.tpe == "unit") ||
+                         flowDefs.get(calleeName).exists(_.output.tpe == "unit")
+
+      // Zero-input effect callees produce no wires at all (no inputs, no output), so we add
+      // a sentinel wire to ensure the callee appears in getCalleeNames and the topo sort.
+      if calleeInputs.isEmpty && isUnitCallee then
+        wires += Wire(Endpoint.In("_"), Endpoint.Block(calleeName, "_"))
+
+      if !isUnitCallee then
+        varToEndpoint(result) = Endpoint.Block(calleeName, calleeOutputName)
+
+    if raw.output.tpe != "unit" then
+      val outName = raw.output.name
+      val outSource = varToEndpoint.getOrElse(
+        outName,
+        sys.error(s"Output variable '$outName' is never assigned in flow '${raw.name}'")
+      )
+      wires += Wire(outSource, Endpoint.Out(outName))
 
     Flow(raw.name, raw.inputs, raw.output, wires.toList)
 
-  private val scalarTypes = Set("int", "long", "float", "double", "string", "bool")
+  private val scalarTypes = Set("int", "long", "float", "double", "string", "bool", "unit")
 
   private def isKnownType(t: String, structNames: Set[String]): Boolean =
     scalarTypes.contains(t) || structNames.contains(t)
@@ -274,10 +304,14 @@ object Parser:
 
         // Validate block port types.
         blocks.foreach { b =>
-          (b.inputs :+ b.output).foreach { p =>
+          b.inputs.foreach { p =>
+            if p.tpe == "unit" then
+              sys.error(s"'unit' is not a valid input type in block '${b.name}.${p.name}'")
             if !isKnownType(p.tpe, structNames) then
               sys.error(s"Unknown type '${p.tpe}' in block '${b.name}'")
           }
+          if !isKnownType(b.output.tpe, structNames) then
+            sys.error(s"Unknown type '${b.output.tpe}' in block '${b.name}'")
         }
 
         val blockMap = blocks.map(b => b.name -> b).toMap
@@ -288,7 +322,13 @@ object Parser:
 
         // Validate flow port types.
         flows.foreach { f =>
-          (f.inputs :+ f.output).foreach { p =>
+          f.inputs.foreach { p =>
+            if p.tpe == "unit" then
+              sys.error(s"'unit' is not a valid input type in flow '${f.name}.${p.name}'")
+            if !isKnownType(p.tpe, structNames) then
+              sys.error(s"Unknown type '${p.tpe}' in flow '${f.name}'")
+          }
+          (List(f.output)).foreach { p =>
             if !isKnownType(p.tpe, structNames) then
               sys.error(s"Unknown type '${p.tpe}' in flow '${f.name}'")
           }

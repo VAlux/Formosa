@@ -3,6 +3,7 @@ package lang.compiler
 import lang.*
 import lang.FormosaToCTypeMapping.*
 import lang.compiler.ClangCompiler.CompileResult
+import lang.compiler.LinkerContextValidator.LinkerValidationError
 import lang.ir.IRTemplateEngine
 import prompt.CGenerationPrompt
 
@@ -20,6 +21,26 @@ case class LinkerContext(
     outputDir: Path,
     binaryName: String
 )
+
+trait LinkerContextValidator:
+  def validate(context: LinkerContext): List[LinkerValidationError]
+
+object LinkerContextValidator:
+  case class LinkerValidationError(message: String)
+
+  private val mainFlowStructTypeInputValidator = new LinkerContextValidator:
+    private def formatErrorMessage(port: Port): String =
+      s"""Main flow input '${port.name}' has struct type '${port.tpe}'.
+         |Struct-typed inputs are not supported for the Main flow.""".stripMargin
+
+    override def validate(context: LinkerContext): List[LinkerValidationError] =
+      val structNames = context.structs.map(_.name).toSet
+
+      context.flow.inputs.flatMap { port =>
+        if structNames.contains(port.tpe)
+        then Some(LinkerValidationError(formatErrorMessage(port)))
+        else None
+      }
 
 /** Links all crystallized block C sources for a program into a single native binary.
   *
@@ -104,34 +125,26 @@ class Linker(clangPath: String = "clang"):
     val inputCount = flow.inputs.size
     val expectedArgc = inputCount + 1
 
-    val externs = externDecls(calleeNames, blockDefs, allFlows, structNames)
-    val usageArgs = flow.inputs.map(p => s"<${p.name}:${mapType(p.tpe, structNames)}>").mkString(" ")
-
-    val inputDecls = flow.inputs.zipWithIndex
-      .map { case (port, i) =>
-        s"  ${mapType(port.tpe, structNames)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
-      }
-      .mkString("\n")
+    val externs = IRTemplateEngine.externDecls(calleeNames, blockDefs, allFlows, structNames)
+    val usageArgs: String = IRTemplateEngine.renderUsageArgs(flow, structNames)
+    val inputDecls: String = IRTemplateEngine.renderInputDeclarations(flow, structNames)
 
     val calls = callSection(calleeNames, flow, blockDefs, allFlows, structNames)
 
     val outPort = flow.output
-    val outSrc = flow.wires
-      .collectFirst {
-        case Wire(Endpoint.Block(srcBlock, _), Endpoint.Out(p)) if p == outPort.name =>
-          s"wire_${CGenerationPrompt.sanitizeName(srcBlock)}"
-        case Wire(Endpoint.In(fromPort), Endpoint.Out(p)) if p == outPort.name =>
-          s"in_$fromPort"
-      }
-      .getOrElse("0")
+    val outSrc =
+      if outPort.tpe == "unit" then ""
+      else
+        flow.wires
+          .collectFirst {
+            case Wire(Endpoint.Block(srcBlock, _), Endpoint.Out(p)) if p == outPort.name =>
+              s"wire_${CGenerationPrompt.sanitizeName(srcBlock)}"
+            case Wire(Endpoint.In(fromPort), Endpoint.Out(p)) if p == outPort.name =>
+              s"in_$fromPort"
+          }
+          .getOrElse("0")
 
-    val output = structMap.get(outPort.tpe) match
-      case Some(sd) =>
-        val fmt = sd.fields.map(f => s""""${f.name}": ${getFormat(f.tpe)}""").mkString(", ")
-        val args = sd.fields.map(f => s"$outSrc.${f.name}").mkString(", ")
-        s"""printf("{$fmt}\\n", $args);"""
-      case None =>
-        s"""printf("${outPort.name} = ${getFormat(outPort.tpe)}\\n", $outSrc);"""
+    val output = IRTemplateEngine.renderOutputStatement(outPort, outSrc, structMap)
 
     IRTemplateEngine.renderMain(includeTypes, expectedArgc, externs, usageArgs, inputDecls, calls, output)
 
@@ -144,47 +157,23 @@ class Linker(clangPath: String = "clang"):
       includeTypes: String
   ): String =
     val cName = CGenerationPrompt.sanitizeName(flow.name)
-    val retType = mapType(flow.output.tpe, structNames)
-    val params = flow.inputs.map(p => s"${mapType(p.tpe, structNames)} in_${p.name}").mkString(", ")
+    val returnType = mapType(flow.output.tpe, structNames)
+    val params = IRTemplateEngine.getFlowParams(structNames, flow)
     val calleeNames = topologicalOrder(flow, blockDefs, allFlows)
-    val externs = externDecls(calleeNames, blockDefs, allFlows, structNames)
+    val externs = IRTemplateEngine.externDecls(calleeNames, blockDefs, allFlows, structNames)
     val calls = callSection(calleeNames, flow, blockDefs, allFlows, structNames)
 
-    val returnSrc = flow.wires
-      .collectFirst {
-        case Wire(Endpoint.Block(src, _), Endpoint.Out(_)) => s"wire_${CGenerationPrompt.sanitizeName(src)}"
-        case Wire(Endpoint.In(port), Endpoint.Out(_))      => s"in_$port"
-      }
-      .getOrElse(sys.error(s"Flow '${flow.name}' has no wire to OUT"))
-
-    IRTemplateEngine.renderFlow(includeTypes, cName, retType, params, externs, calls, returnSrc)
-
-  /** Produces `extern` forward declarations for a list of callee names (blocks and sub-flows). */
-  private def externDecls(
-      calleeNames: List[String],
-      blockDefs: Map[String, BlockDef],
-      allFlows: Map[String, Flow],
-      structNames: Set[String] = Set.empty
-  ): String =
-    calleeNames
-      .flatMap { name =>
-        blockDefs
-          .get(name)
-          .map { bd =>
-            val params = getParams(bd, structNames)
-            val retType = mapType(bd.output.tpe, structNames)
-            s"extern $retType ${CGenerationPrompt.sanitizeName(name)}($params);"
+    val returnSrc: Option[String] =
+      if flow.output.tpe == "unit" then None
+      else
+        flow.wires
+          .collectFirst {
+            case Wire(Endpoint.Block(src, _), Endpoint.Out(_)) => s"wire_${CGenerationPrompt.sanitizeName(src)}"
+            case Wire(Endpoint.In(port), Endpoint.Out(_))      => s"in_$port"
           }
-          .orElse(allFlows.get(name).map { subFlow =>
-            val params = subFlow.inputs.map(p => s"${mapType(p.tpe, structNames)} in_${p.name}").mkString(", ")
-            val retType = mapType(subFlow.output.tpe, structNames)
-            s"extern $retType ${CGenerationPrompt.sanitizeName(name)}($params);"
-          })
-      }
-      .mkString("\n")
+          .orElse(sys.error(s"Flow '${flow.name}' has no wire to OUT"))
 
-  def getParams(bd: BlockDef, structNames: Set[String] = Set.empty): String =
-    bd.inputs.map(p => s"${mapType(p.tpe, structNames)} ${p.name}").mkString(", ")
+    IRTemplateEngine.renderFlow(includeTypes, cName, returnType, params, externs, calls, returnSrc)
 
   /** Generates the body call sequence for a flow in topological order. */
   private def callSection(
@@ -215,7 +204,7 @@ class Linker(clangPath: String = "clang"):
                 .getOrElse(s"/* unresolved: $name.${port.name} */ 0")
             }
             .mkString(", ")
-          s"$retType wire_$cName = $cName($args);"
+          IRTemplateEngine.renderCallAssignment(retType, cName, args)
         }
       }
       .mkString("\n")

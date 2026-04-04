@@ -1,5 +1,53 @@
 # Changelog
 
+## 2026-04-04 (2)
+
+### Effect blocks — side effects via `### Effect:` syntax
+
+Formosa can now express side-effectful operations (console I/O, file writes, database calls, etc.). A new `### Effect:` block variant compiles to a `void` C function with no return value and no example validation requirement. Flows may produce no return value by declaring `-> unit` as their output type.
+
+#### Syntax
+
+```markdown
+### Effect: printLine(msg: string)
+Prints msg to stdout followed by a newline.
+
+### Flow: Main(msg: string) -> unit
+- _ = printLine(msg)
+```
+
+Key rules:
+- `### Effect: name(params)` — no `->` output spec and no examples required
+- Effect blocks are called in flows with any result variable (`_ = effect(args)` by convention); the result is never usable as input to downstream blocks
+- `unit` is a valid output type for flows and blocks; `unit` as an input type is a parse error
+- Zero-input effect blocks are fully supported
+
+#### Added
+- `lang/Parser.scala` — `effectHeading` parser (`### Effect: name(params)`, no return spec); `effect` parser rule produces `BlockDef` with `output = Port("_", "unit")`; `topLevel` updated to include `effect` before `block`; added `"unit"` to `scalarTypes`
+- `prompt/CGenerationPrompt.scala` — `renderSystemForEffect`: system prompt variant that permits I/O (`printf`, `fprintf`, file ops, etc.)
+- `examples/print-greeting.md` — new example demonstrating effect block + unit flow
+
+#### Changed
+- `lang/FormosaTypeMapping.scala` — added `"unit" -> "void"` to the type mapping, `case "unit" => ""` to `getFormat`, and explicit error for `unit` in `parseArgument`
+- `prompt/FormosaPrompt.scala` — `cType` maps `"unit"` → `"void"`
+- `lang/Parser.scala` — `desugar` skips `varToEndpoint` registration for unit-returning callees (their result is discarded); adds a sentinel wire for zero-input effect callees so they appear in `getCalleeNames` and the topological sort; skips the `OUT` wire for unit-typed flows; rejects `unit` as an input type on blocks and flows
+- `lang/ir/IRTemplateEngine.scala` — `renderCallAssignment` emits a bare `cName(args);` call (no assignment) when `retType == "void"`; `renderFlow` takes `returnSrc: Option[String]` and omits the `return` statement for void flows; `renderOutputStatement` returns `""` for `unit`-typed output ports
+- `lang/compiler/Linker.scala` — `generateFlowC` guards `returnSrc` computation for void flows and passes `Option[String]` to `renderFlow`; `generateMainC` guards `outSrc` computation for unit flows
+- `lang/compiler/LLMCompiler.scala` — `generate` selects `renderSystemForEffect` when `block.output.tpe == "unit"`; `blockPreamble` prepends `#include <stdio.h>` for effect blocks
+- `prompt/CGenerationPrompt.scala` — `renderUser` branches on `block.output.tpe == "unit"`: effect blocks receive a spec without an examples section and with explicit "side effect expected" wording
+- `test/ParserSuite.scala` — 12 new tests covering effect block parsing, unit flow wiring, sentinel wire, type validation, and coexistence with regular blocks
+
+## 2026-04-04
+
+### Centralized C code rendering in IRTemplateEngine
+
+All C string templates that were scattered across `LLMCompiler` and `Linker` have been extracted into `IRTemplateEngine` as named render functions. Previously, raw multiline C string literals were embedded directly in compiler and linker logic; they now live alongside the existing `renderMain`, `renderFlow`, and `externDecls` functions.
+
+#### Changed
+- `lang/ir/IRTemplateEngine.scala` — added six new render functions: `renderBlockPreamble` (stdint.h + optional string.h + struct typedefs header), `renderStructTestCase` (C test block for struct return types), `renderScalarTestCase` (C test block for scalar return types), `renderValidationHarness` (full harness `.c` file), `renderCallAssignment` (wire variable declaration and call), `renderOutputStatement` (printf for the main flow's output port, struct or scalar)
+- `lang/compiler/LLMCompiler.scala` — `buildValidationHarness` and `blockPreamble` now delegate all C string construction to `IRTemplateEngine`; also fixed stale `CGenerationPrompt.renderStructTypedefs` calls (method does not exist there) to use `IRTemplateEngine.renderStructTypedefs`
+- `lang/compiler/Linker.scala` — `generateMainC` and `callSection` now delegate output printf and call-assignment rendering to `IRTemplateEngine`
+
 ## 2026-04-03 (4)
 
 ### Block crystallization cache

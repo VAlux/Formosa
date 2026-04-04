@@ -3,6 +3,7 @@ package lang.compiler
 import http.{ChatMessage, CompletionClient}
 import lang.{BlockDef, StructDef}
 import lang.FormosaToCTypeMapping.*
+import lang.ir.IRTemplateEngine
 import logging.Logger
 import prompt.CGenerationPrompt
 
@@ -19,7 +20,10 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       buildDir: Option[Path] = None
   )(using ExecutionContext): Future[String] =
     Future {
-      val sys  = ChatMessage("system", CGenerationPrompt.renderSystem)
+      val systemPrompt =
+        if block.output.tpe == "unit" then CGenerationPrompt.renderSystemForEffect
+        else CGenerationPrompt.renderSystem
+      val sys  = ChatMessage("system", systemPrompt)
       val user = ChatMessage("user", CGenerationPrompt.renderUser(block, structs))
       retry(block, structs, messages = Seq(sys, user), attempt = 1, buildDir = buildDir)
     }
@@ -73,7 +77,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
   ): String =
     val structNames = structMap.keySet
     val cName   = CGenerationPrompt.sanitizeName(block.name)
-    val params  = block.inputs.map(p => s"${mapType(p.tpe, structNames)} ${p.name}").mkString(", ")
+    val params  = IRTemplateEngine.getBlockParams(block, structNames)
     val retType = mapType(block.output.tpe, structNames)
     val outTpe  = block.output.tpe
     val isStruct = structMap.contains(outTpe)
@@ -95,34 +99,15 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
               else s"got.${f.name} != exp.${f.name}"
             }
             .mkString(" || ")
-          val failPrintf = sd.fields
-            .map(f => s"got.${f.name}")
-            .mkString(", ")
-          val failFmt = sd.fields
-            .map(f => s"${f.name}=${getFormat(f.tpe)}")
-            .mkString(", ")
-          s"""|{
-              |  $retType got = $cName($args);
-              |  $retType exp = $expected;
-              |  if ($fieldConds) {
-              |    printf("FAIL example $i: got {$failFmt}\\n", $failPrintf);
-              |    failed = 1;
-              |  }
-              |}
-              """.stripMargin
+          val failPrintf = sd.fields.map(f => s"got.${f.name}").mkString(", ")
+          val failFmt    = sd.fields.map(f => s"${f.name}=${getFormat(f.tpe)}").mkString(", ")
+          IRTemplateEngine.renderStructTestCase(retType, cName, args, expected, fieldConds, failFmt, failPrintf, i)
         else
-          val expected = jsonToCLiteral(outTpe, ex.value, structMap)
-          val cond = if isString then s"strcmp(got, $expected) != 0" else s"got != $expected"
-          val argsMsg    = args.replace("\"", "\\\"")
+          val expected    = jsonToCLiteral(outTpe, ex.value, structMap)
+          val cond        = if isString then s"strcmp(got, $expected) != 0" else s"got != $expected"
+          val argsMsg     = args.replace("\"", "\\\"")
           val expectedMsg = expected.replace("\"", "\\\"")
-          s"""|{
-              |  $retType got = $cName($args);
-              |  if ($cond) {
-              |    printf("FAIL example $i: $cName($argsMsg) expected $expectedMsg got ${getFormat(outTpe)}\\n", got);
-              |    failed = 1;
-              |  }
-              |}
-              """.stripMargin
+          IRTemplateEngine.renderScalarTestCase(retType, cName, args, expected, cond, argsMsg, expectedMsg, getFormat(outTpe), i)
       }
       .mkString("\n")
 
@@ -132,25 +117,18 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       if block.examples.isEmpty then ""
       else "\n  if (failed) return 1;\n  printf(\"OK\");"
 
-    val structTypedefs = CGenerationPrompt.renderStructTypedefs(structMap.values.toList.sortBy(_.name))
+    val structTypedefs = IRTemplateEngine.renderStructTypedefs(structMap.values.toList.sortBy(_.name))
     val extraIncludes  = if isString || isStruct then "#include <string.h>" else ""
-    s"""|#include <stdint.h>
-        |#include <stdio.h>
-        |$extraIncludes
-        |
-        |$structTypedefs$retType $cName($params);
-        |
-        |int main(void) {
-        |  $decl$tests$check
-        |  return 0;
-        |}""".stripMargin
+    IRTemplateEngine.renderValidationHarness(structTypedefs, extraIncludes, retType, cName, params, decl, tests, check)
 
   private def blockPreamble(block: BlockDef, structs: List[StructDef]): String =
     val allTypes    = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
     val needsString = allTypes.contains("string") || structs.nonEmpty
+    val isEffect    = block.output.tpe == "unit"
+    val stdioInclude  = if isEffect then "#include <stdio.h>\n" else ""
     val stringInclude = if needsString then "#include <string.h>\n" else ""
-    val structTypedefs = CGenerationPrompt.renderStructTypedefs(structs)
-    s"#include <stdint.h>\n${stringInclude}${structTypedefs}"
+    val structTypedefs = IRTemplateEngine.renderStructTypedefs(structs)
+    IRTemplateEngine.renderBlockPreamble(stdioInclude + stringInclude, structTypedefs)
 
   private def sanitizeC(s: String): String =
     s.replaceAll("(?s)```c\\s*", "")

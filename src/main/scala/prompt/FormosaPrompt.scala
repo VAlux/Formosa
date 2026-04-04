@@ -13,5 +13,6 @@ trait FormosaPrompt:
     case "double" => "double"
     case "string" => "const char*"
     case "bool"   => "bool"
+    case "unit"   => "void"
     case other if structs.contains(other) => other
     case other => throw new IllegalArgumentException(s"Unsupported type: $other")

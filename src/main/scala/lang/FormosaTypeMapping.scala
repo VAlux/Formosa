@@ -7,12 +7,13 @@ trait FormosaTypeMapping:
 
 object FormosaToCTypeMapping extends FormosaTypeMapping:
   private val mapping = Map(
-    "int" -> "int32_t",
-    "long" -> "int64_t",
-    "float" -> "float",
+    "int"    -> "int32_t",
+    "long"   -> "int64_t",
+    "float"  -> "float",
     "double" -> "double",
     "string" -> "const char*",
-    "bool" -> "bool"
+    "bool"   -> "bool",
+    "unit"   -> "void"
   )
 
   override def mapType(formosaType: String): String =
@@ -32,6 +33,7 @@ object FormosaToCTypeMapping extends FormosaTypeMapping:
     case "double" => "%lf"
     case "string" => "%s"
     case "bool"   => "%d"
+    case "unit"   => ""
     case _        => "%s"
 
   override def parseArgument(tpe: String, idx: Int): String = tpe match
@@ -41,4 +43,5 @@ object FormosaToCTypeMapping extends FormosaTypeMapping:
     case "double" => s"(double)atof(argv[$idx])"
     case "string" => s"argv[$idx]"
     case "bool"   => s"(bool)atoi(argv[$idx])"
+    case "unit"   => throw new IllegalArgumentException("'unit' is not a valid input type")
     case other    => throw new IllegalArgumentException(s"Unsupported type: $other")

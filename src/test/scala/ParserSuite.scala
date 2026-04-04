@@ -416,6 +416,110 @@ class ParserSuite extends munit.FunSuite:
       parse("### f(v: Unknown) -> double\nDesc.\n- f(v=1.0) == 1.0\n")
     )
 
+  // ─── Effect blocks ────────────────────────────────────────────────────────
+
+  test("parses effect block heading"):
+    val p = parse("### Effect: printLine(msg: string)\nPrints msg.\n")
+    assertEquals(p.blocks.head.name, "printLine")
+    assertEquals(p.blocks.head.inputs, List(Port("msg", "string")))
+    assertEquals(p.blocks.head.output, Port("_", "unit"))
+
+  test("effect block has empty examples list"):
+    val p = parse("### Effect: printLine(msg: string)\nPrints msg.\n")
+    assertEquals(p.blocks.head.examples, Nil)
+
+  test("effect block description is captured"):
+    val p = parse("### Effect: log(msg: string)\nWrites msg to stdout.\n")
+    assertEquals(p.blocks.head.description, "Writes msg to stdout.")
+
+  test("effect block with no inputs parses correctly"):
+    val p = parse("### Effect: printNewline()\nPrints a newline.\n")
+    assertEquals(p.blocks.head.inputs, Nil)
+    assertEquals(p.blocks.head.output.tpe, "unit")
+
+  test("unit is a valid output type for flow"):
+    val src =
+      """### Effect: printLine(msg: string)
+        |Prints msg.
+        |
+        |### Flow: Main(msg: string) -> unit
+        |- _ = printLine(msg)
+        |""".stripMargin
+    val p = parse(src)
+    assertEquals(p.flows.head.output.tpe, "unit")
+
+  test("unit flow produces no OUT wire"):
+    val src =
+      """### Effect: printLine(msg: string)
+        |Prints msg.
+        |
+        |### Flow: Main(msg: string) -> unit
+        |- _ = printLine(msg)
+        |""".stripMargin
+    val p = parse(src)
+    val flow = p.flows.head
+    assert(!flow.wires.exists { case Wire(_, Endpoint.Out(_)) => true; case _ => false })
+
+  test("unit flow wires flow input to effect block input"):
+    val src =
+      """### Effect: printLine(msg: string)
+        |Prints msg.
+        |
+        |### Flow: Main(msg: string) -> unit
+        |- _ = printLine(msg)
+        |""".stripMargin
+    val p = parse(src)
+    assertEquals(p.flows.head.wires.head, Wire(Endpoint.In("msg"), Endpoint.Block("printLine", "msg")))
+
+  test("zero-input effect block adds sentinel wire"):
+    val src =
+      """### Effect: printNewline()
+        |Prints newline.
+        |
+        |### Flow: Main() -> unit
+        |- _ = printNewline()
+        |""".stripMargin
+    val p = parse(src)
+    assert(p.flows.head.wires.exists {
+      case Wire(Endpoint.In("_"), Endpoint.Block("printNewline", "_")) => true
+      case _ => false
+    })
+
+  test("effect callee result cannot be used as downstream input"):
+    val src =
+      """### Effect: printLine(msg: string)
+        |Prints msg.
+        |
+        |### add(a: int, b: int) -> int
+        |Returns sum.
+        |- add(a=1, b=2) == 3
+        |
+        |### Flow: Main(a: int, b: int) -> int
+        |- _ = printLine("hello")
+        |- r = add(_, _)
+        |- r
+        |""".stripMargin
+    intercept[RuntimeException](parse(src))
+
+  test("unit is rejected as input type in block"):
+    intercept[RuntimeException](
+      parse("### f(x: unit) -> int\nDesc.\n- f(x=1) == 1\n")
+    )
+
+  test("effect block coexists with regular block"):
+    val src =
+      """### Effect: log(msg: string)
+        |Logs msg.
+        |
+        |### add(a: int, b: int) -> int
+        |Returns sum.
+        |- add(a=1, b=2) == 3
+        |""".stripMargin
+    val p = parse(src)
+    assertEquals(p.blocks.length, 2)
+    assertEquals(p.blocks.find(_.name == "log").get.output.tpe, "unit")
+    assertEquals(p.blocks.find(_.name == "add").get.output.tpe, "int")
+
   test("rejects forward reference in struct fields"):
     intercept[RuntimeException](
       parse(

@@ -18,31 +18,56 @@ object CGenerationPrompt extends FormosaPrompt:
        |- Loops and recursion are allowed.
        |""".stripMargin
 
+  def renderSystemForEffect: String =
+    """|You are a compiler that translates natural-language effect block specifications into a single C void function.
+       |
+       |Output contract:
+       |- Return ONLY the C function implementation. No #include directives. No main function. No markdown fences. No prose.
+       |- The function signature will be provided; use it exactly as given. The return type is always void.
+       |- Target C23. Use only int32_t, int64_t, float, double, const char*, bool, and any typedef structs given to you.
+       |- stdint.h, stdio.h, and string.h are pre-included.
+       |- I/O is expected and allowed: printf, fprintf, fopen, fwrite, etc. are available.
+       |- Prefer simple, readable, correct C over clever tricks.
+       |- Loops and recursion are allowed.
+       |""".stripMargin
+
   def renderUser(block: BlockDef, structs: List[StructDef] = Nil): String =
     val structNames = structs.map(_.name).toSet
     val params = block.inputs.map(p => s"${cType(p.tpe, structNames)} ${p.name}").mkString(", ")
     val retType = cType(block.output.tpe, structNames)
     val sig = s"$retType ${sanitizeName(block.name)}($params)"
-    val examples = block.examples
-      .map { e =>
-        val args = block.inputs.zip(e.args.value).map { case (p, v) => s"${p.name}=${v.render()}" }.mkString(", ")
-        s"  // ${block.name}($args) == ${e.value.render()}"
-      }
-      .mkString("\n")
-
     val typedefsSection = IRTemplateEngine.renderStructTypedefs(structs)
+    val isEffect = block.output.tpe == "unit"
 
-    s"""|${typedefsSection}Block specification:
-        |- Name: ${block.name}
-        |- Description: ${block.description}
-        |- Examples:
-        |$examples
-        |
-        |Required function signature:
-        |$sig
-        |
-        |Implement the function. OUTPUT: only the C function, nothing else.
-        |""".stripMargin
+    if isEffect then
+      s"""|${typedefsSection}Effect block specification:
+          |- Name: ${block.name}
+          |- Description: ${block.description}
+          |- This function must produce its result as a side effect (e.g. print to stdout). It returns void.
+          |
+          |Required function signature:
+          |$sig
+          |
+          |Implement the function. OUTPUT: only the C function, nothing else.
+          |""".stripMargin
+    else
+      val examples = block.examples
+        .map { e =>
+          val args = block.inputs.zip(e.args.value).map { case (p, v) => s"${p.name}=${v.render()}" }.mkString(", ")
+          s"  // ${block.name}($args) == ${e.value.render()}"
+        }
+        .mkString("\n")
+      s"""|${typedefsSection}Block specification:
+          |- Name: ${block.name}
+          |- Description: ${block.description}
+          |- Examples:
+          |$examples
+          |
+          |Required function signature:
+          |$sig
+          |
+          |Implement the function. OUTPUT: only the C function, nothing else.
+          |""".stripMargin
 
   /** Retry message appended to the conversation after a failed validation attempt. */
   def renderRetry(failedCode: String, failures: String, structs: List[StructDef] = Nil): String =
