@@ -8,7 +8,10 @@ import lang.{BlockDef, Example, FieldDef, Port, ProgramDef, StructDef}
 private case class FlowAssignment(result: String, block: String, args: List[String])
 
 /** Flow before port names are resolved from block definitions. */
-private case class RawFlow(name: String, inputs: List[Port], output: Port, assignments: List[FlowAssignment])
+private[lang] case class RawFlow(name: String, inputs: List[Port], output: Port, assignments: List[FlowAssignment])
+
+/** Unvalidated, undesugared contents of a single parsed file. */
+private[lang] case class RawProgramDef(structs: List[StructDef], blocks: List[BlockDef], rawFlows: List[RawFlow])
 
 object Parser:
 
@@ -282,58 +285,84 @@ object Parser:
   private def isKnownType(t: String, structNames: Set[String]): Boolean =
     scalarTypes.contains(t) || structNames.contains(t)
 
-  /** Parses a Formosa markdown source file into a [[ProgramDef]]. */
-  def parseProgramDef(src: String): ProgramDef =
+  /** Extracts `@import` paths declared at the top of the source (before any `##`/`###` definitions).
+    * Blank lines between directives are tolerated; scanning stops at the first non-blank, non-import line.
+    */
+  def extractImportPaths(src: String): List[String] =
+    src.linesIterator
+      .dropWhile(_.isBlank)
+      .takeWhile(l => l.isBlank || l.trim.startsWith("@import"))
+      .collect { case l if l.trim.startsWith("@import") => l.trim.stripPrefix("@import").trim }
+      .toList
+
+  /** Parses `src` into a [[RawProgramDef]] (no desugaring or type-validation) and also returns any
+    * `@import` paths declared at the top of the file.
+    */
+  private[lang] def parseRaw(src: String): (List[String], RawProgramDef) =
     val normalised = if src.endsWith("\n") then src else src + "\n"
     parse(normalised, p => parser(using p)) match
       case Parsed.Success(value, _) =>
-        val structs = value.collect { case s: StructDef => s }.toList
-        val blocks = value.collect { case b: BlockDef => b }.toList
-        val rawFlows = value.collect { case rf: RawFlow => rf }.toList
-
-        // Validate struct field types in declaration order (no forward refs inside structs).
-        structs.foldLeft(Set.empty[String]) { (knownSoFar, s) =>
-          s.fields.foreach { f =>
-            if !isKnownType(f.tpe, knownSoFar) then
-              sys.error(s"Unknown type '${f.tpe}' in struct '${s.name}.${f.name}'")
-          }
-          knownSoFar + s.name
-        }
-
-        val structNames = structs.map(_.name).toSet
-
-        // Validate block port types.
-        blocks.foreach { b =>
-          b.inputs.foreach { p =>
-            if p.tpe == "unit" then
-              sys.error(s"'unit' is not a valid input type in block '${b.name}.${p.name}'")
-            if !isKnownType(p.tpe, structNames) then
-              sys.error(s"Unknown type '${p.tpe}' in block '${b.name}'")
-          }
-          if !isKnownType(b.output.tpe, structNames) then
-            sys.error(s"Unknown type '${b.output.tpe}' in block '${b.name}'")
-        }
-
-        val blockMap = blocks.map(b => b.name -> b).toMap
-        // Build flowDefs incrementally so each flow can only reference previously defined flows.
-        val flows = rawFlows.foldLeft(List.empty[Flow]) { (acc, raw) =>
-          acc :+ desugar(raw, blockMap, acc.map(f => f.name -> f).toMap)
-        }
-
-        // Validate flow port types.
-        flows.foreach { f =>
-          f.inputs.foreach { p =>
-            if p.tpe == "unit" then
-              sys.error(s"'unit' is not a valid input type in flow '${f.name}.${p.name}'")
-            if !isKnownType(p.tpe, structNames) then
-              sys.error(s"Unknown type '${p.tpe}' in flow '${f.name}'")
-          }
-          (List(f.output)).foreach { p =>
-            if !isKnownType(p.tpe, structNames) then
-              sys.error(s"Unknown type '${p.tpe}' in flow '${f.name}'")
-          }
-        }
-
-        ProgramDef(structs, blocks, flows)
+        val structs  = value.collect { case s: StructDef => s }.toList
+        val blocks   = value.collect { case b: BlockDef  => b }.toList
+        val rawFlows = value.collect { case rf: RawFlow  => rf }.toList
+        (extractImportPaths(src), RawProgramDef(structs, blocks, rawFlows))
       case failure: Parsed.Failure =>
         sys.error(failure.trace().longAggregateMsg)
+
+  /** Validates and desugars a [[RawProgramDef]] into a [[ProgramDef]].
+    *
+    * Called once on the fully-merged raw data so that cross-file references (blocks and flows
+    * from imported files) are in scope during flow desugaring.
+    */
+  private[lang] def buildProgramDef(raw: RawProgramDef): ProgramDef =
+    val RawProgramDef(structs, blocks, rawFlows) = raw
+
+    // Validate struct field types in declaration order (no forward refs inside structs).
+    structs.foldLeft(Set.empty[String]) { (knownSoFar, s) =>
+      s.fields.foreach { f =>
+        if !isKnownType(f.tpe, knownSoFar) then
+          sys.error(s"Unknown type '${f.tpe}' in struct '${s.name}.${f.name}'")
+      }
+      knownSoFar + s.name
+    }
+
+    val structNames = structs.map(_.name).toSet
+
+    // Validate block port types.
+    blocks.foreach { b =>
+      b.inputs.foreach { p =>
+        if p.tpe == "unit" then
+          sys.error(s"'unit' is not a valid input type in block '${b.name}.${p.name}'")
+        if !isKnownType(p.tpe, structNames) then
+          sys.error(s"Unknown type '${p.tpe}' in block '${b.name}'")
+      }
+      if !isKnownType(b.output.tpe, structNames) then
+        sys.error(s"Unknown type '${b.output.tpe}' in block '${b.name}'")
+    }
+
+    val blockMap = blocks.map(b => b.name -> b).toMap
+    // Build flowDefs incrementally so each flow can only reference previously defined flows.
+    val flows = rawFlows.foldLeft(List.empty[Flow]) { (acc, raw) =>
+      acc :+ desugar(raw, blockMap, acc.map(f => f.name -> f).toMap)
+    }
+
+    // Validate flow port types.
+    flows.foreach { f =>
+      f.inputs.foreach { p =>
+        if p.tpe == "unit" then
+          sys.error(s"'unit' is not a valid input type in flow '${f.name}.${p.name}'")
+        if !isKnownType(p.tpe, structNames) then
+          sys.error(s"Unknown type '${p.tpe}' in flow '${f.name}'")
+      }
+      List(f.output).foreach { p =>
+        if !isKnownType(p.tpe, structNames) then
+          sys.error(s"Unknown type '${p.tpe}' in flow '${f.name}'")
+      }
+    }
+
+    ProgramDef(structs, blocks, flows)
+
+  /** Parses a Formosa markdown source file into a [[ProgramDef]]. */
+  def parseProgramDef(src: String): ProgramDef =
+    val (_, raw) = parseRaw(src)
+    buildProgramDef(raw)

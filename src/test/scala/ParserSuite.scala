@@ -533,3 +533,32 @@ class ParserSuite extends munit.FunSuite:
            |""".stripMargin
       )
     )
+
+  // ─── @import directive ────────────────────────────────────────────────────
+
+  private def imports(src: String): List[String] = Parser.extractImportPaths(src)
+
+  test("extractImportPaths extracts a single import path"):
+    assertEquals(imports("@import lib/math.md\n"), List("lib/math.md"))
+
+  test("extractImportPaths extracts multiple import paths in order"):
+    assertEquals(imports("@import a.md\n@import b/c.md\n"), List("a.md", "b/c.md"))
+
+  test("extractImportPaths tolerates blank lines between import directives"):
+    assertEquals(imports("@import a.md\n\n@import b.md\n"), List("a.md", "b.md"))
+
+  test("extractImportPaths returns empty list when no imports are present"):
+    assertEquals(imports("### f(x: int) -> int\nDesc.\n- f(x=1) == 1\n"), Nil)
+
+  test("extractImportPaths stops at the first non-import, non-blank line"):
+    assertEquals(imports("@import a.md\n### block\n@import b.md\n"), List("a.md"))
+
+  test("parseProgramDef skips @import lines and still parses blocks"):
+    val src =
+      """|@import lib.md
+         |### f(x: int) -> int
+         |Doubles x.
+         |- f(x=2) == 4
+         |""".stripMargin
+    val pd = parse(src)
+    assertEquals(pd.blocks.head.name, "f")

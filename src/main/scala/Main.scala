@@ -3,6 +3,7 @@ import com.monovore.decline.*
 import config.FormosaConfig
 import lang.*
 import lang.compiler.{Crystalliser, LinkerContext}
+import lang.ImportResolver
 import logging.Logger
 
 import java.nio.file.{Files, Path, Paths}
@@ -36,7 +37,7 @@ object Main:
   }
 
   private def parseProgramDef(file: Path): ProgramDef =
-    Parser.parseProgramDef(Files.readString(file))
+    ImportResolver.load(file.toAbsolutePath.normalize())
 
   private def printProgramDef(file: Path): Unit =
     val program = parseProgramDef(file)
