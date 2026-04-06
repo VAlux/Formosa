@@ -2,8 +2,8 @@ package lang
 
 import java.nio.file.{Files, Path}
 
-/** Loads a Formosa program from a markdown file, resolving all transitive `@import` directives
-  * into a single flat [[ProgramDef]] that is then passed unchanged to the compilation pipeline.
+/** Loads a Formosa program from a markdown file, resolving all transitive `@import` directives into a single flat
+  * [[ProgramDef]] that is then passed unchanged to the compilation pipeline.
   *
   * Handles:
   *   - Relative import paths (resolved against the importing file's directory)
@@ -12,13 +12,13 @@ import java.nio.file.{Files, Path}
   *   - Circular import detection (error)
   *   - Name conflicts across files (error)
   *
-  * The `Main` flow of any imported file is silently excluded so a file can be used
-  * both stand-alone and as a library without modification.
+  * The `Main` flow of any imported file is silently excluded so a file can be used both stand-alone and as a library
+  * without modification.
   */
 object ImportResolver:
 
-  /** Loads the program at `entryFile`, resolving all transitive imports, and returns a fully
-    * merged and desugared [[ProgramDef]] ready for compilation.
+  /** Loads the program at `entryFile`, resolving all transitive imports, and returns a fully merged and desugared
+    * [[ProgramDef]] ready for compilation.
     */
   def load(entryFile: Path): ProgramDef =
     val canonical = entryFile.toAbsolutePath.normalize()
@@ -47,17 +47,17 @@ object ImportResolver:
 
   /** Recursively incorporates `file` and all its transitive imports into `state`.
     *
-    * @param visiting the DFS stack of files currently being resolved (for cycle detection)
-    * @param state    accumulated raw definitions and the set of already-incorporated files
+    * @param visiting
+    *   the DFS stack of files currently being resolved (for cycle detection)
+    * @param state
+    *   accumulated raw definitions and the set of already-incorporated files
     */
   private def incorporate(file: Path, visiting: Set[Path], state: MergeState): MergeState =
     val canonical = file.toAbsolutePath.normalize()
 
-    if state.includedFiles.contains(canonical) then
-      return state // already incorporated — diamond import, skip
+    if state.includedFiles.contains(canonical) then return state // already incorporated — diamond import, skip
 
-    if visiting.contains(canonical) then
-      sys.error(s"Circular import detected: '$canonical' is already being loaded")
+    if visiting.contains(canonical) then sys.error(s"Circular import detected: '$canonical' is already being loaded")
 
     val src = Files.readString(canonical)
     val (importPaths, localRaw) = Parser.parseRaw(src)
@@ -81,21 +81,21 @@ object ImportResolver:
   private def excludeMain(raw: RawProgramDef): RawProgramDef =
     raw.copy(rawFlows = raw.rawFlows.filterNot(_.name.equalsIgnoreCase("Main")))
 
-  /** Merges two [[RawProgramDef]]s, placing `incoming` definitions before `acc` so that
-    * dependencies (imported files) appear earlier in the lists than the files that depend on them.
-    * This ordering is required by the incremental flow-desugar pass in [[Parser.buildProgramDef]].
+  /** Merges two [[RawProgramDef]]s, placing `incoming` definitions before `acc` so that dependencies (imported files)
+    * appear earlier in the lists than the files that depend on them. This ordering is required by the incremental
+    * flow-desugar pass in [[Parser.buildProgramDef]].
     */
   private def mergeRaw(acc: RawProgramDef, incoming: RawProgramDef): RawProgramDef =
     RawProgramDef(
-      structs  = incoming.structs  ++ acc.structs,
-      blocks   = incoming.blocks   ++ acc.blocks,
+      structs = incoming.structs ++ acc.structs,
+      blocks = incoming.blocks ++ acc.blocks,
       rawFlows = incoming.rawFlows ++ acc.rawFlows
     )
 
   /** Errors on the first duplicate block, flow, or struct name found between `existing` and `incoming`. */
   private def checkConflicts(existing: RawProgramDef, incoming: RawProgramDef, incomingPath: Path): Unit =
-    val existingBlockNames  = existing.blocks.map(_.name).toSet
-    val existingFlowNames   = existing.rawFlows.map(_.name).toSet
+    val existingBlockNames = existing.blocks.map(_.name).toSet
+    val existingFlowNames = existing.rawFlows.map(_.name).toSet
     val existingStructNames = existing.structs.map(_.name).toSet
 
     incoming.blocks.foreach { b =>

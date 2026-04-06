@@ -2,7 +2,6 @@ package lang
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.{BlockDef, Example, FieldDef, Port, ProgramDef, StructDef}
 
 /** Intermediate representation of one assignment line inside a flow body. */
 private case class FlowAssignment(result: String, block: String, args: List[String])
@@ -170,8 +169,8 @@ object Parser:
     P(
       for
         header <- effectHeading
-        desc   <- descriptionParagraph
-        _      <- examples
+        desc <- descriptionParagraph
+        _ <- examples
       yield
         val (name, inputs) = header
         BlockDef(name, inputs, Port("_", "unit"), desc, Nil)
@@ -260,15 +259,13 @@ object Parser:
       }
 
       val isUnitCallee = blockDefs.get(calleeName).exists(_.output.tpe == "unit") ||
-                         flowDefs.get(calleeName).exists(_.output.tpe == "unit")
+        flowDefs.get(calleeName).exists(_.output.tpe == "unit")
 
       // Zero-input effect callees produce no wires at all (no inputs, no output), so we add
       // a sentinel wire to ensure the callee appears in getCalleeNames and the topo sort.
-      if calleeInputs.isEmpty && isUnitCallee then
-        wires += Wire(Endpoint.In("_"), Endpoint.Block(calleeName, "_"))
+      if calleeInputs.isEmpty && isUnitCallee then wires += Wire(Endpoint.In("_"), Endpoint.Block(calleeName, "_"))
 
-      if !isUnitCallee then
-        varToEndpoint(result) = Endpoint.Block(calleeName, calleeOutputName)
+      if !isUnitCallee then varToEndpoint(result) = Endpoint.Block(calleeName, calleeOutputName)
 
     if raw.output.tpe != "unit" then
       val outName = raw.output.name

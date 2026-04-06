@@ -1,5 +1,38 @@
 # Changelog
 
+## 2026-04-06
+
+### `@import` directive — multi-file Formosa programs
+
+A file can now pull in blocks, flows, and structs from other files using `@import <relative-path>` directives placed at the top of the file (before any `##`/`###` definitions). The runtime resolves all transitive imports into a single flat `ProgramDef` before compilation, so the rest of the pipeline is unchanged.
+
+#### Syntax
+
+```markdown
+@import lib/math.md
+@import types.md
+
+### Flow: Main(n: int) -> result: int
+result = triple(n)
+```
+
+Key rules:
+- Import paths are relative to the importing file's directory
+- Transitive imports are supported (A → B → C; C's definitions are visible in A)
+- Diamond imports are handled correctly (a shared dependency is included exactly once)
+- Circular imports are detected and produce an error at load time
+- Name conflicts (duplicate block, flow, or struct names across files) produce an error
+- The `Main` flow of any imported file is silently excluded, so a library file can be used both stand-alone and as an import without modification
+
+#### Added
+- `lang/ImportResolver.scala` — new `ImportResolver.load(path)` entry point; depth-first resolution with cycle detection, diamond-deduplication, name-conflict checking, and `Main`-flow exclusion for imported files; `MergeState` accumulates a `RawProgramDef` across files
+- `test/ImportResolverSuite.scala` — 10 fixture-based tests covering: single file, imported block visible in flow, imported struct as port type, transitive imports, diamond deduplication, `Main` exclusion, circular import error, cross-file name conflict, local-vs-import conflict, subdirectory path resolution, and missing-file error
+
+#### Changed
+- `lang/Parser.scala` — `parseProgramDef` split into `parseRaw` (parse only, returns `RawProgramDef` + import paths) and `buildProgramDef` (validate + desugar); both made `private[lang]` for use by `ImportResolver`; added `extractImportPaths` public helper; `RawFlow` and new `RawProgramDef` promoted to `private[lang]` visibility
+- `Main.scala` — `parseProgramDef` now delegates to `ImportResolver.load` instead of calling `Parser.parseProgramDef` directly, enabling import resolution on all CLI modes
+- `test/ParserSuite.scala` — 6 new tests for `extractImportPaths` (single import, multiple imports, blank lines, no imports, stops at first non-import line, skips `@import` lines when parsing blocks)
+
 ## 2026-04-04 (2)
 
 ### Effect blocks — side effects via `### Effect:` syntax
