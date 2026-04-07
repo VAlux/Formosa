@@ -1,5 +1,131 @@
 # Changelog
 
+## 2026-04-07
+
+### Expression-oriented flows, effect capabilities, builtins, and runtime providers
+
+Formosa's flow model has been upgraded from a one-shot DAG/wire pipeline into an expression-oriented structured-flow language. Flows now preserve call-site identity, deterministic source order, structured branching, loops, loop-carried state, effect capability tracking, runtime-backed builtins, provider-selected C runtime sources, and mutable-looking syntax sugar that lowers back into the loop core.
+
+The compatibility wire IR still exists for inspection and older simple-flow tests, but the production linker now emits structured C from the ordered flow IR.
+
+#### Syntax
+
+Value-producing `if`:
+
+```markdown
+### Flow: Main(flag: bool) -> result: int
+result = if flag then 1 else 0
+```
+
+Ordered `do` regions:
+
+```markdown
+### Flow: Main() -> result: int
+result =
+  do:
+    x = add(20, 22)
+    yield x
+```
+
+Loop-carried state:
+
+```markdown
+### Flow: sumTo(n: int) -> result: int
+result =
+  loop (i = 0, acc = 0):
+    if lt(i, n) then
+      recur(add(i, 1), add(acc, i))
+    else
+      yield acc
+```
+
+Mutable-looking sugar over the same loop core:
+
+```markdown
+### Flow: Main(n: int) -> result: int
+var i = 0
+var acc = 0
+while lt(i, n):
+  acc := add(acc, i)
+  i := add(i, 1)
+result = acc
+```
+
+Effect declarations and exact effect checking:
+
+```markdown
+### Effect: printLine(msg: string)
+@effects console.write
+Prints msg.
+
+### Flow: Main(msg: string) -> unit
+@effects! console.write
+_ = printLine(msg)
+```
+
+Runtime-backed builtins:
+
+```markdown
+### Builtin: randomInt() -> result: int
+@effects random
+@provider random
+Returns a pseudo-random integer.
+```
+
+#### Key rules
+- Flows are now parsed into a source AST and lowered into an ordered ANF-style IR before codegen
+- Every call expression carries a stable `CallId`, so repeated calls to the same callee are distinct
+- Evaluation order is explicit and deterministic in the ordered IR
+- `if` is value-producing; branches are represented as ordered regions
+- `do` is an ordered scoped region that yields a value
+- `loop` uses explicit loop-carried bindings; loop bodies terminate through `yield` or `recur`
+- `var`, `:=`, and `while` are surface sugar only; they lower to loop-carried state and do not introduce hidden global mutation
+- Effect blocks must declare `@effects`
+- Flows infer effects from their bodies; `@effects` is an upper bound and `@effects!` is an exact-match declaration
+- Builtins must declare both `@effects` and `@provider`
+- Provider implementations are selected from `.formosa/config.yaml` and linked as checked-in C runtime sources
+- Pure value-returning `Main` flows still print their final result; `unit` effect-driven `Main` flows run without synthetic output
+
+#### Added
+- `README.md` — practical language guide covering blocks, effect blocks, builtins, `if`, `do`, `loop`, mutable-looking sugar, effect declarations, providers, and `Main` runtime semantics
+- `docs/expression-oriented-control-flow-effects-spec.md` — design spec for the structured-flow/effects/runtime-provider model
+- `docs/expression-oriented-control-flow-effects-implementation-plan.md` — implementation plan with phases, acceptance criteria, and completed implementation notes
+- `BOARD.md` — tracking board for the structured-flow/effects/provider initiative
+- `examples/mutable-sum.md` — example showing `var`, `:=`, and `while` lowering into loop-carried state
+- `examples/runtime-random.md` — example showing runtime-backed builtins plus exact `@effects!` checking
+- `runtime/providers/time/posix/provider.yaml`, `runtime/providers/time/posix/time_posix.c` — POSIX time provider with `sleepMs` and `nowMs`
+- `runtime/providers/random/libc/provider.yaml`, `runtime/providers/random/libc/random_libc.c` — libc random provider with `randomInt`
+- `runtime/providers/terminal/posix/provider.yaml`, `runtime/providers/terminal/posix/terminal_posix.c` — POSIX terminal provider with raw mode helpers and `readKey`
+- `runtime/ProviderManifest.scala` — provider manifest loader for runtime provider metadata
+- `lang/compiler/StructuredFlowCGenerator.scala` — structured C generator for ordered flows, including `if`, `loop`, `yield`, `recur`, scoped regions, and unit-valued structured expressions
+- `test/StructuredFlowCGeneratorSuite.scala` — codegen tests for structured `if` and `loop`
+- `test/ProviderManifestSuite.scala` — provider manifest loading tests
+- `test/LinkerBuiltinSuite.scala` — linker/runtime tests for builtins, provider failures, unit `Main`, structured loops, mutable sugar, and terminal-backed flows
+
+#### Changed
+- `lang/FormosaProgramModel.scala` — introduced the structured source-flow model (`FlowExpr`, `FlowStmt`, `FlowRegion`, `LoopBinding`, `LoopBody`), ordered IR (`OrderedFlow`, `OrderedStmt`, `OrderedValue`, `OrderedAtom`, `OrderedRegion`), effect sets, builtin definitions, declared/inferred effects, exact effect mode, and retained `NormalizedFlow` as compatibility/debug IR
+- `lang/Parser.scala` — replaced direct wire lowering with a staged pipeline: parse source flow → lower to structured flow AST → normalize to ordered IR → optionally lower simple subsets to compatibility `NormalizedFlow`; added literals, nested calls, field access, struct literals, `unit`, `do`, `if`, `loop`, `yield`, `recur`, `var`, `:=`, `while`, `@effects`, `@effects!`, `@provider`, and `### Builtin:` parsing; added effect inference and validation
+- `lang/FlowNormalizer.scala` — added ANF-style ordered normalization for expression flows, deterministic temp binding, branch regions, loop-carried values, and compatibility lowering only for the older simple subset
+- `lang/compiler/Linker.scala` — switched the production link path from `NormalizedFlow` to `OrderedFlow`; added builtin resolution, provider manifest loading, provider source inclusion, and structured main/sub-flow C generation
+- `lang/ir/IRTemplateEngine.scala` — added ordered-flow overloads, builtin extern declarations, and support functions needed by structured codegen
+- `config/FormosaConfig.scala` — added target provider selections under `target.providers` with defaults for `time`, `random`, and `terminal`
+- `Core.scala`, `Main.scala` — threaded provider selections into the linker; `parse` output now reports builtins and surfaces structured-flow/effect information
+- `lang/ImportResolver.scala` — extended raw-program merging/conflict detection to include builtins
+- `README.md` — embedded and streamlined the language guide for structured flows, effects, builtins/providers, example programs, and links to the deeper design spec/plan/board
+- `test/ParserSuite.scala` — expanded coverage to 100+ parser/model tests, including structured control flow, mutable sugar, exact effects, builtin parsing, provider-backed examples, and compatibility-IR retention
+
+#### Fixed
+- Repeated calls to the same callee in a flow no longer collide; call identity is now represented by call-site ids instead of callee name alone
+- Independent effect calls now preserve source order through the ordered IR instead of depending on DAG topological sorting
+- Unit-valued structured expressions no longer emit invalid `void` temporaries during C generation
+- Terminal raw-mode provider guards `tcgetattr` / `tcsetattr` failures so non-interactive test execution does not leave invalid terminal state
+
+#### Verification
+```bash
+sbt test
+# Passed: Total 123, Failed 0, Errors 0, Passed 123
+```
+
 ## 2026-04-06
 
 ### `@import` directive — multi-file Formosa programs

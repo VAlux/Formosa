@@ -41,14 +41,23 @@ object Main:
 
   private def printProgramDef(file: Path): Unit =
     val program = parseProgramDef(file)
-    Logger.info("parse", s"${program.structs.length} struct(s), ${program.blocks.length} block(s), ${program.flows.length} flow(s)")
+    Logger.info(
+      "parse",
+      s"${program.structs.length} struct(s), ${program.blocks.length} block(s), ${program.builtins.length} builtin(s), ${program.flows.length} flow(s)"
+    )
     program.structs.foreach(s => Logger.info("parse", s"Struct: ${s.name} { ${s.fields.map(f => s"${f.name}: ${f.tpe}").mkString(", ")} }"))
     program.blocks.foreach(block => Logger.info("parse", block.show()))
-    program.flows.foreach(flow => Logger.info("parse", flow.show()))
+    program.builtins.foreach(builtin => Logger.info("parse", builtin.show()))
+    if program.flows.nonEmpty then
+      program.flows.foreach(flow => Logger.info("parse", flow.show()))
+      program.orderedFlows.foreach(flow => Logger.debug("parse-anf", flow.show()))
+      program.normalizedFlows.foreach(flow => Logger.debug("parse-ir", flow.show()))
+    else
+      program.normalizedFlows.foreach(flow => Logger.info("parse", flow.show()))
 
   private def runFile(file: Path, args: List[String]): Unit =
     val program = parseProgramDef(file)
-    program.flows
+    program.orderedFlows
       .find(_.name.toLowerCase == "main")
       .orElse {
         sys.error("No MAIN flow found. Available flows: " + program.flows.map(_.name).mkString(", "))
@@ -83,25 +92,28 @@ object Main:
 
     val blockSources: Map[String, String] = blocks.map(b => b.definition.name -> b.cSource).toMap
     val blockDefs: Map[String, BlockDef] = blocks.map(b => b.definition.name -> b.definition).toMap
+    val builtinDefs: Map[String, BuiltinDef] = programDef.builtins.map(b => b.name -> b).toMap
     val binaryDir = core.formosaBaseDir.resolve("build")
 
-    val mainFlow = programDef.flows
+    val mainFlow = programDef.orderedFlows
       .find(_.name.equalsIgnoreCase("Main"))
       .getOrElse(sys.error("No MAIN flow found — add a '### Flow: Main(...)' section"))
 
-    val subFlows = programDef.flows
+    val subFlows = programDef.orderedFlows
       .filterNot(_.name.equalsIgnoreCase("Main"))
       .map(f => f.name -> f)
       .toMap
 
 
-    Logger.info("link", s"linking ${subFlows.size} sub-flow(s) + Main (${Flow.getCalleeNames(mainFlow).size} direct callee(s))")
+    Logger.info("link", s"linking ${subFlows.size} sub-flow(s) + Main (${OrderedFlow.getCalleeNames(mainFlow).size} direct callee(s))")
 
     val context = LinkerContext(
       flow = mainFlow,
       blockDefs = blockDefs,
+      builtinDefs = builtinDefs,
       blockSources = blockSources,
       allFlows = subFlows,
+      providerSelections = core.providerSelections,
       structs = structs,
       outputDir = binaryDir,
       binaryName = "main"
@@ -114,7 +126,7 @@ object Main:
   def main(args: Array[String]): Unit =
     val settings = FormosaConfig.load(Paths.get(".formosa"))
     Logger.setLevel(settings.logLevel)
-    core = Core(settings.client, settings.timeoutSeconds, settings.buildArtifacts)
+    core = Core(settings.client, settings.timeoutSeconds, settings.buildArtifacts, settings.providerSelections)
     cli.parse(args.toList, sys.env) match
       case Right(action) => action
       case Left(help) =>

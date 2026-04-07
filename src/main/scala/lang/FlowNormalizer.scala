@@ -1,0 +1,238 @@
+package lang
+
+import scala.collection.mutable
+
+/** Normalizes source-level flows into the compiler's ordered IR.
+  *
+  * The normalizer is deliberately separate from parsing: parsing preserves user-written structure, while this pass
+  * makes evaluation order explicit, hoists nested calls into ANF-style temporary bindings, and renames region-local
+  * bindings to keep lexical scopes unambiguous for code generation.
+  */
+object FlowNormalizer:
+
+  /** Converts a source [[Flow]] into an [[OrderedFlow]].
+    *
+    * The resulting IR preserves source order and call-site identity, lowers `do` regions into ordered statements, keeps
+    * `if`/`loop` as structured values, and ensures nested call expressions only appear behind ordered temporaries.
+    */
+  def normalize(flow: Flow): OrderedFlow =
+    val reservedNames = mutable.Set.from(flow.inputs.map(_.name))
+    flow.statements.foreach {
+      case FlowStmt.Let(FlowBinding(name, _)) => reservedNames += name
+      case FlowStmt.Discard(_)                => ()
+    }
+    reservedNames += flow.output.name
+
+    var nextTempIdx = 0
+
+    def freshTemp(): String =
+      var candidate = ""
+      var occupied = true
+      while occupied do
+        nextTempIdx += 1
+        candidate = s"__anf$nextTempIdx"
+        occupied = reservedNames.contains(candidate)
+      reservedNames += candidate
+      candidate
+
+    def reserveScopedName(base: String): String =
+      if !reservedNames.contains(base) then
+        reservedNames += base
+        base
+      else
+        var candidate = ""
+        var occupied = true
+        while occupied do
+          nextTempIdx += 1
+          candidate = s"${base}__anf$nextTempIdx"
+          occupied = reservedNames.contains(candidate)
+        reservedNames += candidate
+        candidate
+
+    def normalizeAtom(expr: FlowExpr, env: Map[String, String]): (List[OrderedStmt], OrderedAtom) = expr match
+      case FlowExpr.Var(name) =>
+        (Nil, OrderedAtom.Var(env.getOrElse(name, name)))
+      case FlowExpr.Literal(value) =>
+        (Nil, OrderedAtom.Literal(value))
+      case FlowExpr.StructLiteral(fields) =>
+        val (prefix, normalizedFields) =
+          fields.foldLeft((List.empty[OrderedStmt], List.empty[(String, OrderedAtom)])) { case ((stmts, acc), (name, value)) =>
+            val (valueStmts, atom) = normalizeAtom(value, env)
+            (stmts ++ valueStmts, acc :+ (name -> atom))
+          }
+        (prefix, OrderedAtom.StructLiteral(normalizedFields))
+      case FlowExpr.Field(target, name) =>
+        val (prefix, normalizedTarget) = normalizeAtom(target, env)
+        (prefix, OrderedAtom.Field(normalizedTarget, name))
+      case FlowExpr.Call(_, _, _) | FlowExpr.Do(_) | FlowExpr.IfThenElse(_, _, _) | FlowExpr.Loop(_, _) =>
+        val (prefix, value) = normalizeValue(expr, env)
+        val tempName = freshTemp()
+        (prefix :+ OrderedStmt.Let(OrderedBinding(tempName, value)), OrderedAtom.Var(tempName))
+      case unsupported =>
+        sys.error(s"Normalization for expression '$unsupported' is not implemented yet")
+
+    def normalizeStatements(
+        statements: List[FlowStmt],
+        env: Map[String, String],
+        renameBindings: Boolean
+    ): (List[OrderedStmt], Map[String, String]) =
+      statements.foldLeft((List.empty[OrderedStmt], env)) {
+        case ((stmts, currentEnv), FlowStmt.Let(FlowBinding(name, expr))) =>
+          val (valueStmts, value) = normalizeValue(expr, currentEnv)
+          val normalizedName =
+            if renameBindings then reserveScopedName(name)
+            else
+              reservedNames += name
+              name
+          (stmts ++ valueStmts :+ OrderedStmt.Let(OrderedBinding(normalizedName, value)), currentEnv + (name -> normalizedName))
+        case ((stmts, currentEnv), FlowStmt.Discard(expr)) =>
+          val (valueStmts, value) = normalizeValue(expr, currentEnv)
+          (stmts ++ valueStmts :+ OrderedStmt.Discard(value), currentEnv)
+      }
+
+    def normalizeRegion(region: FlowRegion, env: Map[String, String]): OrderedRegion =
+      val (prefix, regionEnv) = normalizeStatements(region.statements, env, renameBindings = true)
+      val (resultPrefix, resultValue) = normalizeValue(region.result, regionEnv)
+      OrderedRegion(prefix ++ resultPrefix, resultValue)
+
+    def normalizeExprAsRegion(expr: FlowExpr, env: Map[String, String]): OrderedRegion = expr match
+      case FlowExpr.Do(region) => normalizeRegion(region, env)
+      case other =>
+        val (prefix, value) = normalizeValue(other, env)
+        OrderedRegion(prefix, value)
+
+    def normalizeValue(expr: FlowExpr, env: Map[String, String]): (List[OrderedStmt], OrderedValue) = expr match
+      case FlowExpr.Var(name) =>
+        (Nil, OrderedValue.Atom(OrderedAtom.Var(env.getOrElse(name, name))))
+      case FlowExpr.Literal(value) =>
+        (Nil, OrderedValue.Atom(OrderedAtom.Literal(value)))
+      case FlowExpr.StructLiteral(fields) =>
+        val (prefix, normalizedFields) =
+          fields.foldLeft((List.empty[OrderedStmt], List.empty[(String, OrderedAtom)])) { case ((stmts, acc), (name, value)) =>
+            val (valueStmts, atom) = normalizeAtom(value, env)
+            (stmts ++ valueStmts, acc :+ (name -> atom))
+          }
+        (prefix, OrderedValue.Atom(OrderedAtom.StructLiteral(normalizedFields)))
+      case FlowExpr.Field(target, name) =>
+        val (prefix, normalizedTarget) = normalizeAtom(target, env)
+        (prefix, OrderedValue.Atom(OrderedAtom.Field(normalizedTarget, name)))
+      case FlowExpr.Call(callId, callee, args) =>
+        val (prefix, normalizedArgs) =
+          args.foldLeft((List.empty[OrderedStmt], List.empty[OrderedAtom])) { case ((stmts, acc), arg) =>
+            val (argStmts, atom) = normalizeAtom(arg, env)
+            (stmts ++ argStmts, acc :+ atom)
+          }
+        (prefix, OrderedValue.Call(callId, callee, normalizedArgs))
+      case FlowExpr.Yield(expr) =>
+        val (prefix, value) = normalizeValue(expr, env)
+        (prefix, OrderedValue.Yield(value))
+      case FlowExpr.Recur(args) =>
+        val (prefix, normalizedArgs) =
+          args.foldLeft((List.empty[OrderedStmt], List.empty[OrderedAtom])) { case ((stmts, acc), arg) =>
+            val (argStmts, atom) = normalizeAtom(arg, env)
+            (stmts ++ argStmts, acc :+ atom)
+          }
+        (prefix, OrderedValue.Recur(normalizedArgs))
+      case FlowExpr.Do(region) =>
+        val orderedRegion = normalizeRegion(region, env)
+        (orderedRegion.statements, orderedRegion.result)
+      case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
+        val (condPrefix, condAtom) = normalizeAtom(cond, env)
+        val thenRegion = normalizeExprAsRegion(thenBranch, env)
+        val elseRegion = normalizeExprAsRegion(elseBranch, env)
+        (condPrefix, OrderedValue.IfThenElse(condAtom, thenRegion, elseRegion))
+      case FlowExpr.Loop(bindings, body) =>
+        val (prefix, orderedBindings, loopEnv) =
+          bindings.foldLeft((List.empty[OrderedStmt], List.empty[OrderedLoopBinding], env)) {
+            case ((stmts, acc, currentEnv), LoopBinding(name, initialValue)) =>
+              val (valueStmts, atom) = normalizeAtom(initialValue, currentEnv)
+              val normalizedName = reserveScopedName(name)
+              (
+                stmts ++ valueStmts,
+                acc :+ OrderedLoopBinding(normalizedName, atom),
+                currentEnv + (name -> normalizedName)
+              )
+          }
+        val (bodyStatements, bodyEnv) = normalizeStatements(body.statements, loopEnv, renameBindings = true)
+        val bodyResultRegion = normalizeExprAsRegion(body.result, bodyEnv)
+        val orderedBody = OrderedRegion(bodyStatements ++ bodyResultRegion.statements, bodyResultRegion.result)
+        (prefix, OrderedValue.Loop(orderedBindings, orderedBody))
+
+    val initialEnv = flow.inputs.map(port => port.name -> port.name).toMap
+    val (statements, _) = normalizeStatements(flow.statements, initialEnv, renameBindings = false)
+
+    OrderedFlow(flow.name, flow.inputs, flow.output, statements)
+
+  /** Lowers the ordered straight-line subset to the legacy wire representation.
+    *
+    * This compatibility path intentionally rejects structured control-flow values such as `if` and `loop`; production
+    * structured code generation consumes [[OrderedFlow]] directly.
+    */
+  def lower(
+      flow: OrderedFlow,
+      blockDefs: Map[String, BlockDef],
+      flowDefs: Map[String, OrderedFlow]
+  ): NormalizedFlow =
+    val varToEndpoint = collection.mutable.Map[String, Endpoint]()
+    flow.inputs.foreach(p => varToEndpoint(p.name) = Endpoint.In(p.name))
+
+    val wires = collection.mutable.ListBuffer[Wire]()
+
+    def lowerAtom(atom: OrderedAtom): Endpoint = atom match
+      case OrderedAtom.Var(name) =>
+        varToEndpoint.getOrElse(name, sys.error(s"Undefined variable '$name' in flow '${flow.name}'"))
+      case OrderedAtom.Literal(value) =>
+        Endpoint.Const(value)
+      case OrderedAtom.StructLiteral(fields) =>
+        Endpoint.StructLiteral(fields.map { case (name, value) => name -> lowerAtom(value) })
+      case OrderedAtom.Field(target, name) =>
+        Endpoint.Field(lowerAtom(target), name)
+
+    def lowerValue(value: OrderedValue): Endpoint = value match
+      case OrderedValue.Atom(atom) =>
+        lowerAtom(atom)
+      case OrderedValue.Call(callId, calleeName, args) =>
+        if calleeName.equalsIgnoreCase("Main") then sys.error(s"Flow 'Main' cannot be called from flow '${flow.name}'")
+
+        val (calleeInputs, calleeOutputName, isUnitCallee) = blockDefs.get(calleeName) match
+          case Some(blockDef) =>
+            (blockDef.inputs, blockDef.output.name, blockDef.output.tpe == "unit")
+          case None =>
+            flowDefs.get(calleeName) match
+              case Some(subFlow) => (subFlow.inputs, subFlow.output.name, subFlow.output.tpe == "unit")
+              case None          => sys.error(s"Unknown block or flow '$calleeName' referenced in flow '${flow.name}'")
+
+        args.zipWithIndex.foreach { case (argAtom, i) =>
+          val portName = calleeInputs
+            .lift(i)
+            .map(_.name)
+            .getOrElse(sys.error(s"'$calleeName' has no input at position $i (in flow '${flow.name}')"))
+          wires += Wire(lowerAtom(argAtom), Endpoint.Block(calleeName, portName, Some(callId)))
+        }
+
+        if calleeInputs.isEmpty && isUnitCallee then
+          wires += Wire(Endpoint.In("_"), Endpoint.Block(calleeName, "_", Some(callId)))
+
+        if isUnitCallee then Endpoint.Const(FlowLiteral.Unit)
+        else Endpoint.Block(calleeName, calleeOutputName, Some(callId))
+      case OrderedValue.IfThenElse(_, _, _) =>
+        sys.error(s"Flow '${flow.name}' uses if expressions which are not yet supported by compatibility lowering")
+      case OrderedValue.Yield(_) | OrderedValue.Recur(_) | OrderedValue.Loop(_, _) =>
+        sys.error(s"Flow '${flow.name}' uses loop expressions which are not yet supported by compatibility lowering")
+
+    flow.statements.foreach {
+      case OrderedStmt.Let(OrderedBinding(name, value)) =>
+        val endpoint = lowerValue(value)
+        if name != "_" then varToEndpoint(name) = endpoint
+      case OrderedStmt.Discard(value) =>
+        lowerValue(value)
+    }
+
+    if flow.output.tpe != "unit" then
+      val outSource = varToEndpoint.getOrElse(
+        flow.output.name,
+        sys.error(s"Output variable '${flow.output.name}' is never assigned in flow '${flow.name}'")
+      )
+      wires += Wire(outSource, Endpoint.Out(flow.output.name))
+
+    NormalizedFlow(flow.name, flow.inputs, flow.output, wires.toList)

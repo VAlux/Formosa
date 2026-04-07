@@ -1,11 +1,11 @@
-package lang.ir
+package lang.source
 
-import lang.FormosaToCTypeMapping.{getFormat, mapType, parseArgument}
-import lang.{BlockDef, Flow, Port, StructDef}
+import scala.annotation.targetName
+import lang.FormosaTypeMapping.{getFormat, mapType, parseArgument}
+import lang.{BlockDef, BuiltinDef, NormalizedFlow, OrderedFlow, Port, StructDef}
 import prompt.CGenerationPrompt
-import prompt.CGenerationPrompt.cType
 
-object IRTemplateEngine:
+object SourceTemplateEngine:
 
   /** Renders C typedef definitions for all given structs in declaration order. */
   def renderStructTypedefs(structs: List[StructDef]): String =
@@ -13,7 +13,7 @@ object IRTemplateEngine:
     else
       structs
         .map { struct =>
-          val fields = struct.fields.map(f => s"${cType(f.tpe, structs.map(_.name).toSet)} ${f.name};").mkString("\n")
+          val fields = struct.fields.map(f => s"${mapType(f.tpe, structs.map(_.name).toSet)} ${f.name};").mkString("\n")
           s"""typedef struct {
              |  $fields
              |} ${struct.name};""".stripMargin
@@ -79,39 +79,85 @@ object IRTemplateEngine:
         |  $body
         |}""".stripMargin
 
-  def renderUsageArgs(flow: Flow, structNames: Set[String]): String =
+  /** Renders CLI usage placeholders for a legacy normalized flow. */
+  def renderUsageArgs(flow: NormalizedFlow, structNames: Set[String]): String =
     flow.inputs.map(p => s"<${p.name}:${mapType(p.tpe, structNames)}>").mkString(" ")
 
-  def renderInputDeclarations(flow: Flow, structNames: Set[String]): String =
+  /** Renders CLI usage placeholders for an ordered structured flow. */
+  def renderUsageArgs(flow: OrderedFlow, structNames: Set[String]): String =
+    flow.inputs.map(p => s"<${p.name}:${mapType(p.tpe, structNames)}>").mkString(" ")
+
+  /** Renders argv parsing declarations for a legacy normalized flow's inputs. */
+  def renderInputDeclarations(flow: NormalizedFlow, structNames: Set[String]): String =
     flow.inputs.zipWithIndex
       .map { case (port, i) =>
         s"${mapType(port.tpe, structNames)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
       }
       .mkString("\n")
 
-  /** Produces `extern` forward declarations for a list of callee names (blocks and sub-flows). */
+  /** Renders argv parsing declarations for an ordered structured flow's inputs. */
+  def renderInputDeclarations(flow: OrderedFlow, structNames: Set[String]): String =
+    flow.inputs.zipWithIndex
+      .map { case (port, i) =>
+        s"${mapType(port.tpe, structNames)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
+      }
+      .mkString("\n")
+
+  /** Produces `extern` forward declarations for callees in the legacy normalized flow backend. */
+  @targetName("externDeclsNormalized")
   def externDecls(
       calleeNames: List[String],
       blockDefs: Map[String, BlockDef],
-      allFlows: Map[String, Flow],
-      structNames: Set[String] = Set.empty
+      allFlows: Map[String, NormalizedFlow],
+      structNames: Set[String] = Set.empty,
+      builtinDefs: Map[String, BuiltinDef] = Map.empty
   ): String =
     calleeNames
       .flatMap { name =>
         blockDefs
           .get(name)
           .map(block => renderExternDeclaration(structNames, name, block))
+          .orElse(builtinDefs.get(name).map(builtin => renderExternDeclaration(structNames, name, builtin)))
           .orElse(allFlows.get(name).map(subFlow => renderExternDeclaration(structNames, name, subFlow)))
       }
       .mkString("\n")
 
-  def renderExternDeclaration(structNames: Set[String], name: String, flow: Flow): String = {
+  /** Produces `extern` forward declarations for blocks, builtins, and ordered sub-flows. */
+  @targetName("externDeclsOrdered")
+  def externDecls(
+      calleeNames: List[String],
+      blockDefs: Map[String, BlockDef],
+      allFlows: Map[String, OrderedFlow],
+      structNames: Set[String],
+      builtinDefs: Map[String, BuiltinDef]
+  ): String =
+    calleeNames
+      .flatMap { name =>
+        blockDefs
+          .get(name)
+          .map(block => renderExternDeclaration(structNames, name, block))
+          .orElse(builtinDefs.get(name).map(builtin => renderExternDeclaration(structNames, name, builtin)))
+          .orElse(allFlows.get(name).map(subFlow => renderExternDeclaration(structNames, name, subFlow)))
+      }
+      .mkString("\n")
+
+  /** Renders an `extern` declaration for a legacy normalized sub-flow. */
+  def renderExternDeclaration(structNames: Set[String], name: String, flow: NormalizedFlow): String = {
     val params: String = getFlowParams(structNames, flow)
     val retType = mapType(flow.output.tpe, structNames)
     val sanitizedName = CGenerationPrompt.sanitizeName(name)
     s"extern $retType $sanitizedName($params);"
   }
 
+  /** Renders an `extern` declaration for an ordered structured sub-flow. */
+  def renderExternDeclaration(structNames: Set[String], name: String, flow: OrderedFlow): String = {
+    val params: String = getFlowParams(structNames, flow)
+    val retType = mapType(flow.output.tpe, structNames)
+    val sanitizedName = CGenerationPrompt.sanitizeName(name)
+    s"extern $retType $sanitizedName($params);"
+  }
+
+  /** Renders an `extern` declaration for a crystallized block implementation. */
   def renderExternDeclaration(structNames: Set[String], name: String, block: BlockDef): String = {
     val params = getBlockParams(block, structNames)
     val retType = mapType(block.output.tpe, structNames)
@@ -119,11 +165,29 @@ object IRTemplateEngine:
     s"extern $retType $sanitizedName($params);"
   }
 
-  def getFlowParams(structNames: Set[String], subFlow: Flow): String =
+  /** Renders an `extern` declaration for a runtime-backed builtin implementation. */
+  def renderExternDeclaration(structNames: Set[String], name: String, builtin: BuiltinDef): String = {
+    val params = getBuiltinParams(builtin, structNames)
+    val retType = mapType(builtin.output.tpe, structNames)
+    val sanitizedName = CGenerationPrompt.sanitizeName(name)
+    s"extern $retType $sanitizedName($params);"
+  }
+
+  /** Renders C parameters for a legacy normalized sub-flow. */
+  def getFlowParams(structNames: Set[String], subFlow: NormalizedFlow): String =
     subFlow.inputs.map(port => s"${mapType(port.tpe, structNames)} in_${port.name}").mkString(", ")
 
+  /** Renders C parameters for an ordered structured sub-flow. */
+  def getFlowParams(structNames: Set[String], subFlow: OrderedFlow): String =
+    subFlow.inputs.map(port => s"${mapType(port.tpe, structNames)} in_${port.name}").mkString(", ")
+
+  /** Renders C parameters for a crystallized block implementation. */
   def getBlockParams(block: BlockDef, structNames: Set[String] = Set.empty): String =
     block.inputs.map(port => s"${mapType(port.tpe, structNames)} ${port.name}").mkString(", ")
+
+  /** Renders C parameters for a runtime-backed builtin implementation. */
+  def getBuiltinParams(builtin: BuiltinDef, structNames: Set[String] = Set.empty): String =
+    builtin.inputs.map(port => s"${mapType(port.tpe, structNames)} ${port.name}").mkString(", ")
 
   /** Renders the C preamble prepended to a block source file (stdint.h, optional string.h, and struct typedefs). */
   def renderBlockPreamble(stringInclude: String, structTypedefs: String): String =
@@ -193,10 +257,12 @@ object IRTemplateEngine:
         |  return 0;
         |}""".stripMargin
 
-  /** Renders a C call statement. For void functions emits a bare call; otherwise assigns to a wire variable. */
-  def renderCallAssignment(retType: String, cName: String, args: String): String =
+  /** Renders a C call statement. For void functions emits a bare call; otherwise assigns to the provided wire
+    * variable name.
+    */
+  def renderCallAssignment(retType: String, wireName: String, cName: String, args: String): String =
     if retType == "void" then s"$cName($args);"
-    else s"$retType wire_$cName = $cName($args);"
+    else s"$retType $wireName = $cName($args);"
 
   /** Renders the output printf statement for a flow's result port. Returns "" for unit-typed ports. */
   def renderOutputStatement(outPort: Port, outSrc: String, structMap: Map[String, StructDef]): String =

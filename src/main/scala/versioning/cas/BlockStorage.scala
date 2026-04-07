@@ -25,7 +25,7 @@ class BlockStorage(private val repository: CasRepository):
   def loadC(versionRef: String): Option[String] =
     Try(repository.loadC(versionRef)).toOption
 
-  /** Returns a cached [[Block]] if the block's definition and all struct definitions are unchanged since the last
+  /** Returns a cached `Block` if the block's definition and all struct definitions are unchanged since the last
     * crystallization. Avoids re-invoking the LLM when neither the spec, examples, nor dependent structs have changed.
     */
   def tryLoad(blockDef: BlockDef, structs: List[StructDef] = Nil): Option[Block] =

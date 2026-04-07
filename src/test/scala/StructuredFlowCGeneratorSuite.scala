@@ -1,0 +1,70 @@
+import lang.{BlockDef, OrderedFlow, Parser, Port, ProgramDef}
+import lang.compiler.StructuredFlowCGenerator
+
+class StructuredFlowCGeneratorSuite extends munit.FunSuite:
+
+  private def parse(src: String): ProgramDef = Parser.parseProgramDef(src)
+
+  private def renderFlow(src: String, flowName: String): String =
+    val program = parse(src)
+    val blockDefs = program.blocks.map(block => block.name -> block).toMap
+    val builtinDefs = program.builtins.map(builtin => builtin.name -> builtin).toMap
+    val allFlows = program.orderedFlows.map(flow => flow.name -> flow).toMap
+    val flow = allFlows.getOrElse(flowName, fail(s"Missing flow '$flowName'"))
+    StructuredFlowCGenerator.renderFlow(flow, blockDefs, builtinDefs, allFlows - flowName, program.structs, includeTypes = "")
+
+  test("renders if expressions as structured C branches"):
+    val src =
+      """### add(a: int, b: int) -> int
+        |Returns sum.
+        |- add(a=1, b=2) == 3
+        |
+        |### Flow: Helper(flag: bool, n: int) -> result: int
+        |result =
+        |  if flag then
+        |    do:
+        |      x = add(n, 1)
+        |      yield x
+        |  else
+        |    do:
+        |      yield 0
+        |""".stripMargin
+
+    val c = renderFlow(src, "Helper")
+    assert(c.contains("Helper("))
+    assert(c.contains("if (in_flag)"))
+    assert(c.contains("add(in_n, 1);"))
+    assert(c.contains("result = "))
+    assert(c.contains("result = 0;"))
+    assert(c.contains("return result;"))
+
+  test("renders loop expressions as structured while loops with recur and yield control"):
+    val src =
+      """### lt(a: int, b: int) -> bool
+        |Returns true if a is less than b.
+        |- lt(a=1, b=2) == true
+        |
+        |### add(a: int, b: int) -> int
+        |Returns sum.
+        |- add(a=1, b=2) == 3
+        |
+        |### Flow: Helper(n: int) -> result: int
+        |result =
+        |  loop (i = 0, acc = 0):
+        |    if lt(i, n) then
+        |      recur(add(i, 1), add(acc, i))
+        |    else
+        |      yield acc
+        |""".stripMargin
+
+    val c = renderFlow(src, "Helper")
+    assert(c.contains("Helper("))
+    assert(c.contains("while (1) {"))
+    assert(c.contains("bool __anf1 = lt(i, in_n);"))
+    assert(c.contains("if (__anf1)"))
+    assert(c.contains("i__next"))
+    assert(c.contains("acc__next"))
+    assert(c.contains("continue;"))
+    assert(c.contains("result = acc;"))
+    assert(c.contains("break;"))
+    assert(c.contains("return result;"))

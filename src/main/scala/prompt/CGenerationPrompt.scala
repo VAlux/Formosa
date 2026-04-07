@@ -1,6 +1,7 @@
 package prompt
 
-import lang.ir.IRTemplateEngine
+import lang.source.SourceTemplateEngine
+import lang.FormosaTypeMapping.mapType
 import lang.{BlockDef, StructDef}
 
 object CGenerationPrompt extends FormosaPrompt:
@@ -33,10 +34,10 @@ object CGenerationPrompt extends FormosaPrompt:
 
   def renderUser(block: BlockDef, structs: List[StructDef] = Nil): String =
     val structNames = structs.map(_.name).toSet
-    val params = block.inputs.map(p => s"${cType(p.tpe, structNames)} ${p.name}").mkString(", ")
-    val retType = cType(block.output.tpe, structNames)
+    val params = block.inputs.map(p => s"${mapType(p.tpe, structNames)} ${p.name}").mkString(", ")
+    val retType = mapType(block.output.tpe, structNames)
     val sig = s"$retType ${sanitizeName(block.name)}($params)"
-    val typedefsSection = IRTemplateEngine.renderStructTypedefs(structs)
+    val typedefsSection = SourceTemplateEngine.renderStructTypedefs(structs)
     val isEffect = block.output.tpe == "unit"
 
     if isEffect then
@@ -71,7 +72,7 @@ object CGenerationPrompt extends FormosaPrompt:
 
   /** Retry message appended to the conversation after a failed validation attempt. */
   def renderRetry(failedCode: String, failures: String, structs: List[StructDef] = Nil): String =
-    val typedefsSection = IRTemplateEngine.renderStructTypedefs(structs)
+    val typedefsSection = SourceTemplateEngine.renderStructTypedefs(structs)
 
     s"""|${typedefsSection}The previous implementation failed validation:
         |

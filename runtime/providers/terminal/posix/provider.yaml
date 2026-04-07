@@ -1,0 +1,11 @@
+family: terminal
+implementation: posix
+sources:
+  - terminal_posix.c
+builtins:
+  - name: terminalEnableRaw
+    symbol: terminalEnableRaw
+  - name: terminalRestore
+    symbol: terminalRestore
+  - name: readKey
+    symbol: readKey

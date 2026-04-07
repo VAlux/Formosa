@@ -2,8 +2,8 @@ package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
 import lang.{BlockDef, StructDef}
-import lang.FormosaToCTypeMapping.*
-import lang.ir.IRTemplateEngine
+import lang.FormosaTypeMapping.*
+import lang.source.SourceTemplateEngine
 import logging.Logger
 import prompt.CGenerationPrompt
 
@@ -77,7 +77,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
   ): String =
     val structNames = structMap.keySet
     val cName   = CGenerationPrompt.sanitizeName(block.name)
-    val params  = IRTemplateEngine.getBlockParams(block, structNames)
+    val params  = SourceTemplateEngine.getBlockParams(block, structNames)
     val retType = mapType(block.output.tpe, structNames)
     val outTpe  = block.output.tpe
     val isStruct = structMap.contains(outTpe)
@@ -101,13 +101,13 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
             .mkString(" || ")
           val failPrintf = sd.fields.map(f => s"got.${f.name}").mkString(", ")
           val failFmt    = sd.fields.map(f => s"${f.name}=${getFormat(f.tpe)}").mkString(", ")
-          IRTemplateEngine.renderStructTestCase(retType, cName, args, expected, fieldConds, failFmt, failPrintf, i)
+          SourceTemplateEngine.renderStructTestCase(retType, cName, args, expected, fieldConds, failFmt, failPrintf, i)
         else
           val expected    = jsonToCLiteral(outTpe, ex.value, structMap)
           val cond        = if isString then s"strcmp(got, $expected) != 0" else s"got != $expected"
           val argsMsg     = args.replace("\"", "\\\"")
           val expectedMsg = expected.replace("\"", "\\\"")
-          IRTemplateEngine.renderScalarTestCase(retType, cName, args, expected, cond, argsMsg, expectedMsg, getFormat(outTpe), i)
+          SourceTemplateEngine.renderScalarTestCase(retType, cName, args, expected, cond, argsMsg, expectedMsg, getFormat(outTpe), i)
       }
       .mkString("\n")
 
@@ -117,9 +117,9 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       if block.examples.isEmpty then ""
       else "\n  if (failed) return 1;\n  printf(\"OK\");"
 
-    val structTypedefs = IRTemplateEngine.renderStructTypedefs(structMap.values.toList.sortBy(_.name))
+    val structTypedefs = SourceTemplateEngine.renderStructTypedefs(structMap.values.toList.sortBy(_.name))
     val extraIncludes  = if isString || isStruct then "#include <string.h>" else ""
-    IRTemplateEngine.renderValidationHarness(structTypedefs, extraIncludes, retType, cName, params, decl, tests, check)
+    SourceTemplateEngine.renderValidationHarness(structTypedefs, extraIncludes, retType, cName, params, decl, tests, check)
 
   private def blockPreamble(block: BlockDef, structs: List[StructDef]): String =
     val allTypes    = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
@@ -127,34 +127,11 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
     val isEffect    = block.output.tpe == "unit"
     val stdioInclude  = if isEffect then "#include <stdio.h>\n" else ""
     val stringInclude = if needsString then "#include <string.h>\n" else ""
-    val structTypedefs = IRTemplateEngine.renderStructTypedefs(structs)
-    IRTemplateEngine.renderBlockPreamble(stdioInclude + stringInclude, structTypedefs)
+    val structTypedefs = SourceTemplateEngine.renderStructTypedefs(structs)
+    SourceTemplateEngine.renderBlockPreamble(stdioInclude + stringInclude, structTypedefs)
 
   private def sanitizeC(s: String): String =
     s.replaceAll("(?s)```c\\s*", "")
       .replaceAll("(?s)```\\s*", "")
       .replaceAll("(?s)<think>.*?</think>", "")
       .trim
-
-  private def escapeC(s: String): String =
-    s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t")
-
-  private def jsonToCLiteral(tpe: String, v: ujson.Value, structMap: Map[String, StructDef]): String = v match
-    case ujson.Num(n) =>
-      tpe match
-        case "int" | "long" => n.toLong.toString
-        case "float"        => s"${n}f"
-        case _              => n.toString
-    case ujson.Str(s) => s""""${escapeC(s)}""""
-    case ujson.True   => "1"
-    case ujson.False  => "0"
-    case ujson.Obj(fields) =>
-      structMap.get(tpe) match
-        case Some(sd) =>
-          val inits = sd.fields
-            .map { f => s".${f.name} = ${jsonToCLiteral(f.tpe, fields(f.name), structMap)}" }
-            .mkString(", ")
-          s"($tpe){$inits}"
-        case None =>
-          throw new IllegalArgumentException(s"Received JSON object for non-struct type '$tpe'")
-    case other => throw new IllegalArgumentException(s"Unsupported example value: $other")

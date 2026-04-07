@@ -43,7 +43,7 @@ object ImportResolver:
 
   private case class MergeState(raw: RawProgramDef, includedFiles: Set[Path])
 
-  private val emptyRaw = RawProgramDef(Nil, Nil, Nil)
+  private val emptyRaw = RawProgramDef(Nil, Nil, Nil, Nil)
 
   /** Recursively incorporates `file` and all its transitive imports into `state`.
     *
@@ -89,21 +89,27 @@ object ImportResolver:
     RawProgramDef(
       structs = incoming.structs ++ acc.structs,
       blocks = incoming.blocks ++ acc.blocks,
+      builtins = incoming.builtins ++ acc.builtins,
       rawFlows = incoming.rawFlows ++ acc.rawFlows
     )
 
   /** Errors on the first duplicate block, flow, or struct name found between `existing` and `incoming`. */
   private def checkConflicts(existing: RawProgramDef, incoming: RawProgramDef, incomingPath: Path): Unit =
     val existingBlockNames = existing.blocks.map(_.name).toSet
+    val existingBuiltinNames = existing.builtins.map(_.name).toSet
     val existingFlowNames = existing.rawFlows.map(_.name).toSet
     val existingStructNames = existing.structs.map(_.name).toSet
 
     incoming.blocks.foreach { b =>
-      if existingBlockNames.contains(b.name) then
+      if existingBlockNames.contains(b.name) || existingBuiltinNames.contains(b.name) || existingFlowNames.contains(b.name) then
         sys.error(s"Name conflict: block '${b.name}' from '$incomingPath' is already defined")
     }
+    incoming.builtins.foreach { b =>
+      if existingBuiltinNames.contains(b.name) || existingBlockNames.contains(b.name) || existingFlowNames.contains(b.name) then
+        sys.error(s"Name conflict: builtin '${b.name}' from '$incomingPath' is already defined")
+    }
     incoming.rawFlows.foreach { f =>
-      if existingFlowNames.contains(f.name) then
+      if existingFlowNames.contains(f.name) || existingBlockNames.contains(f.name) || existingBuiltinNames.contains(f.name) then
         sys.error(s"Name conflict: flow '${f.name}' from '$incomingPath' is already defined")
     }
     incoming.structs.foreach { s =>
