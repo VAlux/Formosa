@@ -620,7 +620,8 @@ final case class StructDef(name: String, fields: List[FieldDef])
   * chooses the concrete provider implementation for the active target.
   *
   * @param provider
-  *   provider family, for example `time`, `random`, or `terminal`
+  *   provider family inferred from the first segment of each declared effect (e.g. `time` from `time.sleep`); all
+  *   effects on a single builtin must share the same family prefix
   * @param declaredEffects
   *   effect capabilities required by this builtin
   * @param exactEffects

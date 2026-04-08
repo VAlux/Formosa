@@ -25,27 +25,22 @@ Controls: use `w`, `a`, `s`, `d` to move and `q` to quit.
 
 ### Builtin: terminalEnableRaw() -> unit
 @effects terminal.raw
-@provider terminal
 Enters raw terminal mode when stdin is a terminal.
 
 ### Builtin: terminalRestore() -> unit
 @effects terminal.raw
-@provider terminal
 Restores terminal mode when raw terminal mode was enabled.
 
 ### Builtin: readKey(timeoutMs: int) -> result: int
 @effects terminal.read
-@provider terminal
 Reads one byte from stdin and returns its integer byte value. Returns -1 when no key is available before the timeout.
 
 ### Builtin: sleepMs(ms: int) -> unit
 @effects time.sleep
-@provider time
 Sleeps for the requested number of milliseconds.
 
 ### Builtin: randomInt() -> result: int
 @effects random
-@provider random
 Returns a pseudo-random integer.
 
 ### initGame(entropy: int) -> SnakeState

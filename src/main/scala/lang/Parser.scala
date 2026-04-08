@@ -42,8 +42,7 @@ private object RawFlowSurfaceStmt:
 
 private case class RawCallableMeta(
     declaredEffects: Option[EffectSet] = None,
-    exactEffects: Boolean = false,
-    provider: Option[String] = None
+    exactEffects: Boolean = false
 )
 
 /** Parsed legacy/source-compatible flow before normalization. */
@@ -375,19 +374,14 @@ object Parser:
         nl
     )
 
-  private def metadataProvider[$: P]: P[RawCallableMeta] =
-    P("@provider" ~ ws.rep(1) ~ CharsWhile(_ != '\n').!.map(_.trim) ~ nl)
-      .map(value => RawCallableMeta(provider = Some(value)))
-
   private def mergeMeta(left: RawCallableMeta, right: RawCallableMeta): RawCallableMeta =
     RawCallableMeta(
       declaredEffects = (left.declaredEffects.toList ++ right.declaredEffects.toList).reduceOption(_ ++ _),
-      exactEffects = left.exactEffects || right.exactEffects,
-      provider = right.provider.orElse(left.provider)
+      exactEffects = left.exactEffects || right.exactEffects
     )
 
   private def callableMetadata[$: P]: P[RawCallableMeta] =
-    P((metadataExactEffects | metadataEffects | metadataProvider).rep.map(_.foldLeft(RawCallableMeta())(mergeMeta)))
+    P((metadataExactEffects | metadataEffects).rep.map(_.foldLeft(RawCallableMeta())(mergeMeta)))
 
   private def block[$: P]: P[BlockDef] =
     P(
@@ -431,8 +425,12 @@ object Parser:
         _ <- examples
       yield
         val (name, inputs, output) = header
-        val provider = meta.provider.getOrElse(sys.error(s"Builtin '$name' must declare @provider"))
         val effects = meta.declaredEffects.getOrElse(sys.error(s"Builtin '$name' must declare @effects"))
+        val families = effects.map(_.takeWhile(_ != '.')).filter(_.nonEmpty).toList.distinct
+        val provider = families match
+          case family :: Nil => family
+          case Nil           => sys.error(s"Builtin '$name': cannot infer provider from empty effect names")
+          case many          => sys.error(s"Builtin '$name': effects span multiple provider families: ${many.sorted.mkString(", ")}")
         BuiltinDef(name, inputs, output, desc, provider, effects, exactEffects = meta.exactEffects)
     )
 
@@ -903,8 +901,6 @@ object Parser:
       }
       if !FormosaType.isKnownType(builtin.output.tpe, structNames) then
         sys.error(s"Unknown type '${builtin.output.tpe}' in builtin '${builtin.name}'")
-      if builtin.provider.isBlank then
-        sys.error(s"Builtin '${builtin.name}' must declare a non-empty @provider")
       if builtin.declaredEffects.isEmpty then
         sys.error(s"Builtin '${builtin.name}' must declare non-empty @effects")
     }

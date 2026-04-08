@@ -48,11 +48,13 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
     val result    = ClangCompiler.compileAndRun(code, harness)
 
     if result.succeeded then
-      buildDir.foreach { dir =>
-        val artifact = dir.resolve(s"${block.name}_harness.c")
-        Files.writeString(artifact, harness)
-        Logger.debug("validate", s"harness written → $artifact")
-      }
+      if block.examples.nonEmpty then
+        buildDir.foreach { dir =>
+          Files.createDirectories(dir)
+          val artifact = dir.resolve(s"${block.name}_harness.c")
+          Files.writeString(artifact, harness)
+          Logger.debug("validate", s"harness written → $artifact")
+        }
       Logger.info("validate", s"✓ all ${block.examples.size} example(s) passed for '${block.name}'")
       code
     else if attempt >= maxAttempts then

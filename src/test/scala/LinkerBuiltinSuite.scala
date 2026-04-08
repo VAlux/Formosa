@@ -28,7 +28,6 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val (_, result) = linkProgram(
       """### Builtin: randomInt() -> result: int
         |@effects random
-        |@provider random
         |Returns a pseudo-random integer.
         |
         |### Flow: Main() -> result: int
@@ -45,8 +44,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
       linkProgram(
         """### Builtin: randomInt() -> result: int
           |@effects random
-          |@provider random
-          |Returns a pseudo-random integer.
+            |Returns a pseudo-random integer.
           |
           |### Flow: Main() -> result: int
           |result = randomInt()
@@ -59,7 +57,6 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val (outputDir, result) = linkProgram(
       """### Builtin: sleepMs(ms: int) -> unit
         |@effects time.sleep
-        |@provider time
         |Sleeps for the requested number of milliseconds.
         |
         |### Flow: Main() -> unit
@@ -107,17 +104,14 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val (outputDir, result) = linkProgram(
       """### Builtin: terminalEnableRaw() -> unit
         |@effects terminal.raw
-        |@provider terminal
         |Enters raw terminal mode when stdin is a terminal.
         |
         |### Builtin: terminalRestore() -> unit
         |@effects terminal.raw
-        |@provider terminal
         |Restores terminal mode when raw mode was enabled.
         |
         |### Builtin: readKey(timeoutMs: int) -> result: int
         |@effects terminal.read
-        |@provider terminal
         |Reads one keypress or returns -1 on timeout.
         |
         |### Flow: Main() -> unit

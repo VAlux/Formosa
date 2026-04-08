@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-04-08 (2)
+
+### Harness artifact write fixes
+
+#### Fixed
+- `lang/compiler/LLMCompiler.scala` — `Files.createDirectories(dir)` is now called before writing `{blockName}_harness.c`, preventing a `NoSuchFileException` when the build directory does not exist yet at validation time (it was previously created only after `generate()` returned, in `Crystalliser`)
+- `lang/compiler/LLMCompiler.scala` — `_harness.c` artifacts are no longer written for blocks with no examples; the resulting files were empty C harnesses with no test cases and no diagnostic value
+
 ## 2026-04-08
 
 ### Fixed-size arrays and snake-state cleanup
