@@ -7,8 +7,56 @@ enum BlockState derives CanEqual:
   case Fluid
   case Crystallized
 
+/** Semantic type understood by the parser, flow IR, linker, and code generators.
+  *
+  * Arrays are fixed-size and homogeneous. They render as `[element: size]` in source and are lowered to generated C
+  * wrapper typedefs so they remain assignable and returnable by value.
+  */
+enum FormosaType derives CanEqual:
+  case Int32
+  case Int64
+  case Float32
+  case Float64
+  case String
+  case Bool
+  case Unit
+  case Named(name: scala.Predef.String)
+  case Array(elementType: FormosaType, size: Int)
+
+  def render: scala.Predef.String = this match
+    case Int32                    => "int"
+    case Int64                    => "long"
+    case Float32                  => "float"
+    case Float64                  => "double"
+    case String                   => "string"
+    case Bool                     => "bool"
+    case Unit                     => "unit"
+    case Named(name)              => name
+    case Array(elementType, size) => s"[${elementType.render}: $size]"
+
+  override def toString: scala.Predef.String = render
+
+object FormosaType:
+  /** Builtin scalar types that can pass directly through CLI parsing and C signatures without helper typedefs. */
+  val scalarTypes: Set[FormosaType] = Set(Int32, Int64, Float32, Float64, String, Bool, Unit)
+
+  /** Returns true when a type tree only references builtin scalars or named types known in the current program. */
+  def isKnownType(tpe: FormosaType, knownNamedTypes: Set[String]): Boolean = tpe match
+    case Named(name)              => knownNamedTypes.contains(name)
+    case Array(elementType, size) => size >= 0 && isKnownType(elementType, knownNamedTypes)
+    case scalar                   => scalarTypes.contains(scalar)
+
+  /** Collects every array type nested inside a type tree, including the outer array itself. */
+  def collectArrayTypes(tpe: FormosaType): Set[FormosaType.Array] = tpe match
+    case arr @ Array(elementType, _) => collectArrayTypes(elementType) + arr
+    case _                           => Set.empty
+
+  /** Collects distinct array types referenced by a set of ports, struct fields, or inferred temporaries. */
+  def collectArrayTypes(types: Iterable[FormosaType]): Set[FormosaType.Array] =
+    types.flatMap(collectArrayTypes).toSet
+
 /** Named, typed input or output slot on a block, builtin, or flow. */
-final case class Port(name: String, tpe: String)
+final case class Port(name: String, tpe: FormosaType)
 
 /** Set of effect capability names used by flows, blocks, and builtins.
   *
@@ -119,8 +167,8 @@ enum FlowLiteral derives CanEqual:
 
 /** Source-level expression language for expression-oriented flows.
   *
-  * This tree preserves the constructs users wrote: nested calls, field access, struct literals, `do`, `if`, and
-  * loop-carried `loop` expressions. It is normalized into [[OrderedValue]] before C generation.
+  * This tree preserves the constructs users wrote: nested calls, field access, indexing, struct/array literals, `do`,
+  * `if`, and loop-carried `loop` expressions. It is normalized into [[OrderedValue]] before C generation.
   */
 sealed trait FlowExpr derives CanEqual
 
@@ -139,6 +187,12 @@ object FlowExpr:
 
   /** Untyped struct literal whose concrete struct type is inferred from context or field shape. */
   final case class StructLiteral(fields: List[(String, FlowExpr)]) extends FlowExpr
+
+  /** Homogeneous array literal whose concrete fixed-size type is inferred from context or element values. */
+  final case class ArrayLiteral(items: List[FlowExpr]) extends FlowExpr
+
+  /** Zero-based indexing into a fixed-size array value. */
+  final case class Index(target: FlowExpr, index: FlowExpr) extends FlowExpr
 
   /** Produces the final value of a loop expression. Only valid as loop control. */
   final case class Yield(expr: FlowExpr) extends FlowExpr
@@ -215,6 +269,10 @@ object Flow:
       s"${renderExpr(target)}.$name"
     case FlowExpr.StructLiteral(fields) =>
       fields.map { case (name, value) => s"$name = ${renderExpr(value)}" }.mkString("{ ", ", ", " }")
+    case FlowExpr.ArrayLiteral(items) =>
+      items.map(renderExpr).mkString("[", ", ", "]")
+    case FlowExpr.Index(target, index) =>
+      s"${renderExpr(target)}[${renderExpr(index)}]"
     case FlowExpr.Yield(expr) =>
       s"yield ${renderExpr(expr)}"
     case FlowExpr.Recur(args) =>
@@ -273,8 +331,14 @@ sealed trait OrderedAtom derives CanEqual
 object OrderedAtom:
   final case class Var(name: String) extends OrderedAtom
   final case class Literal(value: FlowLiteral) extends OrderedAtom
-  final case class StructLiteral(fields: List[(String, OrderedAtom)]) extends OrderedAtom
+  final case class Struct(fields: List[(String, OrderedAtom)]) extends OrderedAtom
   final case class Field(target: OrderedAtom, name: String) extends OrderedAtom
+
+  /** Fixed-size array literal after normalization has hoisted every item to an atomic value. */
+  final case class Array(items: List[OrderedAtom]) extends OrderedAtom
+
+  /** Zero-based array indexing after normalization has hoisted both target and index to atoms. */
+  final case class Index(target: OrderedAtom, index: OrderedAtom) extends OrderedAtom
 
 /** Value form in the ordered IR.
   *
@@ -288,7 +352,7 @@ object OrderedValue:
   final case class Call(callId: CallId, callee: String, args: List[OrderedAtom]) extends OrderedValue
   final case class Yield(value: OrderedValue) extends OrderedValue
   final case class Recur(args: List[OrderedAtom]) extends OrderedValue
-  final case class IfThenElse(cond: OrderedAtom, thenBranch: OrderedRegion, elseBranch: OrderedRegion)
+  final case class Condition(cond: OrderedAtom, thenBranch: OrderedRegion, elseBranch: OrderedRegion)
       extends OrderedValue
   final case class Loop(bindings: List[OrderedLoopBinding], body: OrderedRegion) extends OrderedValue
 
@@ -326,15 +390,17 @@ object OrderedFlow:
   def getCalleeNames(flow: OrderedFlow): Set[String] =
     def atomCallees(atom: OrderedAtom): Set[String] = atom match
       case OrderedAtom.Var(_) | OrderedAtom.Literal(_) => Set.empty
-      case OrderedAtom.StructLiteral(fields)           => fields.flatMap { case (_, value) => atomCallees(value) }.toSet
+      case OrderedAtom.Struct(fields)                  => fields.flatMap { case (_, value) => atomCallees(value) }.toSet
       case OrderedAtom.Field(target, _)                => atomCallees(target)
+      case OrderedAtom.Array(items)                    => items.flatMap(atomCallees).toSet
+      case OrderedAtom.Index(target, index)            => atomCallees(target) ++ atomCallees(index)
 
     def valueCallees(value: OrderedValue): Set[String] = value match
       case OrderedValue.Atom(atom)            => atomCallees(atom)
       case OrderedValue.Call(_, callee, args) => Set(callee) ++ args.flatMap(atomCallees).toSet
       case OrderedValue.Yield(value)          => valueCallees(value)
       case OrderedValue.Recur(args)           => args.flatMap(atomCallees).toSet
-      case OrderedValue.IfThenElse(cond, thenBranch, elseBranch) =>
+      case OrderedValue.Condition(cond, thenBranch, elseBranch) =>
         atomCallees(cond) ++ regionCallees(thenBranch) ++ regionCallees(elseBranch)
       case OrderedValue.Loop(bindings, body) =>
         bindings.flatMap(b => atomCallees(b.initialValue)).toSet ++ regionCallees(body)
@@ -360,10 +426,14 @@ object OrderedFlow:
   private def renderAtom(atom: OrderedAtom): String = atom match
     case OrderedAtom.Var(name)      => name
     case OrderedAtom.Literal(value) => renderLiteral(value)
-    case OrderedAtom.StructLiteral(fields) =>
+    case OrderedAtom.Struct(fields) =>
       fields.map { case (name, value) => s"$name = ${renderAtom(value)}" }.mkString("{ ", ", ", " }")
     case OrderedAtom.Field(target, name) =>
       s"${renderAtom(target)}.$name"
+    case OrderedAtom.Array(items) =>
+      items.map(renderAtom).mkString("[", ", ", "]")
+    case OrderedAtom.Index(target, index) =>
+      s"${renderAtom(target)}[${renderAtom(index)}]"
 
   private def renderValue(value: OrderedValue): String = value match
     case OrderedValue.Atom(atom) => renderAtom(atom)
@@ -373,7 +443,7 @@ object OrderedFlow:
       s"yield ${renderValue(value)}"
     case OrderedValue.Recur(args) =>
       s"recur(${args.map(renderAtom).mkString(", ")})"
-    case OrderedValue.IfThenElse(cond, thenBranch, elseBranch) =>
+    case OrderedValue.Condition(cond, thenBranch, elseBranch) =>
       s"if ${renderAtom(cond)} then ${renderRegion(thenBranch)} else ${renderRegion(elseBranch)}"
     case OrderedValue.Loop(bindings, body) =>
       val renderedBindings = bindings.map(b => s"${b.name} = ${renderAtom(b.initialValue)}").mkString(", ")
@@ -442,15 +512,27 @@ object Endpoint:
   }
 
   /** Struct literal endpoint used by the compatibility path for straight-line struct construction. */
-  final case class StructLiteral(fields: List[(String, Endpoint)]) extends Endpoint {
+  final case class Struct(fields: List[(String, Endpoint)]) extends Endpoint {
     override val owner = "STRUCT"
-    override val port = fields.map(_._1).mkString("{", ",", "}")
+    override val port: String = fields.map(_._1).mkString("{", ",", "}")
+  }
+
+  /** Array literal endpoint used by the compatibility path for straight-line array construction. */
+  final case class Array(items: List[Endpoint]) extends Endpoint {
+    override val owner: String = "ARRAY"
+    override val port: String = items.length.toString
   }
 
   /** Field projection endpoint used by the compatibility path for straight-line struct access. */
   final case class Field(target: Endpoint, name: String) extends Endpoint {
     override val owner = "FIELD"
-    override val port = name
+    override val port: String = name
+  }
+
+  /** Zero-based array indexing endpoint used by the compatibility path for straight-line array access. */
+  final case class Index(target: Endpoint, index: Endpoint) extends Endpoint {
+    override val owner = "INDEX"
+    override val port = "[]"
   }
 
   /** Block or sub-flow port endpoint for one concrete invocation. */
@@ -475,8 +557,10 @@ final case class NormalizedFlow(
 object NormalizedFlow:
   private def endpointInvocations(endpoint: Endpoint): List[InvocationRef] = endpoint match
     case Endpoint.Block(name, _, callId) => List(InvocationRef(name, callId))
-    case Endpoint.StructLiteral(fields)  => fields.flatMap { case (_, value) => endpointInvocations(value) }
+    case Endpoint.Struct(fields)         => fields.flatMap { case (_, value) => endpointInvocations(value) }
     case Endpoint.Field(target, _)       => endpointInvocations(target)
+    case Endpoint.Array(items)           => items.flatMap(endpointInvocations)
+    case Endpoint.Index(target, index)   => endpointInvocations(target) ++ endpointInvocations(index)
     case _                               => Nil
 
   /** Returns the names of all blocks and sub-flows referenced as callees in the flow's wires. */
@@ -517,13 +601,15 @@ object NormalizedFlow:
     case Endpoint.In(port)     => s"IN.$port"
     case Endpoint.Out(port)    => s"OUT.$port"
     case Endpoint.Const(value) => s"CONST.$value"
-    case Endpoint.StructLiteral(fields) =>
+    case Endpoint.Struct(fields) =>
       fields.map { case (name, value) => s"$name = ${showEndpoint(value)}" }.mkString("{ ", ", ", " }")
     case Endpoint.Block(owner, port, _) => s"$owner.$port"
     case Endpoint.Field(target, name)   => s"${showEndpoint(target)}.$name"
+    case Endpoint.Array(items)          => items.map(showEndpoint).mkString("[", ", ", "]")
+    case Endpoint.Index(target, index)  => s"${showEndpoint(target)}[${showEndpoint(index)}]"
 
 /** Named field in a Formosa struct declaration. */
-final case class FieldDef(name: String, tpe: String)
+final case class FieldDef(name: String, tpe: FormosaType)
 
 /** Source-level struct declaration shared by generated block, flow, and runtime C files. */
 final case class StructDef(name: String, fields: List[FieldDef])

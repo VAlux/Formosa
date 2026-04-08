@@ -2,43 +2,46 @@ package prompt
 
 import lang.source.SourceTemplateEngine
 import lang.FormosaTypeMapping.mapType
-import lang.{BlockDef, StructDef}
+import lang.{BlockDef, FormosaType, StructDef}
 
 object CGenerationPrompt extends FormosaPrompt:
+  /** System prompt for pure blocks that return a value. */
   def renderSystem: String =
     """|You are a compiler that translates natural-language block specifications into a single C function.
        |
        |Output contract:
        |- Return ONLY the C function implementation. No #include directives. No main function. No markdown fences. No prose.
        |- The function signature will be provided; use it exactly as given.
-       |- Target C23. Use only int32_t, int64_t, float, double, const char*, bool, and any typedef structs given to you.
-       |- stdint.h is pre-included. bool, true, and false are C23 keywords — no include needed. string.h is pre-included when strings are used. Struct typedefs are pre-defined when structs are used.
+       |- Target C23. Use only int32_t, int64_t, float, double, const char*, bool, and any typedef structs/array wrappers given to you.
+       |- stdint.h is pre-included. bool, true, and false are C23 keywords — no include needed. string.h is pre-included when strings are used. Struct and array typedefs are pre-defined when needed.
        |- For string inputs/outputs use const char*. String functions (strlen, strcpy, strcmp, etc.) are available. Return only string literals or the input pointer; do not heap-allocate.
        |- The function must be self-contained: no global state, no I/O, no external calls.
        |- Prefer simple, readable, correct C over clever tricks.
        |- Loops and recursion are allowed.
        |""".stripMargin
 
+  /** System prompt for effect blocks whose result is expressed only through side effects. */
   def renderSystemForEffect: String =
     """|You are a compiler that translates natural-language effect block specifications into a single C void function.
        |
        |Output contract:
        |- Return ONLY the C function implementation. No #include directives. No main function. No markdown fences. No prose.
        |- The function signature will be provided; use it exactly as given. The return type is always void.
-       |- Target C23. Use only int32_t, int64_t, float, double, const char*, bool, and any typedef structs given to you.
+       |- Target C23. Use only int32_t, int64_t, float, double, const char*, bool, and any typedef structs/array wrappers given to you.
        |- stdint.h, stdio.h, and string.h are pre-included.
        |- I/O is expected and allowed: printf, fprintf, fopen, fwrite, etc. are available.
        |- Prefer simple, readable, correct C over clever tricks.
        |- Loops and recursion are allowed.
        |""".stripMargin
 
+  /** User prompt containing the block signature, typedef context, description, and examples. */
   def renderUser(block: BlockDef, structs: List[StructDef] = Nil): String =
     val structNames = structs.map(_.name).toSet
-    val params = block.inputs.map(p => s"${mapType(p.tpe, structNames)} ${p.name}").mkString(", ")
-    val retType = mapType(block.output.tpe, structNames)
+    val params = block.inputs.map(p => s"${mapType(p.tpe)} ${p.name}").mkString(", ")
+    val retType = mapType(block.output.tpe)
     val sig = s"$retType ${sanitizeName(block.name)}($params)"
-    val typedefsSection = SourceTemplateEngine.renderStructTypedefs(structs)
-    val isEffect = block.output.tpe == "unit"
+    val typedefsSection = SourceTemplateEngine.renderStructTypedefs(structs, block.inputs.map(_.tpe) :+ block.output.tpe)
+    val isEffect = block.output.tpe == FormosaType.Unit
 
     if isEffect then
       s"""|${typedefsSection}Effect block specification:
@@ -84,5 +87,6 @@ object CGenerationPrompt extends FormosaPrompt:
         |Fix the implementation. OUTPUT: only the corrected C function, nothing else.
         |""".stripMargin
 
+  /** Converts a source-level callable name into a C-safe identifier used in prompts and generated code. */
   def sanitizeName(name: String): String =
     name.replaceAll("[^a-zA-Z0-9_]", "_")

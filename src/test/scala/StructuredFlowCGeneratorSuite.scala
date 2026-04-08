@@ -68,3 +68,15 @@ class StructuredFlowCGeneratorSuite extends munit.FunSuite:
     assert(c.contains("result = acc;"))
     assert(c.contains("break;"))
     assert(c.contains("return result;"))
+
+  test("renders array literals and indexing via array wrapper types"):
+    val src =
+      """### Flow: Helper() -> result: int
+        |values = [4, 5, 6]
+        |result = values[1]
+        |""".stripMargin
+
+    val c = renderFlow(src, "Helper")
+    assert(c.contains("__fm_arr_int_3 values = ((__fm_arr_int_3){ .data = { 4, 5, 6 } });"))
+    assert(c.contains("int32_t result = (values).data[1];"))
+    assert(c.contains("return result;"))

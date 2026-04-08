@@ -1,4 +1,4 @@
-import lang.{ImportResolver, Port}
+import lang.{FormosaType, ImportResolver, Port}
 
 import java.nio.file.{Files, Path}
 import scala.util.Using
@@ -66,7 +66,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |""".stripMargin)
     val pd = ImportResolver.load(main)
     assertEquals(pd.structs.map(_.name), List("Vec2"))
-    assertEquals(pd.blocks.head.inputs.head.tpe, "Vec2")
+    assertEquals(pd.blocks.head.inputs.head.tpe, FormosaType.Named("Vec2"))
   }
 
   tmp.test("transitive import: A imports B imports C; C's block visible in A's flow") { dir =>

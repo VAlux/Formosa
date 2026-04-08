@@ -1,4 +1,4 @@
-import lang.{BlockDef, CallId, FieldDef, FlowLiteral, InvocationRef, LoopBinding, LoopBody, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Parser, Port, StructDef}
+import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InvocationRef, LoopBinding, LoopBody, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Parser, Port, StructDef}
 import lang.{Endpoint, Flow, FlowExpr, FlowStmt, ProgramDef, Wire}
 import java.nio.file.{Files, Paths}
 
@@ -10,33 +10,33 @@ class ParserSuite extends munit.FunSuite:
 
   test("passes through int unchanged"):
     val p = parse("### f(x: int) -> int\n\nDesc.\n\n- f(x=1) == 1\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "int")
-    assertEquals(p.blocks.head.output.tpe, "int")
+    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Int32)
+    assertEquals(p.blocks.head.output.tpe, FormosaType.Int32)
 
   test("passes through long unchanged"):
     val p = parse("### f(x: long) -> long\n\nDesc.\n\n- f(x=1) == 1\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "long")
-    assertEquals(p.blocks.head.output.tpe, "long")
+    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Int64)
+    assertEquals(p.blocks.head.output.tpe, FormosaType.Int64)
 
   test("passes through float unchanged"):
     val p = parse("### f(x: float) -> float\n\nDesc.\n\n- f(x=1) == 1\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "float")
-    assertEquals(p.blocks.head.output.tpe, "float")
+    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Float32)
+    assertEquals(p.blocks.head.output.tpe, FormosaType.Float32)
 
   test("passes through double unchanged"):
     val p = parse("### f(x: double) -> double\n\nDesc.\n\n- f(x=1) == 1\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "double")
-    assertEquals(p.blocks.head.output.tpe, "double")
+    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Float64)
+    assertEquals(p.blocks.head.output.tpe, FormosaType.Float64)
 
   test("passes through string type unchanged"):
     val p = parse("### f(x: string) -> string\n\nDesc.\n\n- f(x=\"hi\") == \"hi\"\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "string")
-    assertEquals(p.blocks.head.output.tpe, "string")
+    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.String)
+    assertEquals(p.blocks.head.output.tpe, FormosaType.String)
 
   test("passes through bool type unchanged"):
     val p = parse("### f(x: bool) -> bool\n\nDesc.\n\n- f(x=true) == true\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, "bool")
-    assertEquals(p.blocks.head.output.tpe, "bool")
+    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Bool)
+    assertEquals(p.blocks.head.output.tpe, FormosaType.Bool)
 
   test("parses bool example values as JSON booleans"):
     val p = parse("### isPos(n: int) -> bool\n\nDesc.\n\n- isPos(n=1) == true\n- isPos(n=-1) == false\n")
@@ -54,7 +54,7 @@ class ParserSuite extends munit.FunSuite:
         |result = isEven(n)
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.flows.head.output.tpe, "bool")
+    assertEquals(p.flows.head.output.tpe, FormosaType.Bool)
 
   test("parses string example values"):
     val p = parse("### greet(name: string) -> string\n\nDesc.\n\n- greet(name=\"world\") == \"hello\"\n")
@@ -75,7 +75,7 @@ class ParserSuite extends munit.FunSuite:
   test("explicit output port name is used when provided"):
     val p = parse("### add(a: int, b: int) -> sum: int\n\nDesc.\n\n- add(a=1, b=2) == 3\n")
     assertEquals(p.blocks.head.output.name, "sum")
-    assertEquals(p.blocks.head.output.tpe, "int")
+    assertEquals(p.blocks.head.output.tpe, FormosaType.Int32)
 
   test("parses multiple inputs"):
     val p = parse("### f(a: int, b: int, c: int) -> int\n\nDesc.\n\n- f(a=1, b=2, c=3) == 6\n")
@@ -83,7 +83,7 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses single input"):
     val p = parse("### fib(n: int) -> int\n\nDesc.\n\n- fib(n=4) == 3\n")
-    assertEquals(p.blocks.head.inputs, List(Port("n", "int")))
+    assertEquals(p.blocks.head.inputs, List(Port("n", FormosaType.Int32)))
 
   // ─── Description ──────────────────────────────────────────────────────────
 
@@ -447,7 +447,7 @@ class ParserSuite extends munit.FunSuite:
         OrderedStmt.Let(
           lang.OrderedBinding(
             "result",
-            OrderedValue.IfThenElse(
+            OrderedValue.Condition(
               OrderedAtom.Var("flag"),
               OrderedRegion(
                 List(
@@ -571,7 +571,7 @@ class ParserSuite extends munit.FunSuite:
                     )
                   )
                 ),
-                OrderedValue.IfThenElse(
+                OrderedValue.Condition(
                   OrderedAtom.Var("__anf1"),
                   OrderedRegion(
                     Nil,
@@ -865,7 +865,7 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(
       parse(src).normalizedFlows.head.wires.last,
       Wire(
-        Endpoint.StructLiteral(
+        Endpoint.Struct(
           List(
             "x" -> Endpoint.Const(FlowLiteral.Int32(0)),
             "y" -> Endpoint.Const(FlowLiteral.Int32(0))
@@ -893,7 +893,7 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(
       wires(0),
       Wire(
-        Endpoint.StructLiteral(
+        Endpoint.Struct(
           List(
             "x" -> Endpoint.Const(FlowLiteral.Int32(1)),
             "y" -> Endpoint.Const(FlowLiteral.Int32(2))
@@ -984,6 +984,93 @@ class ParserSuite extends munit.FunSuite:
           lang.OrderedBinding(
             "value",
             OrderedValue.Atom(OrderedAtom.Field(OrderedAtom.Var("__anf1"), "x"))
+          )
+        )
+      )
+    )
+
+  test("parses fixed-size array types in ports and struct fields"):
+    val src =
+      """## Struct: SnakeState
+        |- segments: [int: 16]
+        |
+        |### head(state: SnakeState) -> result: int
+        |Returns the head segment.
+        |- head(state={"segments":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]}) == 1
+        |""".stripMargin
+
+    val p = parse(src)
+    assertEquals(p.structs.head.fields.head.tpe, FormosaType.Array(FormosaType.Int32, 16))
+    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Named("SnakeState"))
+
+  test("parses array literals into source flow expressions"):
+    val src =
+      """### Flow: Main() -> values: [int: 3]
+        |values = [1, 2, 3]
+        |""".stripMargin
+
+    val flow = parse(src).flows.head
+    assertEquals(
+      flow.statements.head,
+      FlowStmt.Let(
+        lang.FlowBinding(
+          "values",
+          FlowExpr.ArrayLiteral(
+            List(
+              FlowExpr.Literal(FlowLiteral.Int32(1)),
+              FlowExpr.Literal(FlowLiteral.Int32(2)),
+              FlowExpr.Literal(FlowLiteral.Int32(3))
+            )
+          )
+        )
+      )
+    )
+    assertEquals(
+      parse(src).normalizedFlows.head.wires.last,
+      Wire(
+        Endpoint.Array(
+          List(
+            Endpoint.Const(FlowLiteral.Int32(1)),
+            Endpoint.Const(FlowLiteral.Int32(2)),
+            Endpoint.Const(FlowLiteral.Int32(3))
+          )
+        ),
+        Endpoint.Out("values")
+      )
+    )
+
+  test("parses array indexing into source flow expressions"):
+    val src =
+      """### Flow: Main() -> value: int
+        |values = [10, 20, 30]
+        |value = values[1]
+        |""".stripMargin
+
+    val flow = parse(src).flows.head
+    assertEquals(
+      flow.statements(1),
+      FlowStmt.Let(
+        lang.FlowBinding(
+          "value",
+          FlowExpr.Index(
+            FlowExpr.Var("values"),
+            FlowExpr.Literal(FlowLiteral.Int32(1))
+          )
+        )
+      )
+    )
+
+    val ordered = parse(src).orderedFlows.head
+    assertEquals(
+      ordered.statements(1),
+      OrderedStmt.Let(
+        lang.OrderedBinding(
+          "value",
+          OrderedValue.Atom(
+            OrderedAtom.Index(
+              OrderedAtom.Var("values"),
+              OrderedAtom.Literal(FlowLiteral.Int32(1))
+            )
           )
         )
       )
@@ -1136,8 +1223,8 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.blocks.length, 1)
     val b = p.blocks.head
     assertEquals(b.name, "add")
-    assertEquals(b.inputs, List(Port("a", "int"), Port("b", "int")))
-    assertEquals(b.output, Port("add", "int"))
+    assertEquals(b.inputs, List(Port("a", FormosaType.Int32), Port("b", FormosaType.Int32)))
+    assertEquals(b.output, Port("add", FormosaType.Int32))
     assertEquals(b.examples.length, 2)
 
   test("parses flow.md to 2 blocks and 1 flow"):
@@ -1189,7 +1276,7 @@ class ParserSuite extends munit.FunSuite:
          |
          |""".stripMargin
     )
-    assertEquals(p.structs, List(StructDef("Point", List(FieldDef("x", "double"), FieldDef("y", "double")))))
+    assertEquals(p.structs, List(StructDef("Point", List(FieldDef("x", FormosaType.Float64), FieldDef("y", FormosaType.Float64)))))
 
   test("parses struct used as port type in a block"):
     val p = parse(
@@ -1203,7 +1290,7 @@ class ParserSuite extends munit.FunSuite:
          |""".stripMargin
     )
     assertEquals(p.structs.head.name, "Vec2")
-    assertEquals(p.blocks.head.inputs.head.tpe, "Vec2")
+    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Named("Vec2"))
 
   test("parses nested struct (field type is another struct)"):
     val p = parse(
@@ -1219,7 +1306,7 @@ class ParserSuite extends munit.FunSuite:
     )
     assertEquals(p.structs.length, 2)
     assertEquals(p.structs(1).name, "Line")
-    assertEquals(p.structs(1).fields(0).tpe, "Vec2")
+    assertEquals(p.structs(1).fields(0).tpe, FormosaType.Named("Vec2"))
 
   test("parses struct example with JSON object value"):
     val p = parse(
@@ -1262,8 +1349,8 @@ class ParserSuite extends munit.FunSuite:
   test("parses effect block heading"):
     val p = parse("### Effect: printLine(msg: string)\n@effects console.write\nPrints msg.\n")
     assertEquals(p.blocks.head.name, "printLine")
-    assertEquals(p.blocks.head.inputs, List(Port("msg", "string")))
-    assertEquals(p.blocks.head.output, Port("_", "unit"))
+    assertEquals(p.blocks.head.inputs, List(Port("msg", FormosaType.String)))
+    assertEquals(p.blocks.head.output, Port("_", FormosaType.Unit))
 
   test("effect block has empty examples list"):
     val p = parse("### Effect: printLine(msg: string)\n@effects console.write\nPrints msg.\n")
@@ -1273,10 +1360,22 @@ class ParserSuite extends munit.FunSuite:
     val p = parse("### Effect: log(msg: string)\n@effects console.write\nWrites msg to stdout.\n")
     assertEquals(p.blocks.head.description, "Writes msg to stdout.")
 
+  test("effect block bullet descriptions are captured as part of the spec"):
+    val p =
+      parse(
+        """### Effect: renderGame(state: int)
+          |@effects console.write
+          |Renders the game board.
+          |- Draw walls as `#`
+          |- Draw the head as `@`
+          |""".stripMargin
+      )
+    assertEquals(p.blocks.head.description, "Renders the game board. - Draw walls as `#` - Draw the head as `@`")
+
   test("effect block with no inputs parses correctly"):
     val p = parse("### Effect: printNewline()\n@effects console.write\nPrints a newline.\n")
     assertEquals(p.blocks.head.inputs, Nil)
-    assertEquals(p.blocks.head.output.tpe, "unit")
+    assertEquals(p.blocks.head.output.tpe, FormosaType.Unit)
     assertEquals(p.blocks.head.declaredEffects, Some(Set("console.write")))
     assertEquals(p.blocks.head.inferredEffects, Set("console.write"))
 
@@ -1360,7 +1459,7 @@ class ParserSuite extends munit.FunSuite:
         |- _ = printLine(msg)
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.flows.head.output.tpe, "unit")
+    assertEquals(p.flows.head.output.tpe, FormosaType.Unit)
 
   test("unit flow produces no OUT wire"):
     val src =
@@ -1431,8 +1530,8 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     val p = parse(src)
     assertEquals(p.builtins.head.name, "sleepMs")
-    assertEquals(p.builtins.head.inputs, List(Port("ms", "int")))
-    assertEquals(p.builtins.head.output.tpe, "unit")
+    assertEquals(p.builtins.head.inputs, List(Port("ms", FormosaType.Int32)))
+    assertEquals(p.builtins.head.output.tpe, FormosaType.Unit)
     assertEquals(p.builtins.head.provider, "time")
     assertEquals(p.builtins.head.declaredEffects, Set("time.sleep"))
 
@@ -1466,8 +1565,8 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     val p = parse(src)
     assertEquals(p.blocks.length, 2)
-    assertEquals(p.blocks.find(_.name == "log").get.output.tpe, "unit")
-    assertEquals(p.blocks.find(_.name == "add").get.output.tpe, "int")
+    assertEquals(p.blocks.find(_.name == "log").get.output.tpe, FormosaType.Unit)
+    assertEquals(p.blocks.find(_.name == "add").get.output.tpe, FormosaType.Int32)
 
   test("ordered normalization preserves source order for independent effect calls"):
     val src =

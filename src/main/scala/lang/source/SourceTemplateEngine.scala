@@ -1,32 +1,60 @@
 package lang.source
 
 import scala.annotation.targetName
-import lang.FormosaTypeMapping.{getFormat, mapType, parseArgument}
-import lang.{BlockDef, BuiltinDef, NormalizedFlow, OrderedFlow, Port, StructDef}
+import lang.FormosaTypeMapping.{arrayTypeName, getFormat, mapType, parseArgument}
+import lang.{BlockDef, BuiltinDef, FormosaType, NormalizedFlow, OrderedFlow, Port, StructDef}
 import prompt.CGenerationPrompt
 
 object SourceTemplateEngine:
 
-  /** Renders C typedef definitions for all given structs in declaration order. */
-  def renderStructTypedefs(structs: List[StructDef]): String =
-    if structs.isEmpty then ""
-    else
+  /** Returns the nesting depth of an array type so nested wrappers can be emitted inside-out. */
+  private def arrayDepth(tpe: FormosaType): Int = tpe match
+    case FormosaType.Array(elementType, _) => 1 + arrayDepth(elementType)
+    case _                                 => 0
+
+  /** Collects every array wrapper type that must be declared for the provided structs and extra signature types. */
+  private def referencedArrayTypes(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): List[FormosaType.Array] =
+    val structFieldTypes = structs.flatMap(_.fields.map(_.tpe))
+    FormosaType.collectArrayTypes(structFieldTypes ++ extraTypes)
+      .toList
+      .sortBy(arrayType => (arrayDepth(arrayType.elementType), arrayType.render))
+
+  /** Renders generated C typedefs for all referenced array wrapper types. */
+  private def renderArrayTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
+    referencedArrayTypes(structs, extraTypes)
+      .map { arrayType =>
+        s"""typedef struct {
+           |  ${mapType(arrayType.elementType)} data[${arrayType.size}];
+           |} ${arrayTypeName(arrayType)};""".stripMargin
+      }
+      .mkString("\n")
+
+  /** Renders C typedef definitions for all given structs in declaration order.
+    *
+    * Array wrapper typedefs are emitted first so structs may reference them in their field declarations.
+    */
+  def renderStructTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
+    val arrayTypedefs = renderArrayTypedefs(structs, extraTypes)
+    val structTypedefs =
       structs
         .map { struct =>
-          val fields = struct.fields.map(f => s"${mapType(f.tpe, structs.map(_.name).toSet)} ${f.name};").mkString("\n")
+          val fields = struct.fields.map(f => s"${mapType(f.tpe)} ${f.name};").mkString("\n")
           s"""typedef struct {
              |  $fields
              |} ${struct.name};""".stripMargin
         }
         .mkString("\n")
 
-  /** Generates the shared `types.h` header containing all struct typedef definitions. */
-  def renderTypesHeader(structs: List[StructDef]): String =
-    if structs.isEmpty then "#pragma once\n"
+    List(arrayTypedefs, structTypedefs).filter(_.nonEmpty).mkString("\n")
+
+  /** Generates the shared `types.h` header containing all struct and array typedef definitions. */
+  def renderTypesHeader(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
+    val typedefs = renderStructTypedefs(structs, extraTypes)
+    if typedefs.isEmpty then "#pragma once\n"
     else s"""#pragma once
          |#include <stdint.h>
          |
-         |${renderStructTypedefs(structs)}""".stripMargin
+         |$typedefs""".stripMargin
 
   /** Renders main C function as a final program entrypoint */
   def renderMain(
@@ -81,17 +109,17 @@ object SourceTemplateEngine:
 
   /** Renders CLI usage placeholders for a legacy normalized flow. */
   def renderUsageArgs(flow: NormalizedFlow, structNames: Set[String]): String =
-    flow.inputs.map(p => s"<${p.name}:${mapType(p.tpe, structNames)}>").mkString(" ")
+    flow.inputs.map(p => s"<${p.name}:${p.tpe.render}>").mkString(" ")
 
   /** Renders CLI usage placeholders for an ordered structured flow. */
   def renderUsageArgs(flow: OrderedFlow, structNames: Set[String]): String =
-    flow.inputs.map(p => s"<${p.name}:${mapType(p.tpe, structNames)}>").mkString(" ")
+    flow.inputs.map(p => s"<${p.name}:${p.tpe.render}>").mkString(" ")
 
   /** Renders argv parsing declarations for a legacy normalized flow's inputs. */
   def renderInputDeclarations(flow: NormalizedFlow, structNames: Set[String]): String =
     flow.inputs.zipWithIndex
       .map { case (port, i) =>
-        s"${mapType(port.tpe, structNames)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
+        s"${mapType(port.tpe)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
       }
       .mkString("\n")
 
@@ -99,7 +127,7 @@ object SourceTemplateEngine:
   def renderInputDeclarations(flow: OrderedFlow, structNames: Set[String]): String =
     flow.inputs.zipWithIndex
       .map { case (port, i) =>
-        s"${mapType(port.tpe, structNames)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
+        s"${mapType(port.tpe)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
       }
       .mkString("\n")
 
@@ -142,56 +170,52 @@ object SourceTemplateEngine:
       .mkString("\n")
 
   /** Renders an `extern` declaration for a legacy normalized sub-flow. */
-  def renderExternDeclaration(structNames: Set[String], name: String, flow: NormalizedFlow): String = {
+  def renderExternDeclaration(structNames: Set[String], name: String, flow: NormalizedFlow): String =
     val params: String = getFlowParams(structNames, flow)
-    val retType = mapType(flow.output.tpe, structNames)
+    val retType = mapType(flow.output.tpe)
     val sanitizedName = CGenerationPrompt.sanitizeName(name)
     s"extern $retType $sanitizedName($params);"
-  }
 
   /** Renders an `extern` declaration for an ordered structured sub-flow. */
-  def renderExternDeclaration(structNames: Set[String], name: String, flow: OrderedFlow): String = {
+  def renderExternDeclaration(structNames: Set[String], name: String, flow: OrderedFlow): String =
     val params: String = getFlowParams(structNames, flow)
-    val retType = mapType(flow.output.tpe, structNames)
+    val retType = mapType(flow.output.tpe)
     val sanitizedName = CGenerationPrompt.sanitizeName(name)
     s"extern $retType $sanitizedName($params);"
-  }
 
   /** Renders an `extern` declaration for a crystallized block implementation. */
-  def renderExternDeclaration(structNames: Set[String], name: String, block: BlockDef): String = {
+  def renderExternDeclaration(structNames: Set[String], name: String, block: BlockDef): String =
     val params = getBlockParams(block, structNames)
-    val retType = mapType(block.output.tpe, structNames)
+    val retType = mapType(block.output.tpe)
     val sanitizedName = CGenerationPrompt.sanitizeName(name)
     s"extern $retType $sanitizedName($params);"
-  }
 
   /** Renders an `extern` declaration for a runtime-backed builtin implementation. */
-  def renderExternDeclaration(structNames: Set[String], name: String, builtin: BuiltinDef): String = {
+  def renderExternDeclaration(structNames: Set[String], name: String, builtin: BuiltinDef): String =
     val params = getBuiltinParams(builtin, structNames)
-    val retType = mapType(builtin.output.tpe, structNames)
+    val retType = mapType(builtin.output.tpe)
     val sanitizedName = CGenerationPrompt.sanitizeName(name)
     s"extern $retType $sanitizedName($params);"
-  }
 
   /** Renders C parameters for a legacy normalized sub-flow. */
   def getFlowParams(structNames: Set[String], subFlow: NormalizedFlow): String =
-    subFlow.inputs.map(port => s"${mapType(port.tpe, structNames)} in_${port.name}").mkString(", ")
+    subFlow.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
 
   /** Renders C parameters for an ordered structured sub-flow. */
   def getFlowParams(structNames: Set[String], subFlow: OrderedFlow): String =
-    subFlow.inputs.map(port => s"${mapType(port.tpe, structNames)} in_${port.name}").mkString(", ")
+    subFlow.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
 
   /** Renders C parameters for a crystallized block implementation. */
   def getBlockParams(block: BlockDef, structNames: Set[String] = Set.empty): String =
-    block.inputs.map(port => s"${mapType(port.tpe, structNames)} ${port.name}").mkString(", ")
+    block.inputs.map(port => s"${mapType(port.tpe)} ${port.name}").mkString(", ")
 
   /** Renders C parameters for a runtime-backed builtin implementation. */
   def getBuiltinParams(builtin: BuiltinDef, structNames: Set[String] = Set.empty): String =
-    builtin.inputs.map(port => s"${mapType(port.tpe, structNames)} ${port.name}").mkString(", ")
+    builtin.inputs.map(port => s"${mapType(port.tpe)} ${port.name}").mkString(", ")
 
-  /** Renders the C preamble prepended to a block source file (stdint.h, optional string.h, and struct typedefs). */
-  def renderBlockPreamble(stringInclude: String, structTypedefs: String): String =
-    s"#include <stdint.h>\n${stringInclude}${structTypedefs}"
+  /** Renders the C preamble prepended to a block source file (stdint.h, optional string.h, and struct/array typedefs). */
+  def renderBlockPreamble(stringInclude: String, typeTypedefs: String): String =
+    s"#include <stdint.h>\n${stringInclude}${typeTypedefs}"
 
   /** Renders a C test case block for a struct-typed return value. */
   def renderStructTestCase(
@@ -237,7 +261,7 @@ object SourceTemplateEngine:
 
   /** Renders a complete C validation harness file for a block. */
   def renderValidationHarness(
-      structTypedefs: String,
+      typeTypedefs: String,
       extraIncludes: String,
       retType: String,
       cName: String,
@@ -250,27 +274,48 @@ object SourceTemplateEngine:
         |#include <stdio.h>
         |$extraIncludes
         |
-        |$structTypedefs$retType $cName($params);
+        |$typeTypedefs$retType $cName($params);
         |
         |int main(void) {
         |  $decl$tests$check
         |  return 0;
         |}""".stripMargin
 
-  /** Renders a C call statement. For void functions emits a bare call; otherwise assigns to the provided wire
-    * variable name.
-    */
+  /** Renders a C call statement. For void functions emits a bare call; otherwise assigns to the provided wire variable name. */
   def renderCallAssignment(retType: String, wireName: String, cName: String, args: String): String =
     if retType == "void" then s"$cName($args);"
     else s"$retType $wireName = $cName($args);"
 
-  /** Renders the output printf statement for a flow's result port. Returns "" for unit-typed ports. */
+  /** Renders the output printf statement for a flow's result port.
+    *
+    * Composite values are printed recursively in JSON-like form so structs and fixed-size arrays remain inspectable
+    * from the CLI without special-case code at call sites. Returns `""` for unit-typed ports.
+    */
   def renderOutputStatement(outPort: Port, outSrc: String, structMap: Map[String, StructDef]): String =
-    if outPort.tpe == "unit" then return ""
-    structMap.get(outPort.tpe) match
-      case Some(sd) =>
-        val fmt  = sd.fields.map(f => s""""${f.name}": ${getFormat(f.tpe)}""").mkString(", ")
-        val args = sd.fields.map(f => s"$outSrc.${f.name}").mkString(", ")
-        s"""printf("{$fmt}\\n", $args);"""
-      case None =>
-        s"""printf("${outPort.name} = ${getFormat(outPort.tpe)}\\n", $outSrc);"""
+    def renderScalarValue(tpe: FormosaType, src: String): String = tpe match
+      case FormosaType.String => s"""printf("%s", $src);"""
+      case other              => s"""printf("${getFormat(other)}", $src);"""
+
+    def renderValue(tpe: FormosaType, src: String): List[String] = tpe match
+      case FormosaType.Unit =>
+        Nil
+      case named @ FormosaType.Named(name) if structMap.contains(name) =>
+        val sd = structMap(name)
+        val prefix = List("""printf("{");""")
+        val fieldLines = sd.fields.zipWithIndex.flatMap { case (field, idx) =>
+          val sep = if idx == 0 then "" else ", "
+          List(s"""printf("${sep}\\"${field.name}\\": ");""") ++ renderValue(field.tpe, s"$src.${field.name}")
+        }
+        prefix ++ fieldLines ++ List("""printf("}");""")
+      case arrayType: FormosaType.Array =>
+        val prefix = List("""printf("[");""")
+        val itemLines = (0 until arrayType.size).toList.flatMap { idx =>
+          val sep = if idx == 0 then "" else ", "
+          List(s"""printf("${sep}");""") ++ renderValue(arrayType.elementType, s"$src.data[$idx]")
+        }
+        prefix ++ itemLines ++ List("""printf("]");""")
+      case scalar =>
+        List(renderScalarValue(scalar, src))
+
+    if outPort.tpe == FormosaType.Unit then return ""
+    (renderValue(outPort.tpe, outSrc) :+ """printf("\n");""").mkString("\n")

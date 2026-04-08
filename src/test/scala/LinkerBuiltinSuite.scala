@@ -131,3 +131,16 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     assert(result.succeeded, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "")
+
+  test("links and runs array literals and indexing in Main"):
+    val (outputDir, result) = linkProgram(
+      """### Flow: Main() -> result: int
+        |values = [4, 5, 6]
+        |result = values[1]
+        |""".stripMargin,
+      Map.empty
+    )
+
+    assert(result.succeeded, clues(result.stderr, result.stdout))
+    val output = Process(Seq(outputDir.resolve("main").toString)).!!
+    assertEquals(output, "5\n")

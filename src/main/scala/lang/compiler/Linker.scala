@@ -41,14 +41,12 @@ object LinkerContextValidator:
 
   private val mainFlowStructTypeInputValidator = new LinkerContextValidator:
     private def formatErrorMessage(port: Port): String =
-      s"""Main flow input '${port.name}' has struct type '${port.tpe}'.
-         |Struct-typed inputs are not supported for the Main flow.""".stripMargin
+      s"""Main flow input '${port.name}' has unsupported type '${port.tpe}'.
+         |Non-scalar CLI inputs are not supported for the Main flow.""".stripMargin
 
     override def validate(context: LinkerContext): List[LinkerValidationError] =
-      val structNames = context.structs.map(_.name).toSet
-
       context.flow.inputs.flatMap { port =>
-        if structNames.contains(port.tpe)
+        if !FormosaType.scalarTypes.contains(port.tpe)
         then Some(LinkerValidationError(formatErrorMessage(port)))
         else None
       }
@@ -62,93 +60,148 @@ object LinkerContextValidator:
 class Linker(clangPath: String = "clang"):
   private val providerRoot = Path.of("runtime", "providers")
 
+  /** Derives a stable C local variable name for one invocation in the legacy normalized backend. */
   private def invocationWireName(ref: InvocationRef): String =
     val identity = ref.callId.map(_.value).getOrElse(ref.callee)
     s"wire_${CGenerationPrompt.sanitizeName(identity)}"
 
+  /** Collects every callable invocation referenced recursively inside an endpoint expression tree. */
   private def endpointInvocations(endpoint: Endpoint): Set[InvocationRef] = endpoint match
     case Endpoint.Block(name, _, callId) => Set(InvocationRef(name, callId))
-    case Endpoint.StructLiteral(fields)  => fields.flatMap { case (_, value) => endpointInvocations(value) }.toSet
+    case Endpoint.Struct(fields)  => fields.flatMap { case (_, value) => endpointInvocations(value) }.toSet
     case Endpoint.Field(target, _)       => endpointInvocations(target)
+    case Endpoint.Array(items)    => items.flatMap(endpointInvocations).toSet
+    case Endpoint.Index(target, index)   => endpointInvocations(target) ++ endpointInvocations(index)
     case _                               => Set.empty
 
+  /** Resolves the output type of a block or compatibility-lowered sub-flow. */
   private def lookupCallableOutputType(
       name: String,
       blockDefs: Map[String, BlockDef],
       allFlows: Map[String, NormalizedFlow]
-  ): String =
+  ): FormosaType =
     blockDefs
       .get(name)
       .map(_.output.tpe)
       .orElse(allFlows.get(name).map(_.output.tpe))
       .getOrElse(sys.error(s"Unknown callable '$name' during endpoint type lookup"))
 
-  private def lookupStructFieldType(structType: String, fieldName: String, structMap: Map[String, StructDef]): String =
-    structMap
-      .get(structType)
-      .flatMap(_.fields.find(_.name == fieldName).map(_.tpe))
-      .getOrElse(sys.error(s"Struct '$structType' has no field '$fieldName'"))
+  private def lookupStructFieldType(structType: FormosaType, fieldName: String, structMap: Map[String, StructDef]): FormosaType =
+    structType match
+      case FormosaType.Named(name) =>
+        structMap
+          .get(name)
+          .flatMap(_.fields.find(_.name == fieldName).map(_.tpe))
+          .getOrElse(sys.error(s"Struct '$name' has no field '$fieldName'"))
+      case other =>
+        sys.error(s"Field access requires a struct type, got '${other.render}'")
 
+  /** Infers the concrete struct type of a compatibility-backend struct literal. */
   private def inferStructLiteralType(
       fields: List[(String, Endpoint)],
-      expectedType: Option[String],
-      flowInputTypes: Map[String, String],
+      expectedType: Option[FormosaType],
+      flowInputTypes: Map[String, FormosaType],
       blockDefs: Map[String, BlockDef],
       allFlows: Map[String, NormalizedFlow],
       structMap: Map[String, StructDef]
-  ): String =
+  ): FormosaType =
     def isCompatibleWith(structDef: StructDef): Boolean =
       val structFields = structDef.fields.map(_.name).toSet
       val literalFields = fields.map(_._1).toSet
       structFields == literalFields &&
       fields.forall { case (name, endpoint) =>
-        val fieldType = lookupStructFieldType(structDef.name, name, structMap)
+        val fieldType = lookupStructFieldType(FormosaType.Named(structDef.name), name, structMap)
         endpointType(endpoint, Some(fieldType), flowInputTypes, blockDefs, allFlows, structMap) == fieldType
       }
 
     expectedType match
-      case Some(tpe) if structMap.contains(tpe) =>
-        val structDef = structMap(tpe)
-        if !isCompatibleWith(structDef) then sys.error(s"Struct literal does not match expected type '$tpe'")
+      case Some(tpe @ FormosaType.Named(name)) if structMap.contains(name) =>
+        val structDef = structMap(name)
+        if !isCompatibleWith(structDef) then sys.error(s"Struct literal does not match expected type '${tpe.render}'")
         tpe
       case Some(tpe) =>
-        sys.error(s"Expected struct type for struct literal, got '$tpe'")
+        sys.error(s"Expected struct type for struct literal, got '${tpe.render}'")
       case None =>
         val matches = structMap.values.filter(isCompatibleWith).map(_.name).toList
         matches match
-          case only :: Nil => only
+          case only :: Nil => FormosaType.Named(only)
           case Nil =>
             val fieldNames = fields.map(_._1).mkString(", ")
             sys.error(s"Could not infer struct literal type from fields {$fieldNames}")
           case many =>
             sys.error(s"Struct literal is ambiguous between types: ${many.sorted.mkString(", ")}")
 
-  private def endpointType(
-      endpoint: Endpoint,
-      expectedType: Option[String],
-      flowInputTypes: Map[String, String],
+  /** Infers the concrete fixed-size array type of a compatibility-backend array literal. */
+  private def inferArrayLiteralType(
+      items: List[Endpoint],
+      expectedType: Option[FormosaType],
+      flowInputTypes: Map[String, FormosaType],
       blockDefs: Map[String, BlockDef],
       allFlows: Map[String, NormalizedFlow],
       structMap: Map[String, StructDef]
-  ): String = endpoint match
+  ): FormosaType.Array =
+    expectedType match
+      case Some(arrayType @ FormosaType.Array(elementType, size)) =>
+        if items.length != size then
+          sys.error(s"Array literal does not match expected type '${arrayType.render}': expected $size item(s), got ${items.length}")
+        items.foreach { item =>
+          val itemType = endpointType(item, Some(elementType), flowInputTypes, blockDefs, allFlows, structMap)
+          if itemType != elementType then
+            sys.error(s"Array literal element type mismatch: expected '${elementType.render}', got '${itemType.render}'")
+        }
+        arrayType
+      case Some(tpe) =>
+        sys.error(s"Expected array type for array literal, got '${tpe.render}'")
+      case None =>
+        if items.isEmpty then sys.error("Could not infer empty array literal type without an expected type")
+        val elementType = endpointType(items.head, None, flowInputTypes, blockDefs, allFlows, structMap)
+        items.tail.foreach { item =>
+          val itemType = endpointType(item, Some(elementType), flowInputTypes, blockDefs, allFlows, structMap)
+          if itemType != elementType then
+            sys.error(s"Array literal elements must share one type, got '${elementType.render}' and '${itemType.render}'")
+        }
+        FormosaType.Array(elementType, items.length)
+
+  /** Computes the semantic type of an endpoint expression in the compatibility backend. */
+  private def endpointType(
+      endpoint: Endpoint,
+      expectedType: Option[FormosaType],
+      flowInputTypes: Map[String, FormosaType],
+      blockDefs: Map[String, BlockDef],
+      allFlows: Map[String, NormalizedFlow],
+      structMap: Map[String, StructDef]
+  ): FormosaType = endpoint match
     case Endpoint.In(port) =>
       flowInputTypes.getOrElse(port, sys.error(s"Unknown input port '$port'"))
     case Endpoint.Const(value) =>
       literalType(value)
     case Endpoint.Block(name, _, _) =>
       lookupCallableOutputType(name, blockDefs, allFlows)
-    case Endpoint.StructLiteral(fields) =>
+    case Endpoint.Struct(fields) =>
       inferStructLiteralType(fields, expectedType, flowInputTypes, blockDefs, allFlows, structMap)
+    case Endpoint.Array(items) =>
+      inferArrayLiteralType(items, expectedType, flowInputTypes, blockDefs, allFlows, structMap)
     case Endpoint.Field(target, fieldName) =>
       val structType = endpointType(target, None, flowInputTypes, blockDefs, allFlows, structMap)
       lookupStructFieldType(structType, fieldName, structMap)
+    case Endpoint.Index(target, index) =>
+      if endpointType(index, Some(FormosaType.Int32), flowInputTypes, blockDefs, allFlows, structMap) != FormosaType.Int32 then
+        sys.error("Array index must be int")
+      endpointType(target, None, flowInputTypes, blockDefs, allFlows, structMap) match
+        case FormosaType.Array(elementType, _) => elementType
+        case other                             => sys.error(s"Indexing requires an array type, got '${other.render}'")
     case Endpoint.Out(port) =>
       sys.error(s"OUT.$port cannot be used as a source expression")
 
+  /** Renders an endpoint expression to C source for the compatibility backend.
+    *
+    * Arrays are emitted as wrapper-typedef compound literals and indexed through their `.data[...]` field to mirror the
+    * representation used by structured code generation and validation.
+    */
   private def renderEndpointSource(
       endpoint: Endpoint,
-      expectedType: Option[String],
-      flowInputTypes: Map[String, String],
+      expectedType: Option[FormosaType],
+      flowInputTypes: Map[String, FormosaType],
       blockDefs: Map[String, BlockDef],
       allFlows: Map[String, NormalizedFlow],
       structMap: Map[String, StructDef]
@@ -159,10 +212,11 @@ class Linker(clangPath: String = "clang"):
       literalToC(value)
     case Endpoint.Block(src, _, callId) =>
       invocationWireName(InvocationRef(src, callId))
-    case Endpoint.StructLiteral(fields) =>
+    case Endpoint.Struct(fields) =>
       val structType = inferStructLiteralType(fields, expectedType, flowInputTypes, blockDefs, allFlows, structMap)
       val fieldValues = fields.toMap
-      val initializers = structMap(structType).fields
+      val structName = structType.asInstanceOf[FormosaType.Named].name
+      val initializers = structMap(structName).fields
         .map { field =>
           val rendered = renderEndpointSource(
             fieldValues.getOrElse(field.name, sys.error(s"Missing struct literal field '${field.name}'")),
@@ -175,33 +229,51 @@ class Linker(clangPath: String = "clang"):
           s".${field.name} = $rendered"
         }
         .mkString(", ")
-      s"(($structType){ $initializers })"
+      s"(($structName){ $initializers })"
+    case Endpoint.Array(items) =>
+      val arrayType = inferArrayLiteralType(items, expectedType, flowInputTypes, blockDefs, allFlows, structMap)
+      val renderedItems = items.map(item => renderEndpointSource(item, Some(arrayType.elementType), flowInputTypes, blockDefs, allFlows, structMap)).mkString(", ")
+      s"((${arrayTypeName(arrayType)}){ .data = { $renderedItems } })"
     case Endpoint.Field(target, name) =>
       val targetType = endpointType(target, None, flowInputTypes, blockDefs, allFlows, structMap)
       s"(${renderEndpointSource(target, Some(targetType), flowInputTypes, blockDefs, allFlows, structMap)}).$name"
+    case Endpoint.Index(target, index) =>
+      val targetType = endpointType(target, None, flowInputTypes, blockDefs, allFlows, structMap)
+      targetType match
+        case arrayType: FormosaType.Array =>
+          s"(${renderEndpointSource(target, Some(arrayType), flowInputTypes, blockDefs, allFlows, structMap)}).data[${renderEndpointSource(index, Some(FormosaType.Int32), flowInputTypes, blockDefs, allFlows, structMap)}]"
+        case other =>
+          sys.error(s"Indexing requires an array type, got '${other.render}'")
     case Endpoint.Out(port) =>
       sys.error(s"OUT.$port cannot be used as a source expression")
 
   def link(context: LinkerContext): CompileResult =
     Files.createDirectories(context.outputDir)
 
-    val structNames = context.structs.map(_.name).toSet
     val structMap = context.structs.map(s => s.name -> s).toMap
+    val allProgramTypes =
+      context.structs.flatMap(_.fields.map(_.tpe)) ++
+        context.blockDefs.values.flatMap(b => b.inputs.map(_.tpe) :+ b.output.tpe) ++
+        context.builtinDefs.values.flatMap(b => b.inputs.map(_.tpe) :+ b.output.tpe) ++
+        context.allFlows.values.flatMap(f => f.inputs.map(_.tpe) :+ f.output.tpe) ++
+        context.flow.inputs.map(_.tpe) :+ context.flow.output.tpe
+    val needsTypesHeader =
+      context.structs.nonEmpty || FormosaType.collectArrayTypes(allProgramTypes).nonEmpty
 
-    // Validate Main flow has no struct-typed inputs (no CLI JSON parsing).
+    // Validate Main flow has no non-scalar typed inputs (no CLI composite parsing).
     context.flow.inputs.foreach { p =>
-      if structNames.contains(p.tpe) then
+      if !FormosaType.scalarTypes.contains(p.tpe) then
         sys.error(
-          s"Main flow input '${p.name}' has struct type '${p.tpe}'. " +
-            "Struct-typed inputs are not supported for the Main flow."
+          s"Main flow input '${p.name}' has unsupported type '${p.tpe}'. " +
+            "Non-scalar inputs are not supported for the Main flow."
         )
     }
 
-    // Write shared types header if there are any structs.
+    // Write shared types header if there are any structs or array wrapper types.
     val typesHeader = context.outputDir.resolve("types.h")
-    Files.writeString(typesHeader, SourceTemplateEngine.renderTypesHeader(context.structs))
-
-    val includeTypes = if context.structs.nonEmpty then "#include \"types.h\"\n" else ""
+    val renderedTypesHeader = SourceTemplateEngine.renderTypesHeader(context.structs, allProgramTypes)
+    Files.writeString(typesHeader, renderedTypesHeader)
+    val includeTypes = if needsTypesHeader then "#include \"types.h\"\n" else ""
 
     val referencedCallees =
       OrderedFlow.getCalleeNames(context.flow) ++ context.allFlows.values.flatMap(OrderedFlow.getCalleeNames)
@@ -249,10 +321,10 @@ class Linker(clangPath: String = "clang"):
     val mainFile = context.outputDir.resolve(s"${context.binaryName}_main.c")
     Files.writeString(mainFile, mainC)
 
-    // Write block source files. When structs are present, strip the inline typedef text that was
-    // embedded during validation (so it does not conflict with the shared types.h) and replace the
-    // stdint.h include with types.h (which itself includes stdint.h).
-    val inlineTypedefs = SourceTemplateEngine.renderStructTypedefs(context.structs)
+    // Write block source files. When structs or arrays are present, strip the inline typedef text that was embedded
+    // during validation (so it does not conflict with the shared types.h) and replace the stdint.h include with
+    // types.h (which itself includes stdint.h).
+    val inlineTypedefs = SourceTemplateEngine.renderStructTypedefs(context.structs, allProgramTypes)
     val blockFiles = context.blockSources.map { case (name, src) =>
       val file = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}.c")
       val content =
@@ -304,7 +376,7 @@ class Linker(clangPath: String = "clang"):
 
     val outPort = flow.output
     val outSrc =
-      if outPort.tpe == "unit" then ""
+      if outPort.tpe == FormosaType.Unit then ""
       else
         flow.wires
           .collectFirst {
@@ -327,7 +399,7 @@ class Linker(clangPath: String = "clang"):
       includeTypes: String
   ): String =
     val cName = CGenerationPrompt.sanitizeName(flow.name)
-    val returnType = mapType(flow.output.tpe, structNames)
+    val returnType = mapType(flow.output.tpe)
     val params = SourceTemplateEngine.getFlowParams(structNames, flow)
     val invocations = topologicalOrder(flow)
     val externs = SourceTemplateEngine.externDecls(invocations.map(_.callee).distinct, blockDefs, allFlows, structNames)
@@ -335,7 +407,7 @@ class Linker(clangPath: String = "clang"):
     val calls = callSection(invocations, flow, blockDefs, allFlows, structNames, structMap)
 
     val returnSrc: Option[String] =
-      if flow.output.tpe == "unit" then None
+      if flow.output.tpe == FormosaType.Unit then None
       else
         flow.wires
           .collectFirst { case Wire(source, Endpoint.Out(_)) =>
@@ -358,13 +430,13 @@ class Linker(clangPath: String = "clang"):
     invocations
       .flatMap { invocation =>
         val name = invocation.callee
-        val calleeOpt: Option[(List[lang.Port], String)] = blockDefs.get(name) match
+        val calleeOpt: Option[(List[lang.Port], FormosaType)] = blockDefs.get(name) match
           case Some(bd) => Some((bd.inputs, bd.output.tpe))
           case None     => allFlows.get(name).map(sf => (sf.inputs, sf.output.tpe))
 
         calleeOpt.map { case (calleeInputs, retTpe) =>
           val cName = CGenerationPrompt.sanitizeName(name)
-          val retType = mapType(retTpe, structNames)
+          val retType = mapType(retTpe)
           val wireName = invocationWireName(invocation)
           val args = calleeInputs
             .map { port =>

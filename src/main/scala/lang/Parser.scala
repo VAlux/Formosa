@@ -12,6 +12,10 @@ private object RawFlowExpr:
   final case class Call(callee: String, args: List[RawFlowExpr]) extends RawFlowExpr
   final case class Field(target: RawFlowExpr, name: String) extends RawFlowExpr
   final case class StructLiteral(fields: List[(String, RawFlowExpr)]) extends RawFlowExpr
+  /** Source array literal before contextual type inference has assigned a concrete fixed-size array type. */
+  final case class ArrayLiteral(items: List[RawFlowExpr]) extends RawFlowExpr
+  /** Source postfix indexing operation before it is lowered into the typed flow AST. */
+  final case class Index(target: RawFlowExpr, index: RawFlowExpr) extends RawFlowExpr
   final case class Do(region: RawFlowRegion) extends RawFlowExpr
   final case class IfThenElse(cond: RawFlowExpr, thenBranch: RawFlowExpr, elseBranch: RawFlowExpr) extends RawFlowExpr
   final case class Yield(expr: RawFlowExpr) extends RawFlowExpr
@@ -73,7 +77,24 @@ object Parser:
   private def ident[$: P]: P[String] =
     P(CharsWhileIn("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_").!)
 
-  private def typeName[$: P]: P[String] = P(ident)
+  /** Parses any source type expression, including recursive array syntax like `[int: 16]`. */
+  private def typeName[$: P]: P[FormosaType] = P(arrayType | ident.map(toNamedOrScalarType))
+
+  /** Maps source type tokens to builtin semantic types, falling back to named program-defined types. */
+  private def toNamedOrScalarType(name: String): FormosaType = name match
+    case "int"    => FormosaType.Int32
+    case "long"   => FormosaType.Int64
+    case "float"  => FormosaType.Float32
+    case "double" => FormosaType.Float64
+    case "string" => FormosaType.String
+    case "bool"   => FormosaType.Bool
+    case "unit"   => FormosaType.Unit
+    case other    => FormosaType.Named(other)
+
+  /** Parses the fixed-size array type syntax `[elementType: size]`. */
+  private def arrayType[$: P]: P[FormosaType] =
+    P("[" ~ ws.rep ~ typeName ~ ws.rep ~ ":" ~ ws.rep ~ CharIn("0-9").rep(1).!.map(_.toInt) ~ ws.rep ~ "]")
+      .map(FormosaType.Array(_, _))
 
   private def capabilityName[$: P]: P[String] =
     P((ident ~ ("." ~ ident).rep).!).map(_.trim)
@@ -140,6 +161,17 @@ object Parser:
         ws.rep ~ "}"
     ).map(RawFlowExpr.StructLiteral.apply)
 
+  /** Parses a source array literal. The concrete array type is inferred later from context or element values. */
+  private def arrayLiteralExpr[$: P]: P[RawFlowExpr] =
+    P(
+      "[" ~ ws.rep ~
+        (flowExpr ~ (ws.rep ~ "," ~ ws.rep ~ flowExpr).rep).?.map {
+          case None            => Nil
+          case Some((h, tail)) => h :: tail.toList
+        } ~
+        ws.rep ~ "]"
+    ).map(RawFlowExpr.ArrayLiteral.apply)
+
   private def parenExpr[$: P]: P[RawFlowExpr] =
     P("(" ~ ws.rep ~ flowExpr ~ ws.rep ~ ")")
 
@@ -151,6 +183,7 @@ object Parser:
         numberLiteral.map(RawFlowExpr.Literal.apply) |
         stringLiteral.map(s => RawFlowExpr.Literal(FlowLiteral.Str(s))) |
         structLiteralExpr |
+        arrayLiteralExpr |
         parenExpr |
         varExpr
     )
@@ -168,12 +201,23 @@ object Parser:
   private def recurExpr[$: P]: P[RawFlowExpr] =
     P("recur" ~ ws.rep ~ exprList).map(RawFlowExpr.Recur.apply)
 
-  private def flowExpr[$: P]: P[RawFlowExpr] =
-    P(yieldExpr | recurExpr | ifExpr | (primaryExpr ~ (ws.rep ~ "." ~ ws.rep ~ ident).rep).map { case (base, fields) =>
-      fields.foldLeft(base) { (target, fieldName) =>
-        RawFlowExpr.Field(target, fieldName)
+  private sealed trait RawPostfix
+  private object RawPostfix:
+    final case class Field(name: String) extends RawPostfix
+    final case class Index(expr: RawFlowExpr) extends RawPostfix
+
+  /** Parses left-associative field access and zero-based indexing chains such as `state.items[0].x`. */
+  private def postfixExpr[$: P]: P[RawFlowExpr] =
+    P(primaryExpr ~ ((ws.rep ~ "." ~ ws.rep ~ ident).map(RawPostfix.Field.apply) | (ws.rep ~ "[" ~ ws.rep ~ flowExpr ~ ws.rep ~ "]").map(RawPostfix.Index.apply)).rep)
+      .map { case (base, postfixes) =>
+        postfixes.foldLeft(base) {
+          case (target, RawPostfix.Field(fieldName)) => RawFlowExpr.Field(target, fieldName)
+          case (target, RawPostfix.Index(indexExpr)) => RawFlowExpr.Index(target, indexExpr)
+        }
       }
-    })
+
+  private def flowExpr[$: P]: P[RawFlowExpr] =
+    P(yieldExpr | recurExpr | ifExpr | postfixExpr)
 
   private def inlineFlowExpr[$: P]: P[RawFlowExpr] =
     P(flowExpr ~ End)
@@ -200,7 +244,7 @@ object Parser:
     * `(Some(name), tpe)` or `(None, tpe)` respectively. When the name is absent the block name is used as the output
     * port name.
     */
-  private def outputSpec[$: P]: P[(Option[String], String)] =
+  private def outputSpec[$: P]: P[(Option[String], FormosaType)] =
     P((ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName).map((n, t) => (Some(n), t)) | typeName.map(t => (None, t)))
 
   /** Splits `s` on commas that are at brace/bracket depth 0, allowing JSON objects as argument values. */
@@ -262,14 +306,19 @@ object Parser:
       (name, inputs, Port(optOutName.getOrElse(name), tpe))
     }
 
-  /** Matches a single non-blank, non-heading, non-bullet line. Used to collect the free-prose description that follows
-    * a block heading.
+  /** Matches a single description line for a block/effect/builtin section.
+    *
+    * This intentionally accepts prose bullet lines so instruction lists remain part of the parsed description and
+    * therefore affect crystallization digests. Only example bullets of the form `- ... == ...` are excluded here and
+    * captured by [[exampleRawLine]] instead.
     */
   private def descLine[$: P]: P[String] =
-    P(!("###") ~ !("@") ~ !("\n") ~ !(ws.rep ~ "-") ~ CharsWhile(_ != '\n').! ~ nl)
+    P(!("###") ~ !("@") ~ !("\n") ~ CharsWhile(_ != '\n').! ~ nl)
       .map(_.trim)
+      .filter(line => !(line.startsWith("-") && line.contains("==")))
       .filter(_.nonEmpty)
 
+  /** Accepts either a captured description line or a blank separator line inside a description paragraph. */
   private def descOrBlank[$: P]: P[Option[String]] =
     P(descLine.map(Some(_)) | nl.map(_ => None))
 
@@ -364,7 +413,7 @@ object Parser:
         BlockDef(
           name,
           inputs,
-          Port("_", "unit"),
+          Port("_", FormosaType.Unit),
           desc,
           Nil,
           isEffect = true,
@@ -721,7 +770,10 @@ object Parser:
         FlowExpr.IfThenElse(lowerExpr(cond), lowerExpr(thenBranch), lowerExpr(elseBranch))
       case RawFlowExpr.StructLiteral(fields) =>
         FlowExpr.StructLiteral(fields.map { case (name, value) => name -> lowerExpr(value) })
+      case RawFlowExpr.ArrayLiteral(items) =>
+        FlowExpr.ArrayLiteral(items.map(lowerExpr))
       case RawFlowExpr.Field(target, name) => FlowExpr.Field(lowerExpr(target), name)
+      case RawFlowExpr.Index(target, index) => FlowExpr.Index(lowerExpr(target), lowerExpr(index))
       case RawFlowExpr.Call(calleeName, args) =>
         nextCallIdx += 1
         val callId = callIdFor(raw.name, nextCallIdx - 1, calleeName)
@@ -777,19 +829,14 @@ object Parser:
           lowerSurfaceBlock(
             raw.surfaceStatements,
             Nil,
-            if raw.output.tpe == "unit" then FlowExpr.Literal(FlowLiteral.Unit) else FlowExpr.Var(raw.output.name)
+            if raw.output.tpe == FormosaType.Unit then FlowExpr.Literal(FlowLiteral.Unit) else FlowExpr.Var(raw.output.name)
           )
-        if raw.output.tpe == "unit" then List(FlowStmt.Discard(FlowExpr.Do(region)))
+        if raw.output.tpe == FormosaType.Unit then List(FlowStmt.Discard(FlowExpr.Do(region)))
         else List(FlowStmt.Let(FlowBinding(raw.output.name, FlowExpr.Do(region))))
       else
         raw.surfaceStatements.collect { case bind: RawFlowSurfaceStmt.Bind => lowerCoreBind(bind) }
 
     Flow(raw.name, raw.inputs, raw.output, statements.toList, raw.declaredEffects, raw.exactEffects)
-
-  private val scalarTypes = Set("int", "long", "float", "double", "string", "bool", "unit")
-
-  private def isKnownType(t: String, structNames: Set[String]): Boolean =
-    scalarTypes.contains(t) || structNames.contains(t)
 
   /** Extracts `@import` paths declared at the top of the source (before any `##`/`###` definitions).
     * Blank lines between directives are tolerated; scanning stops at the first non-blank, non-import line.
@@ -827,7 +874,7 @@ object Parser:
     // Validate struct field types in declaration order (no forward refs inside structs).
     structs.foldLeft(Set.empty[String]) { (knownSoFar, s) =>
       s.fields.foreach { f =>
-        if !isKnownType(f.tpe, knownSoFar) then
+        if !FormosaType.isKnownType(f.tpe, knownSoFar) then
           sys.error(s"Unknown type '${f.tpe}' in struct '${s.name}.${f.name}'")
       }
       knownSoFar + s.name
@@ -838,23 +885,23 @@ object Parser:
     // Validate block port types.
     blocks.foreach { b =>
       b.inputs.foreach { p =>
-        if p.tpe == "unit" then
+        if p.tpe == FormosaType.Unit then
           sys.error(s"'unit' is not a valid input type in block '${b.name}.${p.name}'")
-        if !isKnownType(p.tpe, structNames) then
+        if !FormosaType.isKnownType(p.tpe, structNames) then
           sys.error(s"Unknown type '${p.tpe}' in block '${b.name}'")
       }
-      if !isKnownType(b.output.tpe, structNames) then
+      if !FormosaType.isKnownType(b.output.tpe, structNames) then
         sys.error(s"Unknown type '${b.output.tpe}' in block '${b.name}'")
     }
 
     builtins.foreach { builtin =>
       builtin.inputs.foreach { p =>
-        if p.tpe == "unit" then
+        if p.tpe == FormosaType.Unit then
           sys.error(s"'unit' is not a valid input type in builtin '${builtin.name}.${p.name}'")
-        if !isKnownType(p.tpe, structNames) then
+        if !FormosaType.isKnownType(p.tpe, structNames) then
           sys.error(s"Unknown type '${p.tpe}' in builtin '${builtin.name}'")
       }
-      if !isKnownType(builtin.output.tpe, structNames) then
+      if !FormosaType.isKnownType(builtin.output.tpe, structNames) then
         sys.error(s"Unknown type '${builtin.output.tpe}' in builtin '${builtin.name}'")
       if builtin.provider.isBlank then
         sys.error(s"Builtin '${builtin.name}' must declare a non-empty @provider")
@@ -885,8 +932,13 @@ object Parser:
       case FlowExpr.Var(_) | FlowExpr.Literal(_) => ()
       case FlowExpr.StructLiteral(fields) =>
         fields.foreach { case (_, value) => validateExpr(value, flowName, visibleFlows, insideLoop) }
+      case FlowExpr.ArrayLiteral(items) =>
+        items.foreach(validateExpr(_, flowName, visibleFlows, insideLoop))
       case FlowExpr.Field(target, _) =>
         validateExpr(target, flowName, visibleFlows, insideLoop)
+      case FlowExpr.Index(target, index) =>
+        validateExpr(target, flowName, visibleFlows, insideLoop)
+        validateExpr(index, flowName, visibleFlows, insideLoop)
       case FlowExpr.Call(_, calleeName, args) =>
         if calleeName.equalsIgnoreCase("Main") then
           sys.error(s"Flow 'Main' cannot be called from flow '$flowName'")
@@ -953,8 +1005,12 @@ object Parser:
       case FlowExpr.Var(_) | FlowExpr.Literal(_) => EffectSet.empty
       case FlowExpr.StructLiteral(fields) =>
         fields.foldLeft(EffectSet.empty) { case (acc, (_, value)) => acc ++ inferExprEffects(value, visibleFlowEffects) }
+      case FlowExpr.ArrayLiteral(items) =>
+        items.foldLeft(EffectSet.empty)((acc, item) => acc ++ inferExprEffects(item, visibleFlowEffects))
       case FlowExpr.Field(target, _) =>
         inferExprEffects(target, visibleFlowEffects)
+      case FlowExpr.Index(target, index) =>
+        inferExprEffects(target, visibleFlowEffects) ++ inferExprEffects(index, visibleFlowEffects)
       case FlowExpr.Call(_, calleeName, args) =>
         val calleeEffects =
           blockMap.get(calleeName).map(_.effectiveEffects)
@@ -1023,13 +1079,13 @@ object Parser:
     // Validate flow port types.
     flowsWithEffects.foreach { f =>
       f.inputs.foreach { p =>
-        if p.tpe == "unit" then
+        if p.tpe == FormosaType.Unit then
           sys.error(s"'unit' is not a valid input type in flow '${f.name}.${p.name}'")
-        if !isKnownType(p.tpe, structNames) then
+        if !FormosaType.isKnownType(p.tpe, structNames) then
           sys.error(s"Unknown type '${p.tpe}' in flow '${f.name}'")
       }
       List(f.output).foreach { p =>
-        if !isKnownType(p.tpe, structNames) then
+        if !FormosaType.isKnownType(p.tpe, structNames) then
           sys.error(s"Unknown type '${p.tpe}' in flow '${f.name}'")
       }
     }

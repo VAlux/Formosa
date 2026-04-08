@@ -234,6 +234,20 @@ Structs are supported as named product types:
 
 Struct-typed values can be passed between blocks and flows. Struct-typed CLI inputs to `Main` are not supported yet.
 
+Fixed-size homogeneous arrays are also supported:
+
+```markdown
+## Struct: SnakeState
+
+- segments: [int: 16]
+
+### Flow: Main() -> result: int
+values = [4, 5, 6]
+result = values[1]
+```
+
+Array values can be passed between blocks and flows, indexed with zero-based `[]`, and rendered in examples as JSON arrays. Non-scalar CLI inputs to `Main` are still not supported.
+
 ## CLI usage
 
 ```bash

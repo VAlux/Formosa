@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-04-08
+
+### Fixed-size arrays and snake-state cleanup
+
+Formosa now supports fixed-size homogeneous arrays as first-class value types using `[type: size]` syntax. Arrays can appear in struct fields, block/builtin/flow ports, literals, and indexed expressions, and are lowered through the full parser → ordered IR → structured C → linker pipeline. The `console-snake` example can now model the snake body as one array field instead of sixteen separate positional fields.
+
+#### Added
+- fixed-size array type syntax such as `[int: 16]`
+- array literals such as `[1, 2, 3]`
+- zero-based indexing syntax such as `values[1]`
+- parser/model/codegen/linker tests covering array types, literals, indexing, and end-to-end execution
+
+#### Changed
+- `lang/FormosaProgramModel.scala` — introduced `FormosaType` plus array-aware AST/IR nodes for array literals and indexing
+- `lang/Parser.scala` — added recursive type parsing for arrays, array literal parsing, and postfix indexing parsing
+- `lang/FlowNormalizer.scala` — normalized array literals and indexing into the ordered IR and compatibility endpoints
+- `lang/FormosaTypeMapping.scala` — generalized type mapping, JSON example rendering, CLI type handling, and C type naming for array wrapper types
+- `lang/source/SourceTemplateEngine.scala` — emits array wrapper typedefs, array-aware signatures, and composite output rendering
+- `lang/compiler/StructuredFlowCGenerator.scala` — added array type inference, array literal emission, indexing emission, and local array typedef header generation
+- `lang/compiler/Linker.scala` — made composite-type handling array-aware and ensured generated programs include array typedef headers when needed
+- `lang/compiler/LLMCompiler.scala`, `prompt/CGenerationPrompt.scala` — threaded array typedefs through block prompting and validation harness generation
+- `README.md` — documented fixed-size array syntax and examples
+- `examples/console-snake.md` — replaced `p0` through `p15` with `segments: [int: 16]` and updated the game-state/rendering specs to describe indexed array semantics
+
+#### Fixed
+- edits to bullet-list specification text inside effect/block descriptions now affect the parsed `BlockDef` and therefore invalidate the crystallization cache correctly
+- effect specs like `renderGame` in `examples/console-snake.md` no longer appear “definition unchanged” when only non-example bullet prose changed
+
+#### Verification
+```bash
+sbt test
+# Passed: Total 128, Failed 0, Errors 0, Passed 128
+
+sbt "testOnly ParserSuite"
+# Passed: Total 106, Failed 0, Errors 0, Passed 106
+```
+
 ## 2026-04-07
 
 ### Expression-oriented flows, effect capabilities, builtins, and runtime providers

@@ -1,7 +1,7 @@
 package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
-import lang.{BlockDef, StructDef}
+import lang.{BlockDef, FormosaType, StructDef}
 import lang.FormosaTypeMapping.*
 import lang.source.SourceTemplateEngine
 import logging.Logger
@@ -14,6 +14,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
 
   private val maxAttempts = 10
 
+  /** Generates and validates C for one block specification, retrying with compiler feedback when needed. */
   def generate(
       block: BlockDef,
       structs: List[StructDef] = Nil,
@@ -21,7 +22,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
   )(using ExecutionContext): Future[String] =
     Future {
       val systemPrompt =
-        if block.output.tpe == "unit" then CGenerationPrompt.renderSystemForEffect
+        if block.output.tpe == FormosaType.Unit then CGenerationPrompt.renderSystemForEffect
         else CGenerationPrompt.renderSystem
       val sys  = ChatMessage("system", systemPrompt)
       val user = ChatMessage("user", CGenerationPrompt.renderUser(block, structs))
@@ -70,6 +71,11 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
         :+ ChatMessage("user", CGenerationPrompt.renderRetry(code, failures, structs))
       retry(block, structs, nextMessages, attempt + 1, buildDir)
 
+  /** Builds the per-block C validation harness used to check crystallized output against markdown examples.
+    *
+    * Struct and array typedefs are inlined here so the harness matches the exact type surface that was shown to the
+    * model during generation.
+    */
   private def buildValidationHarness(
       block: BlockDef,
       _fnSource: String,
@@ -78,10 +84,12 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
     val structNames = structMap.keySet
     val cName   = CGenerationPrompt.sanitizeName(block.name)
     val params  = SourceTemplateEngine.getBlockParams(block, structNames)
-    val retType = mapType(block.output.tpe, structNames)
+    val retType = mapType(block.output.tpe)
     val outTpe  = block.output.tpe
-    val isStruct = structMap.contains(outTpe)
-    val isString = outTpe == "string"
+    val isStruct = outTpe match
+      case FormosaType.Named(name) => structMap.contains(name)
+      case _                       => false
+    val isString = outTpe == FormosaType.String
 
     val tests = block.examples.zipWithIndex
       .map { case (ex, i) =>
@@ -91,11 +99,11 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
           .mkString(", ")
 
         if isStruct then
-          val sd = structMap(outTpe)
+          val sd = structMap(outTpe.asInstanceOf[FormosaType.Named].name)
           val expected = jsonToCLiteral(outTpe, ex.value, structMap)
           val fieldConds = sd.fields
             .map { f =>
-              if f.tpe == "string" then s"""strcmp(got.${f.name}, exp.${f.name}) != 0"""
+              if f.tpe == FormosaType.String then s"""strcmp(got.${f.name}, exp.${f.name}) != 0"""
               else s"got.${f.name} != exp.${f.name}"
             }
             .mkString(" || ")
@@ -117,19 +125,22 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       if block.examples.isEmpty then ""
       else "\n  if (failed) return 1;\n  printf(\"OK\");"
 
-    val structTypedefs = SourceTemplateEngine.renderStructTypedefs(structMap.values.toList.sortBy(_.name))
+    val structTypedefs =
+      SourceTemplateEngine.renderStructTypedefs(structMap.values.toList.sortBy(_.name), block.inputs.map(_.tpe) :+ block.output.tpe)
     val extraIncludes  = if isString || isStruct then "#include <string.h>" else ""
     SourceTemplateEngine.renderValidationHarness(structTypedefs, extraIncludes, retType, cName, params, decl, tests, check)
 
+  /** Renders the include/typedef preamble prepended to an LLM-generated block implementation. */
   private def blockPreamble(block: BlockDef, structs: List[StructDef]): String =
     val allTypes    = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
-    val needsString = allTypes.contains("string") || structs.nonEmpty
-    val isEffect    = block.output.tpe == "unit"
+    val needsString = allTypes.contains(FormosaType.String) || structs.nonEmpty
+    val isEffect    = block.output.tpe == FormosaType.Unit
     val stdioInclude  = if isEffect then "#include <stdio.h>\n" else ""
     val stringInclude = if needsString then "#include <string.h>\n" else ""
-    val structTypedefs = SourceTemplateEngine.renderStructTypedefs(structs)
+    val structTypedefs = SourceTemplateEngine.renderStructTypedefs(structs, allTypes)
     SourceTemplateEngine.renderBlockPreamble(stdioInclude + stringInclude, structTypedefs)
 
+  /** Strips markdown fences and reasoning tags from model output before C compilation. */
   private def sanitizeC(s: String): String =
     s.replaceAll("(?s)```c\\s*", "")
       .replaceAll("(?s)```\\s*", "")

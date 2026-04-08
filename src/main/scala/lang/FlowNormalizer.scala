@@ -49,6 +49,11 @@ object FlowNormalizer:
         reservedNames += candidate
         candidate
 
+    /** Normalizes an expression that must become an [[OrderedAtom]].
+      *
+      * Compound value-producing expressions such as calls, `if`, `do`, and `loop` are hoisted into temporaries so the
+      * resulting ordered IR stays in ANF-like form.
+      */
     def normalizeAtom(expr: FlowExpr, env: Map[String, String]): (List[OrderedStmt], OrderedAtom) = expr match
       case FlowExpr.Var(name) =>
         (Nil, OrderedAtom.Var(env.getOrElse(name, name)))
@@ -60,10 +65,21 @@ object FlowNormalizer:
             val (valueStmts, atom) = normalizeAtom(value, env)
             (stmts ++ valueStmts, acc :+ (name -> atom))
           }
-        (prefix, OrderedAtom.StructLiteral(normalizedFields))
+        (prefix, OrderedAtom.Struct(normalizedFields))
       case FlowExpr.Field(target, name) =>
         val (prefix, normalizedTarget) = normalizeAtom(target, env)
         (prefix, OrderedAtom.Field(normalizedTarget, name))
+      case FlowExpr.ArrayLiteral(items) =>
+        val (prefix, normalizedItems) =
+          items.foldLeft((List.empty[OrderedStmt], List.empty[OrderedAtom])) { case ((stmts, acc), item) =>
+            val (itemStmts, atom) = normalizeAtom(item, env)
+            (stmts ++ itemStmts, acc :+ atom)
+          }
+        (prefix, OrderedAtom.Array(normalizedItems))
+      case FlowExpr.Index(target, index) =>
+        val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
+        val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
+        (targetPrefix ++ indexPrefix, OrderedAtom.Index(normalizedTarget, normalizedIndex))
       case FlowExpr.Call(_, _, _) | FlowExpr.Do(_) | FlowExpr.IfThenElse(_, _, _) | FlowExpr.Loop(_, _) =>
         val (prefix, value) = normalizeValue(expr, env)
         val tempName = freshTemp()
@@ -101,6 +117,7 @@ object FlowNormalizer:
         val (prefix, value) = normalizeValue(other, env)
         OrderedRegion(prefix, value)
 
+    /** Normalizes a source expression into an ordered value plus any leading statements needed to evaluate it. */
     def normalizeValue(expr: FlowExpr, env: Map[String, String]): (List[OrderedStmt], OrderedValue) = expr match
       case FlowExpr.Var(name) =>
         (Nil, OrderedValue.Atom(OrderedAtom.Var(env.getOrElse(name, name))))
@@ -112,10 +129,21 @@ object FlowNormalizer:
             val (valueStmts, atom) = normalizeAtom(value, env)
             (stmts ++ valueStmts, acc :+ (name -> atom))
           }
-        (prefix, OrderedValue.Atom(OrderedAtom.StructLiteral(normalizedFields)))
+        (prefix, OrderedValue.Atom(OrderedAtom.Struct(normalizedFields)))
       case FlowExpr.Field(target, name) =>
         val (prefix, normalizedTarget) = normalizeAtom(target, env)
         (prefix, OrderedValue.Atom(OrderedAtom.Field(normalizedTarget, name)))
+      case FlowExpr.ArrayLiteral(items) =>
+        val (prefix, normalizedItems) =
+          items.foldLeft((List.empty[OrderedStmt], List.empty[OrderedAtom])) { case ((stmts, acc), item) =>
+            val (itemStmts, atom) = normalizeAtom(item, env)
+            (stmts ++ itemStmts, acc :+ atom)
+          }
+        (prefix, OrderedValue.Atom(OrderedAtom.Array(normalizedItems)))
+      case FlowExpr.Index(target, index) =>
+        val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
+        val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
+        (targetPrefix ++ indexPrefix, OrderedValue.Atom(OrderedAtom.Index(normalizedTarget, normalizedIndex)))
       case FlowExpr.Call(callId, callee, args) =>
         val (prefix, normalizedArgs) =
           args.foldLeft((List.empty[OrderedStmt], List.empty[OrderedAtom])) { case ((stmts, acc), arg) =>
@@ -140,7 +168,7 @@ object FlowNormalizer:
         val (condPrefix, condAtom) = normalizeAtom(cond, env)
         val thenRegion = normalizeExprAsRegion(thenBranch, env)
         val elseRegion = normalizeExprAsRegion(elseBranch, env)
-        (condPrefix, OrderedValue.IfThenElse(condAtom, thenRegion, elseRegion))
+        (condPrefix, OrderedValue.Condition(condAtom, thenRegion, elseRegion))
       case FlowExpr.Loop(bindings, body) =>
         val (prefix, orderedBindings, loopEnv) =
           bindings.foldLeft((List.empty[OrderedStmt], List.empty[OrderedLoopBinding], env)) {
@@ -183,10 +211,14 @@ object FlowNormalizer:
         varToEndpoint.getOrElse(name, sys.error(s"Undefined variable '$name' in flow '${flow.name}'"))
       case OrderedAtom.Literal(value) =>
         Endpoint.Const(value)
-      case OrderedAtom.StructLiteral(fields) =>
-        Endpoint.StructLiteral(fields.map { case (name, value) => name -> lowerAtom(value) })
+      case OrderedAtom.Struct(fields) =>
+        Endpoint.Struct(fields.map { case (name, value) => name -> lowerAtom(value) })
       case OrderedAtom.Field(target, name) =>
         Endpoint.Field(lowerAtom(target), name)
+      case OrderedAtom.Array(items) =>
+        Endpoint.Array(items.map(lowerAtom))
+      case OrderedAtom.Index(target, index) =>
+        Endpoint.Index(lowerAtom(target), lowerAtom(index))
 
     def lowerValue(value: OrderedValue): Endpoint = value match
       case OrderedValue.Atom(atom) =>
@@ -196,10 +228,10 @@ object FlowNormalizer:
 
         val (calleeInputs, calleeOutputName, isUnitCallee) = blockDefs.get(calleeName) match
           case Some(blockDef) =>
-            (blockDef.inputs, blockDef.output.name, blockDef.output.tpe == "unit")
+            (blockDef.inputs, blockDef.output.name, blockDef.output.tpe == FormosaType.Unit)
           case None =>
             flowDefs.get(calleeName) match
-              case Some(subFlow) => (subFlow.inputs, subFlow.output.name, subFlow.output.tpe == "unit")
+              case Some(subFlow) => (subFlow.inputs, subFlow.output.name, subFlow.output.tpe == FormosaType.Unit)
               case None          => sys.error(s"Unknown block or flow '$calleeName' referenced in flow '${flow.name}'")
 
         args.zipWithIndex.foreach { case (argAtom, i) =>
@@ -215,7 +247,7 @@ object FlowNormalizer:
 
         if isUnitCallee then Endpoint.Const(FlowLiteral.Unit)
         else Endpoint.Block(calleeName, calleeOutputName, Some(callId))
-      case OrderedValue.IfThenElse(_, _, _) =>
+      case OrderedValue.Condition(_, _, _) =>
         sys.error(s"Flow '${flow.name}' uses if expressions which are not yet supported by compatibility lowering")
       case OrderedValue.Yield(_) | OrderedValue.Recur(_) | OrderedValue.Loop(_, _) =>
         sys.error(s"Flow '${flow.name}' uses loop expressions which are not yet supported by compatibility lowering")
@@ -228,7 +260,7 @@ object FlowNormalizer:
         lowerValue(value)
     }
 
-    if flow.output.tpe != "unit" then
+    if flow.output.tpe != FormosaType.Unit then
       val outSource = varToEndpoint.getOrElse(
         flow.output.name,
         sys.error(s"Output variable '${flow.output.name}' is never assigned in flow '${flow.name}'")
