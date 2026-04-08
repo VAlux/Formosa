@@ -355,8 +355,11 @@ object Parser:
     val Array(call, expected) = line.split("==", 2).map(_.trim)
     Example(namedArgsToArr(call), ujson.read(expected))
 
+  private def examplesHeading[$: P]: P[Unit] =
+    P("#### Examples" ~ ws.rep ~ nl ~ nl.rep)
+
   private def examples[$: P]: P[List[Example]] =
-    P(exampleRawLine.rep.map(_.toList.map(exampleFromLine)))
+    P(examplesHeading.? ~ exampleRawLine.rep.map(_.toList.map(exampleFromLine)))
 
   private def metadataEffects[$: P]: P[RawCallableMeta] =
     P(

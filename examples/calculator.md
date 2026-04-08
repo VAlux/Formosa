@@ -13,6 +13,8 @@ Evaluates an arithmetic expression string that may contain floating-point litera
 the operators +, -, *, /, and arbitrarily nested parentheses.
 Uses a recursive-descent parser with standard precedence (* and / bind tighter than + and -).
 Unary minus is supported (e.g. "-(3+2)" or "-4*2").
+
+#### Examples
 - evalExpr(expr="1+2") == 3.0
 - evalExpr(expr="2*3+4") == 10.0
 - evalExpr(expr="2*(3+4)") == 14.0

@@ -128,6 +128,30 @@ class ParserSuite extends munit.FunSuite:
     val p = parse("### f(x: int) -> int\n\nDesc.\n")
     assertEquals(p.blocks.head.examples, Nil)
 
+  test("parses examples under #### Examples heading"):
+    val p = parse(
+      """### add(a: int, b: int) -> int
+        |Desc.
+        |
+        |#### Examples
+        |- add(a=1, b=2) == 3
+        |- add(a=0, b=0) == 0
+        |""".stripMargin
+    )
+    assertEquals(p.blocks.head.examples.length, 2)
+
+  test("#### Examples heading with blank line before examples"):
+    val p = parse(
+      """### add(a: int, b: int) -> int
+        |Desc.
+        |
+        |#### Examples
+        |
+        |- add(a=1, b=2) == 3
+        |""".stripMargin
+    )
+    assertEquals(p.blocks.head.examples.length, 1)
+
   // ─── Tolerant parsing ────────────────────────────────────────────────────
 
   test("skips prose before first block"):

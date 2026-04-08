@@ -9,6 +9,7 @@ combines them with a logical AND.
 
 Returns true if n is divisible by 2, false otherwise.
 
+#### Examples
 - isEven(n=0) == true
 - isEven(n=4) == true
 - isEven(n=7) == false
@@ -19,6 +20,7 @@ Returns true if n is divisible by 2, false otherwise.
 
 Returns true if n is strictly greater than zero, false otherwise.
 
+#### Examples
 - isPositive(n=1) == true
 - isPositive(n=0) == false
 - isPositive(n=-3) == false
@@ -29,6 +31,7 @@ Returns true if n is strictly greater than zero, false otherwise.
 
 Returns true only when both a and b are true.
 
+#### Examples
 - both(a=true, b=true) == true
 - both(a=true, b=false) == false
 - both(a=false, b=true) == false
