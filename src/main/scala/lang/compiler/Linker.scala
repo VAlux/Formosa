@@ -68,9 +68,9 @@ class Linker(clangPath: String = "clang"):
   /** Collects every callable invocation referenced recursively inside an endpoint expression tree. */
   private def endpointInvocations(endpoint: Endpoint): Set[InvocationRef] = endpoint match
     case Endpoint.Block(name, _, callId) => Set(InvocationRef(name, callId))
-    case Endpoint.Struct(fields)  => fields.flatMap { case (_, value) => endpointInvocations(value) }.toSet
+    case Endpoint.Struct(fields)         => fields.flatMap { case (_, value) => endpointInvocations(value) }.toSet
     case Endpoint.Field(target, _)       => endpointInvocations(target)
-    case Endpoint.Array(items)    => items.flatMap(endpointInvocations).toSet
+    case Endpoint.Array(items)           => items.flatMap(endpointInvocations).toSet
     case Endpoint.Index(target, index)   => endpointInvocations(target) ++ endpointInvocations(index)
     case _                               => Set.empty
 
@@ -86,7 +86,11 @@ class Linker(clangPath: String = "clang"):
       .orElse(allFlows.get(name).map(_.output.tpe))
       .getOrElse(sys.error(s"Unknown callable '$name' during endpoint type lookup"))
 
-  private def lookupStructFieldType(structType: FormosaType, fieldName: String, structMap: Map[String, StructDef]): FormosaType =
+  private def lookupStructFieldType(
+      structType: FormosaType,
+      fieldName: String,
+      structMap: Map[String, StructDef]
+  ): FormosaType =
     structType match
       case FormosaType.Named(name) =>
         structMap
@@ -143,11 +147,15 @@ class Linker(clangPath: String = "clang"):
     expectedType match
       case Some(arrayType @ FormosaType.Array(elementType, size)) =>
         if items.length != size then
-          sys.error(s"Array literal does not match expected type '${arrayType.render}': expected $size item(s), got ${items.length}")
+          sys.error(
+            s"Array literal does not match expected type '${arrayType.render}': expected $size item(s), got ${items.length}"
+          )
         items.foreach { item =>
           val itemType = endpointType(item, Some(elementType), flowInputTypes, blockDefs, allFlows, structMap)
           if itemType != elementType then
-            sys.error(s"Array literal element type mismatch: expected '${elementType.render}', got '${itemType.render}'")
+            sys.error(
+              s"Array literal element type mismatch: expected '${elementType.render}', got '${itemType.render}'"
+            )
         }
         arrayType
       case Some(tpe) =>
@@ -158,7 +166,9 @@ class Linker(clangPath: String = "clang"):
         items.tail.foreach { item =>
           val itemType = endpointType(item, Some(elementType), flowInputTypes, blockDefs, allFlows, structMap)
           if itemType != elementType then
-            sys.error(s"Array literal elements must share one type, got '${elementType.render}' and '${itemType.render}'")
+            sys.error(
+              s"Array literal elements must share one type, got '${elementType.render}' and '${itemType.render}'"
+            )
         }
         FormosaType.Array(elementType, items.length)
 
@@ -185,8 +195,15 @@ class Linker(clangPath: String = "clang"):
       val structType = endpointType(target, None, flowInputTypes, blockDefs, allFlows, structMap)
       lookupStructFieldType(structType, fieldName, structMap)
     case Endpoint.Index(target, index) =>
-      if endpointType(index, Some(FormosaType.Int32), flowInputTypes, blockDefs, allFlows, structMap) != FormosaType.Int32 then
-        sys.error("Array index must be int")
+      if endpointType(
+          index,
+          Some(FormosaType.Int32),
+          flowInputTypes,
+          blockDefs,
+          allFlows,
+          structMap
+        ) != FormosaType.Int32
+      then sys.error("Array index must be int")
       endpointType(target, None, flowInputTypes, blockDefs, allFlows, structMap) match
         case FormosaType.Array(elementType, _) => elementType
         case other                             => sys.error(s"Indexing requires an array type, got '${other.render}'")
@@ -235,7 +252,11 @@ class Linker(clangPath: String = "clang"):
       s"(($structName){ $initializers })"
     case Endpoint.Array(items) =>
       val arrayType = inferArrayLiteralType(items, expectedType, flowInputTypes, blockDefs, allFlows, structMap)
-      val renderedItems = items.map(item => renderEndpointSource(item, Some(arrayType.elementType), flowInputTypes, blockDefs, allFlows, structMap)).mkString(", ")
+      val renderedItems = items
+        .map(item =>
+          renderEndpointSource(item, Some(arrayType.elementType), flowInputTypes, blockDefs, allFlows, structMap)
+        )
+        .mkString(", ")
       s"((${arrayTypeName(arrayType)}){ .data = { $renderedItems } })"
     case Endpoint.Field(target, name) =>
       val targetType = endpointType(target, None, flowInputTypes, blockDefs, allFlows, structMap)
@@ -461,14 +482,13 @@ class Linker(clangPath: String = "clang"):
     val all = NormalizedFlow.getInvocations(flow)
 
     val deps: Map[InvocationRef, Set[InvocationRef]] = all.map { invocation =>
-      val needed = flow.wires
+      invocation -> flow.wires
         .collect {
           case Wire(source, Endpoint.Block(dst, _, dstCallId)) if InvocationRef(dst, dstCallId) == invocation =>
             endpointInvocations(source)
         }
         .flatten
         .toSet
-      invocation -> needed
     }.toMap
 
     val scheduled = ListBuffer.empty[InvocationRef]
