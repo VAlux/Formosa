@@ -68,7 +68,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       val failures = Seq(result.stderr, result.stdout).filter(_.nonEmpty).mkString("\n")
       val nextMessages = messages
         :+ ChatMessage("assistant", code)
-        :+ ChatMessage("user", CGenerationPrompt.renderRetry(code, failures, structs))
+        :+ ChatMessage("user", CGenerationPrompt.renderRetry(code, failures, structs, block.inputs.map(_.tpe) :+ block.output.tpe))
       retry(block, structs, nextMessages, attempt + 1, buildDir)
 
   /** Builds the per-block C validation harness used to check crystallized output against markdown examples.
@@ -99,7 +99,9 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
           .mkString(", ")
 
         if isStruct then
-          val sd = structMap(outTpe.asInstanceOf[FormosaType.Named].name)
+          val sd = outTpe match
+            case FormosaType.Named(name) => structMap(name)
+            case _ => sys.error(s"Internal: expected Named type for struct harness generation, got ${outTpe.render}")
           val expected = jsonToCLiteral(outTpe, ex.value, structMap)
           val fieldConds = sd.fields
             .map { f =>

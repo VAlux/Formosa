@@ -4,7 +4,7 @@ import lang.{Block, BlockDef, StructDef}
 import logging.Logger
 import ujson.{Arr, Obj}
 
-import java.nio.file.{Files, Path}
+import java.nio.file.{FileAlreadyExistsException, Files, Path, StandardCopyOption}
 import java.security.MessageDigest
 import java.time.Instant
 import scala.io.Source
@@ -35,10 +35,16 @@ class CasRepository(private val root: Path):
     Logger.info("cas", s"committing block: $blockId with digest: $digest")
 
     if !Files.exists(dir) then
-      Files.createDirectories(dir)
-      Files.writeString(dir.resolve("block.md"), snapshot.block.definition.show())
-      Files.writeString(dir.resolve("block.c"), snapshot.block.cSource)
-      Files.writeString(dir.resolve("metadata.json"), snapshot.metadata.render(2))
+      // Write to a sibling temp directory first, then rename atomically so a crash mid-write cannot leave a
+      // half-populated shard that would be skipped on the next commit due to the exists() check above.
+      Files.createDirectories(dir.getParent)
+      val tempDir = dir.resolveSibling(s"${dir.getFileName}.partial")
+      Files.createDirectories(tempDir)
+      Files.writeString(tempDir.resolve("block.md"), snapshot.block.definition.show())
+      Files.writeString(tempDir.resolve("block.c"), snapshot.block.cSource)
+      Files.writeString(tempDir.resolve("metadata.json"), snapshot.metadata.render(2))
+      try Files.move(tempDir, dir, StandardCopyOption.ATOMIC_MOVE)
+      catch case _: FileAlreadyExistsException => () // concurrent commit; our copy is redundant
 
     appendHistory(blockId, ref, snapshot)
     pin(blockId, ref, snapshot.defHash)
@@ -58,24 +64,30 @@ class CasRepository(private val root: Path):
   def pinned(blockId: String): Option[String] =
     pinnedEntry(blockId).map(_._1)
 
-  /** Returns `(ref, defHash)` for the pinned version, if any.
-    * Handles old lock entries that stored only a ref string (defHash will be empty).
+  /** Returns `(ref, defHash)` for the pinned version, if any. Handles old lock entries that stored only a ref string
+    * (defHash will be empty).
     */
   def pinnedEntry(blockId: String): Option[(String, String)] =
     if !Files.exists(lock) then None
     else
-      ujson.read(Files.readString(lock)).obj.get(blockId).map:
-        case v if v.isInstanceOf[ujson.Str] => (v.str, "")
-        case v                              => (v("ref").str, v("defHash").str)
+      ujson
+        .read(Files.readString(lock))
+        .obj
+        .get(blockId)
+        .map:
+          case v if v.isInstanceOf[ujson.Str] => (v.str, "")
+          case v                              => (v("ref").str, v("defHash").str)
 
   /** Computes the digest used for cache invalidation from the parsed block definition and dependent structs. */
   def defDigest(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
-    val structsJson = Arr.from(structs.map { s =>
-      Obj(
-        "name"   -> s.name,
-        "fields" -> Arr.from(s.fields.map(f => Obj("n" -> f.name, "t" -> f.tpe.render)))
-      )
-    }).render()
+    val structsJson = Arr
+      .from(structs.map { s =>
+        Obj(
+          "name" -> s.name,
+          "fields" -> Arr.from(s.fields.map(f => Obj("n" -> f.name, "t" -> f.tpe.render)))
+        )
+      })
+      .render()
     sha256Hex((normalizeBlock(blockDef) + structsJson).getBytes("UTF-8"))
 
   def loadC(ref: String): String =

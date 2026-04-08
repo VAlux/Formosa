@@ -35,6 +35,7 @@ object SourceTemplateEngine:
     */
   def renderStructTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
     val arrayTypedefs = renderArrayTypedefs(structs, extraTypes)
+    
     val structTypedefs =
       structs
         .map { struct =>

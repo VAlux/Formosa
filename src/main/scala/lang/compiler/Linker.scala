@@ -215,7 +215,10 @@ class Linker(clangPath: String = "clang"):
     case Endpoint.Struct(fields) =>
       val structType = inferStructLiteralType(fields, expectedType, flowInputTypes, blockDefs, allFlows, structMap)
       val fieldValues = fields.toMap
-      val structName = structType.asInstanceOf[FormosaType.Named].name
+      val structName = structType match
+        case FormosaType.Named(name) => name
+        case _ => sys.error(s"Internal: expected Named type from struct literal inference, got ${structType.render}")
+
       val initializers = structMap(structName).fields
         .map { field =>
           val rendered = renderEndpointSource(

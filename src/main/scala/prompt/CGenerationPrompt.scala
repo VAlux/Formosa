@@ -73,11 +73,16 @@ object CGenerationPrompt extends FormosaPrompt:
           |Implement the function. OUTPUT: only the C function, nothing else.
           |""".stripMargin
 
-  /** Retry message appended to the conversation after a failed validation attempt. */
-  def renderRetry(failedCode: String, failures: String, structs: List[StructDef] = Nil): String =
-    val typedefsSection = SourceTemplateEngine.renderStructTypedefs(structs)
+  /** Retry message appended to the conversation after a failed validation attempt.
+    *
+    * `extraTypes` must include all block input and output types so that array wrapper typedefs are emitted here,
+    * matching the typedef context shown to the model in the original [[renderUser]] call.
+    */
+  def renderRetry(failedCode: String, failures: String, structs: List[StructDef] = Nil, extraTypes: Iterable[FormosaType] = Nil): String =
+    val typedefsSection = SourceTemplateEngine.renderStructTypedefs(structs, extraTypes)
 
-    s"""|${typedefsSection}The previous implementation failed validation:
+    s"""|${typedefsSection}
+        |The previous implementation failed validation:
         |
         |$failures
         |
