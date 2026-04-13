@@ -1288,7 +1288,7 @@ class ParserSuite extends munit.FunSuite:
     val src = Files.readString(Paths.get("examples/runtime-random.md"))
     val p = parse(src)
     assertEquals(p.builtins.map(_.name).sorted, List("randomInt", "sleepMs"))
-    assertEquals(p.flows.head.exactEffects, true)
+    assertEquals(p.flows.head.declaredEffects, Some(Set("random", "time.sleep")))
 
   // ─── Struct declarations ───────────────────────────────────────────────────
 
@@ -1421,7 +1421,7 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.flows.head.inferredEffects, Set("console.write"))
     assertEquals(p.flows.head.effectiveEffects, Set("console.write"))
 
-  test("flow declared effects are validated as upper bounds"):
+  test("flow declared effects must match inferred effects exactly"):
     val src =
       """### Effect: printLine(msg: string)
         |@effects console.write
@@ -1431,9 +1431,7 @@ class ParserSuite extends munit.FunSuite:
         |@effects console.write, terminal.raw
         |_ = printLine(msg)
         |""".stripMargin
-    val p = parse(src)
-    assertEquals(p.flows.head.declaredEffects, Some(Set("console.write", "terminal.raw")))
-    assertEquals(p.flows.head.inferredEffects, Set("console.write"))
+    intercept[RuntimeException](parse(src))
 
   test("flow declared effects reject missing inferred capability"):
     val src =
@@ -1447,31 +1445,18 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     intercept[RuntimeException](parse(src))
 
-  test("flow exact effects mode accepts an exact match"):
+  test("flow declared effects accept an exact match"):
     val src =
       """### Effect: printLine(msg: string)
         |@effects console.write
         |Prints msg.
         |
         |### Flow: Main(msg: string) -> unit
-        |@effects! console.write
+        |@effects console.write
         |_ = printLine(msg)
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.flows.head.exactEffects, true)
     assertEquals(p.flows.head.inferredEffects, Set("console.write"))
-
-  test("flow exact effects mode rejects over-declaration"):
-    val src =
-      """### Effect: printLine(msg: string)
-        |@effects console.write
-        |Prints msg.
-        |
-        |### Flow: Main(msg: string) -> unit
-        |@effects! console.write, terminal.raw
-        |_ = printLine(msg)
-        |""".stripMargin
-    intercept[RuntimeException](parse(src))
 
   test("unit is a valid output type for flow"):
     val src =

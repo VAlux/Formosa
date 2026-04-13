@@ -1,0 +1,51 @@
+package entrypoint
+
+import cats.syntax.all.*
+import com.monovore.decline.{Command, Opts}
+import entrypoint.CliContext.{CrystallizeCliContext, ParseCliContext, RunFileCliContext}
+import lang.ProgramDef
+import logging.Logger
+
+import java.nio.file.Path
+
+case class CliContext(
+    runFile: RunFileCliContext,
+    crystallize: CrystallizeCliContext,
+    parse: ParseCliContext
+)
+
+object CliContext:
+  case class RunFileCliContext(run: (path: Path, flowArgs: List[String]) => Unit)
+  case class CrystallizeCliContext(crystallize: ProgramDef => Unit)
+  case class ParseCliContext(path: Path => Unit)
+
+class CLI(val core: Core, val context: CliContext):
+
+  private val file = Opts.argument[Path](metavar = "program.md")
+
+  private val parseCommand = Command("parse", "Parse a program file and print its block/flow structure") {
+    file.map(context.parse.path)
+  }
+
+  private val flowArgs = Opts.arguments[String]("value").orEmpty
+
+  private val runCmd = Command("run", "Execute the binary produced by crystallize for the MAIN flow") {
+    (file, flowArgs).mapN(context.runFile.run)
+  }
+
+  private val crystallizeCmd = Command("crystallize", "Compile blocks via LLM + clang and link into a native binary") {
+    file.map(path => context.crystallize)
+  }
+
+  private val cli = Command("formosa", "GenAI-based programming language") {
+    Opts.subcommand(parseCommand) orElse
+      Opts.subcommand(runCmd) orElse
+      Opts.subcommand(crystallizeCmd)
+  }
+
+  def parse(args: List[String]) =
+    cli.parse(args, sys.env) match
+      case Right(action) => action
+      case Left(help) =>
+        Logger.error("main", help.show)
+        sys.exit(if help.errors.isEmpty then 0 else 1)

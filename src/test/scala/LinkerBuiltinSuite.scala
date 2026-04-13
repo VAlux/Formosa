@@ -36,8 +36,8 @@ class LinkerBuiltinSuite extends munit.FunSuite:
       Map("random" -> "libc")
     )
 
-    assert(result.succeeded, clues(result.stderr, result.stdout))
-    assert(result.succeeded)
+    assert(result.success, clues(result.stderr, result.stdout))
+    assert(result.success)
 
   test("fails linking when the selected provider implementation is missing"):
     intercept[RuntimeException] {
@@ -65,7 +65,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
       Map("time" -> "posix")
     )
 
-    assert(result.succeeded, clues(result.stderr, result.stdout))
+    assert(result.success, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "")
 
@@ -82,7 +82,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
       Map.empty
     )
 
-    assert(result.succeeded, clues(result.stderr, result.stdout))
+    assert(result.success, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "")
 
@@ -96,7 +96,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
       Map.empty
     )
 
-    assert(result.succeeded, clues(result.stderr, result.stdout))
+    assert(result.success, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "")
 
@@ -122,7 +122,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
       Map("terminal" -> "posix")
     )
 
-    assert(result.succeeded, clues(result.stderr, result.stdout))
+    assert(result.success, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "")
 
@@ -135,6 +135,6 @@ class LinkerBuiltinSuite extends munit.FunSuite:
       Map.empty
     )
 
-    assert(result.succeeded, clues(result.stderr, result.stdout))
+    assert(result.success, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "5\n")

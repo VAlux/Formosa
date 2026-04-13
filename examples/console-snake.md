@@ -96,7 +96,7 @@ Display the score and a short controls hint under the board.
 If `state.running` is zero, also display a game-over message.
 
 ### Flow: Main() -> unit
-@effects! console.write, terminal.raw, terminal.read, time.sleep, random
+@effects console.write, terminal.raw, terminal.read, time.sleep, random
 _ = terminalEnableRaw()
 seed = randomInt()
 var state = initGame(seed)

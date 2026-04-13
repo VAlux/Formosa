@@ -432,9 +432,7 @@ The source-level rule is:
 
 For an explicit declaration:
 
-- inferred effects must be a subset of declared effects
-- `@effects!` requires an exact match between declared and inferred effects
-- the compiler should warn when the declaration is strictly larger than the inferred set
+- inferred effects must match declared effects exactly
 
 This gives developers useful documentation and guardrails without making effect declarations unbearably brittle during refactoring.
 
@@ -981,7 +979,7 @@ This feature set needs more than parser tests.
 
 These questions should be resolved during implementation, but they do not block the overall direction.
 
-1. Should explicit `@effects` declarations be exact by default or upper bounds by default?
+1. Explicit `@effects` declarations are exact when present; omitted declarations are inferred.
 2. Should effect polymorphism exist in the first implementation, or only concrete effect sets?
 3. Should Formosa add sum types and `match` soon after this change? They are not required for control flow, but they would make state machines much more expressive.
 4. Should struct update syntax be included in the first expression-language release?

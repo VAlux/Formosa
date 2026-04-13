@@ -346,19 +346,17 @@ Flow effects are inferred from the callees they use. You can optionally constrai
 _ = printLine("hello")
 ```
 
-`@effects` means "the inferred effects must be a subset of this set".
-
-Use `@effects!` for an exact match:
+`@effects` means "the inferred effects must match this set exactly".
 
 ```markdown
 ### Flow: Main() -> result: int
 
-@effects! random, time.sleep
+@effects random, time.sleep
 _ = sleepMs(1)
 result = randomInt()
 ```
 
-`@effects!` is useful when you want the declaration to act as a strict contract rather than a broad upper bound.
+Omit `@effects` if you want the compiler to infer the effect set from the body.
 
 ## Writing Good Block Specs
 
@@ -385,9 +383,13 @@ Rules:
 
 - Imports must appear at the top of the file before other content.
 - Import paths are resolved relative to the importing file.
+- `@import std/...` loads bundled standard-library source modules shipped with Formosa.
 - Imported `Main` flows are ignored.
 - Name conflicts across imported and local definitions are rejected.
 - Circular imports are rejected.
+
+Standard-library modules are source-first. Shipped stdlib blocks may also have bundled crystallized C artifacts, which
+Formosa uses as a read-only fallback cache before asking the LLM to crystallize them again.
 
 ## `Main` Semantics
 
@@ -417,6 +419,7 @@ Commands:
 - `parse` loads imports, parses the full program, and prints the parsed structure.
 - `crystallize` parses, generates missing block implementations, validates them, and links `.formosa/build/main`.
 - `run` executes `.formosa/build/main` with positional arguments after checking that `Main` exists.
+- `bundle-stdlib` refreshes bundled stdlib block artifacts under `src/main/resources/stdlib/cache/`.
 
 If you build the fat JAR, the same commands are available as:
 

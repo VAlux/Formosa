@@ -1,6 +1,6 @@
 package lang
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 
 /** Loads a Formosa program from a markdown file, resolving all transitive `@import` directives into a single flat
   * [[ProgramDef]] that is then passed unchanged to the compilation pipeline.
@@ -21,8 +21,10 @@ object ImportResolver:
     * [[ProgramDef]] ready for compilation.
     */
   def load(entryFile: Path): ProgramDef =
-    val canonical = entryFile.toAbsolutePath.normalize()
-    val src = Files.readString(canonical)
+    load(ImportSource.fromFile(entryFile))
+
+  private[lang] def load(entrySource: ImportSource): ProgramDef =
+    val src = entrySource.readText()
     val (importPaths, localRaw) = Parser.parseRaw(src)
 
     // Incorporate all imports (depth-first, Main excluded from each).
@@ -30,18 +32,17 @@ object ImportResolver:
     // It is NOT in `includedFiles` yet — that set only tracks files whose defs have been merged.
     val initState = MergeState(emptyRaw, Set.empty)
     val afterImports = importPaths.foldLeft(initState) { (state, rawPath) =>
-      val importedFile = canonical.getParent.resolve(rawPath).normalize()
-      incorporate(importedFile, visiting = Set(canonical), state)
+      incorporate(entrySource.resolveImport(rawPath), visiting = Set(entrySource.id), state)
     }
 
-    checkConflicts(afterImports.raw, localRaw, canonical)
+    checkConflicts(afterImports.raw, localRaw, entrySource.displayPath)
     // Imported defs come first so local flows can reference imported blocks/flows during desugar.
-    val merged = mergeRaw(afterImports.raw, localRaw)
+    val merged = mergeRaw(localRaw, afterImports.raw)
     Parser.buildProgramDef(merged)
 
   // ---------------------------------------------------------------------------
 
-  private case class MergeState(raw: RawProgramDef, includedFiles: Set[Path])
+  private case class MergeState(raw: RawProgramDef, includedFiles: Set[String])
 
   private val emptyRaw = RawProgramDef(Nil, Nil, Nil, Nil)
 
@@ -52,29 +53,26 @@ object ImportResolver:
     * @param state
     *   accumulated raw definitions and the set of already-incorporated files
     */
-  private def incorporate(file: Path, visiting: Set[Path], state: MergeState): MergeState =
-    val canonical = file.toAbsolutePath.normalize()
+  private def incorporate(source: ImportSource, visiting: Set[String], state: MergeState): MergeState =
+    if state.includedFiles.contains(source.id) then return state // already incorporated — diamond import, skip
 
-    if state.includedFiles.contains(canonical) then return state // already incorporated — diamond import, skip
+    if visiting.contains(source.id) then sys.error(s"Circular import detected: '${source.displayPath}' is already being loaded")
 
-    if visiting.contains(canonical) then sys.error(s"Circular import detected: '$canonical' is already being loaded")
-
-    val src = Files.readString(canonical)
+    val src = source.readText()
     val (importPaths, localRaw) = Parser.parseRaw(src)
     val localFiltered = excludeMain(localRaw)
-    val newVisiting = visiting + canonical
+    val newVisiting = visiting + source.id
 
     // Depth-first: resolve this file's own imports before adding its definitions,
     // so transitive dependencies are merged before the files that depend on them.
     val afterTransitive = importPaths.foldLeft(state) { (s, rawPath) =>
-      val importedFile = canonical.getParent.resolve(rawPath).normalize()
-      incorporate(importedFile, newVisiting, s)
+      incorporate(source.resolveImport(rawPath), newVisiting, s)
     }
 
-    checkConflicts(afterTransitive.raw, localFiltered, canonical)
+    checkConflicts(afterTransitive.raw, localFiltered, source.displayPath)
     MergeState(
       raw = mergeRaw(afterTransitive.raw, localFiltered),
-      includedFiles = afterTransitive.includedFiles + canonical
+      includedFiles = afterTransitive.includedFiles + source.id
     )
 
   /** Returns `raw` with any `Main` flow removed. */
@@ -94,7 +92,7 @@ object ImportResolver:
     )
 
   /** Errors on the first duplicate block, flow, or struct name found between `existing` and `incoming`. */
-  private def checkConflicts(existing: RawProgramDef, incoming: RawProgramDef, incomingPath: Path): Unit =
+  private def checkConflicts(existing: RawProgramDef, incoming: RawProgramDef, incomingPath: String): Unit =
     val existingBlockNames = existing.blocks.map(_.name).toSet
     val existingBuiltinNames = existing.builtins.map(_.name).toSet
     val existingFlowNames = existing.rawFlows.map(_.name).toSet

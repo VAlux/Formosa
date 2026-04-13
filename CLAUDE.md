@@ -62,7 +62,7 @@ Description prose.
 
 ```markdown
 ### Flow: Main(a: int, b: int) -> result: int
-@effects! console.write        # optional; exact-match effect check
+@effects console.write         # optional; declared effects must match inferred use exactly
 result = add(a, b)
 ```
 
@@ -81,8 +81,7 @@ Flow body syntax:
 - `[1, 2, 3]` — array literal (contextually typed)
 
 Effect annotations:
-- `@effects cap1, cap2` — declares an upper-bound effect set
-- `@effects! cap1, cap2` — declares an exact effect contract (inferred must match exactly)
+- `@effects cap1, cap2` — declares an exact effect contract (inferred must match exactly)
 
 ### @import directive
 
@@ -142,9 +141,9 @@ FieldDef(name, tpe: FormosaType)
 StructDef(name, fields: List[FieldDef])
 Example(args: ujson.Arr, value: ujson.Value)
 BlockDef(name, inputs, output, description, examples,
-         isEffect, declaredEffects, exactEffects, inferredEffects)
+         isEffect, declaredEffects, inferredEffects)
 BuiltinDef(name, inputs, output, description,
-           provider, declaredEffects, exactEffects)
+           provider, declaredEffects)
 Block(definition: BlockDef, cSource: String)
 
 // Source-level flow AST
@@ -154,7 +153,7 @@ FlowStmt: Let(FlowBinding) | Discard(FlowExpr)
 FlowRegion(statements, result)
 LoopBinding(name, initialValue)
 LoopBody(statements, result)
-Flow(name, inputs, output, statements, declaredEffects, exactEffects, inferredEffects)
+Flow(name, inputs, output, statements, declaredEffects, inferredEffects)
 
 // Ordered ANF IR (production codegen path)
 OrderedAtom: Var | Literal | Struct | Field | Array | Index

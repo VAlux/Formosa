@@ -229,8 +229,7 @@ Make effects visible in the type system and validated by the compiler.
 ### Suggested scope for first implementation
 
 - effect sets are concrete capability names
-- declarations are treated as upper bounds
-- compiler warns on over-declaration
+- declarations are treated as exact contracts
 - no full effect polymorphism yet
 
 ### Dependencies
@@ -348,7 +347,7 @@ Improve usability after the semantic core is stable.
 Implemented in the current repository state:
 
 - `var`, `:=`, and `while ...:` surface sugar lower to the loop core
-- `@effects!` enables exact effect declaration checking
+- declared `@effects` are checked exactly
 - example programs cover mutable sugar and runtime-backed builtins
 
 ### Dependencies

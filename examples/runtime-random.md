@@ -7,6 +7,6 @@ Sleeps for the requested number of milliseconds.
 Returns a pseudo-random integer.
 
 ### Flow: Main() -> result: int
-@effects! random, time.sleep
+@effects random, time.sleep
 _ = sleepMs(1)
 result = randomInt()

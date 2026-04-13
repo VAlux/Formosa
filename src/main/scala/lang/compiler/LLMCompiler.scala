@@ -47,7 +47,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
     val harness   = buildValidationHarness(block, code, structMap)
     val result    = ClangCompiler.compileAndRun(code, harness)
 
-    if result.succeeded then
+    if result.success then
       if block.examples.nonEmpty then
         buildDir.foreach { dir =>
           Files.createDirectories(dir)

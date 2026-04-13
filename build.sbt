@@ -28,8 +28,9 @@ lazy val root = project
     nativeImageOptions ++= Seq(
       "--no-fallback",
       "-H:+ReportExceptionStackTraces",
-      // Include all bundled wabt binaries and support files as resources
+      // Include bundled resources used by the packaged runtime.
       "-H:IncludeResources=wabt/.*",
+      "-H:IncludeResources=stdlib/.*",
     ),
 
     // Merge strategy to avoid META-INF hell (tweak as needed)

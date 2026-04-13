@@ -13,7 +13,7 @@ class BlockStorage(private val repository: CasRepository):
       "toolchain" -> Obj("clang" -> "system"),
       "model" -> Obj("temperature" -> 0.2)
     )
-    val defHash  = repository.defDigest(block.definition, structs)
+    val defHash  = BlockDigests.defDigest(block.definition, structs)
     val snapshot = Snapshot(block, metadata, defHash)
     val versionRef = repository.commit(blockId = block.definition.name, snapshot = snapshot)
     StoredBlock(block, versionRef)
@@ -31,6 +31,6 @@ class BlockStorage(private val repository: CasRepository):
   def tryLoad(blockDef: BlockDef, structs: List[StructDef] = Nil): Option[Block] =
     for
       (ref, storedDefHash) <- repository.pinnedEntry(blockDef.name)
-      if storedDefHash.nonEmpty && storedDefHash == repository.defDigest(blockDef, structs)
+      if storedDefHash.nonEmpty && storedDefHash == BlockDigests.defDigest(blockDef, structs)
       cSource <- loadC(ref)
     yield Block(blockDef.copy(state = BlockState.Crystallized), cSource)

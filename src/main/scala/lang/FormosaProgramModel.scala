@@ -85,15 +85,12 @@ object Example:
 /** Source-level declaration of a Formosa block.
   *
   * Blocks are either fluid LLM-generated descriptions or crystallized C implementations. Effect metadata records both
-  * developer declarations and compiler inference, with [[exactEffects]] distinguishing subset-style declarations from
-  * exact contracts.
+  * developer declarations and compiler inference.
   *
   * @param declaredEffects
-  *   effects written with `@effects` or `@effects!`; `None` means infer from block kind and body
-  * @param exactEffects
-  *   true when the declaration used `@effects!` and inference must match exactly
+  *   effects written with `@effects`; `None` means infer from block kind and body
   * @param inferredEffects
-  *   effects inferred by the parser/compiler when the declaration is not exact
+  *   effects inferred by the parser/compiler
   */
 final case class BlockDef(
     name: String,
@@ -104,7 +101,6 @@ final case class BlockDef(
     state: BlockState = BlockState.Fluid,
     isEffect: Boolean = false,
     declaredEffects: Option[EffectSet] = None,
-    exactEffects: Boolean = false,
     inferredEffects: EffectSet = EffectSet.empty
 ):
   /** Effective effect contract used by validation and rendering. */
@@ -123,7 +119,6 @@ object BlockDef:
          |  state=${block.state},
          |  isEffect=${block.isEffect},
          |  declaredEffects=${block.declaredEffects.map(EffectSet.render)},
-         |  exactEffects=${block.exactEffects},
          |  inferredEffects=${EffectSet.render(block.inferredEffects)}
          |)""".stripMargin
 
@@ -135,7 +130,6 @@ object BlockDef:
          |- **Inputs:** ${block.inputs}
          |- **Output:** ${block.output}
          |- **Declared Effects:** ${block.declaredEffects.map(EffectSet.render).getOrElse("<inferred>")}
-         |- **Exact Effects:** ${block.exactEffects}
          |- **Inferred Effects:** ${EffectSet.render(block.inferredEffects)}
          |- **Description:** ${block.description}
          |${block.examples.map(_.show()).mkString("\n")}
@@ -243,7 +237,6 @@ final case class Flow(
     output: Port,
     statements: List[FlowStmt],
     declaredEffects: Option[EffectSet] = None,
-    exactEffects: Boolean = false,
     inferredEffects: EffectSet = EffectSet.empty
 ):
   /** Effective effect contract used by validation and developer-facing rendering. */
@@ -300,7 +293,6 @@ object Flow:
            |  inputs=${flow.inputs},
            |  output=${flow.output},
            |  declaredEffects=${flow.declaredEffects.map(EffectSet.render)},
-           |  exactEffects=${flow.exactEffects},
            |  inferredEffects=${EffectSet.render(flow.inferredEffects)},
            |  body=
            |$body
@@ -316,7 +308,6 @@ object Flow:
            |- **Inputs:** ${flow.inputs}
            |- **Output:** ${flow.output}
            |- **Declared Effects:** ${flow.declaredEffects.map(EffectSet.render).getOrElse("<inferred>")}
-           |- **Exact Effects:** ${flow.exactEffects}
            |- **Inferred Effects:** ${EffectSet.render(flow.inferredEffects)}
            |- **Body:**
            |$body
@@ -624,8 +615,6 @@ final case class StructDef(name: String, fields: List[FieldDef])
   *   effects on a single builtin must share the same family prefix
   * @param declaredEffects
   *   effect capabilities required by this builtin
-  * @param exactEffects
-  *   true when the declaration used `@effects!`
   */
 final case class BuiltinDef(
     name: String,
@@ -633,8 +622,7 @@ final case class BuiltinDef(
     output: Port,
     description: String,
     provider: String,
-    declaredEffects: EffectSet,
-    exactEffects: Boolean = false
+    declaredEffects: EffectSet
 ):
   /** Builtins always use their declared effect contract. */
   def effectiveEffects: EffectSet = declaredEffects
@@ -649,7 +637,6 @@ object BuiltinDef:
            |  output=${builtin.output},
            |  provider=${builtin.provider},
            |  effects=${EffectSet.render(builtin.declaredEffects)},
-           |  exactEffects=${builtin.exactEffects},
            |  description=${builtin.description}
            |)""".stripMargin
 
@@ -661,7 +648,6 @@ object BuiltinDef:
            |- **Output:** ${builtin.output}
            |- **Provider:** ${builtin.provider}
            |- **Effects:** ${EffectSet.render(builtin.declaredEffects)}
-           |- **Exact Effects:** ${builtin.exactEffects}
            |- **Description:** ${builtin.description}
            |""".stripMargin
 

@@ -80,15 +80,7 @@ class CasRepository(private val root: Path):
 
   /** Computes the digest used for cache invalidation from the parsed block definition and dependent structs. */
   def defDigest(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
-    val structsJson = Arr
-      .from(structs.map { s =>
-        Obj(
-          "name" -> s.name,
-          "fields" -> Arr.from(s.fields.map(f => Obj("n" -> f.name, "t" -> f.tpe.render)))
-        )
-      })
-      .render()
-    sha256Hex((normalizeBlock(blockDef) + structsJson).getBytes("UTF-8"))
+    BlockDigests.defDigest(blockDef, structs)
 
   def loadC(ref: String): String =
     val digest = ref.stripPrefix("sha256:")
@@ -134,10 +126,4 @@ class CasRepository(private val root: Path):
     * lines are captured also affect cache invalidation behavior.
     */
   private def normalizeBlock(b: BlockDef): String =
-    Obj(
-      "name" -> b.name,
-      "inputs" -> Arr.from(b.inputs.map(p => Obj("n" -> p.name, "t" -> p.tpe.render))),
-      "output" -> Obj("n" -> b.output.name, "t" -> b.output.tpe.render),
-      "desc" -> b.description.trim,
-      "examples" -> Arr.from(b.examples.map(e => Obj("args" -> e.args, "exp" -> e.value)))
-    ).render()
+    BlockDigests.normalizeBlock(b)

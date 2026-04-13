@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-04-12
+
+### Exact-only `@effects` declarations
+
+Declared flow effects are now strict contracts. If a flow declares `@effects`, the inferred effect set must match exactly. The separate `@effects!` syntax has been removed from the language surface, parser, model, tests, examples, and docs.
+
+#### Changed
+- `src/main/scala/lang/Parser.scala` — removed the separate `@effects!` metadata path and now validates declared `@effects` as exact matches against inferred flow effects
+- `src/main/scala/lang/FormosaProgramModel.scala` — removed the `exactEffects` flag from blocks, flows, and builtins so the model reflects a single exact-contract effect declaration model
+- `src/test/scala/ParserSuite.scala` — updated parser coverage to assert exact-match behavior for declared effects and removed `@effects!`-specific expectations
+- `README.md`, `CLAUDE.md` — updated the language guide and internal reference docs to describe `@effects` as exact and to remove `@effects!`
+- `docs/expression-oriented-control-flow-effects-spec.md`, `docs/expression-oriented-control-flow-effects-implementation-plan.md` — aligned the design docs with exact-only declarations
+- `examples/runtime-random.md`, `examples/console-snake.md` — replaced `@effects!` examples with `@effects`
+
+#### Fixed
+- flows no longer compile when they over-declare effect capabilities that are not actually used by the flow body
+- stale effect annotations after refactors are now rejected by the compiler instead of being accepted as broader upper bounds
+
+#### Verification
+```bash
+sbt "testOnly ParserSuite"
+# Passed: Total 107, Failed 0, Errors 0, Passed 107
+```
+
 ## 2026-04-08 (2)
 
 ### Harness artifact write fixes
@@ -104,7 +128,7 @@ Effect declarations and exact effect checking:
 Prints msg.
 
 ### Flow: Main(msg: string) -> unit
-@effects! console.write
+@effects console.write
 _ = printLine(msg)
 ```
 
@@ -126,7 +150,7 @@ Returns a pseudo-random integer.
 - `loop` uses explicit loop-carried bindings; loop bodies terminate through `yield` or `recur`
 - `var`, `:=`, and `while` are surface sugar only; they lower to loop-carried state and do not introduce hidden global mutation
 - Effect blocks must declare `@effects`
-- Flows infer effects from their bodies; `@effects` is an upper bound and `@effects!` is an exact-match declaration
+- Flows infer effects from their bodies; declared `@effects` must match exactly
 - Builtins must declare both `@effects` and `@provider`
 - Provider implementations are selected from `.formosa/config.yaml` and linked as checked-in C runtime sources
 - Pure value-returning `Main` flows still print their final result; `unit` effect-driven `Main` flows run without synthetic output
@@ -137,7 +161,7 @@ Returns a pseudo-random integer.
 - `docs/expression-oriented-control-flow-effects-implementation-plan.md` — implementation plan with phases, acceptance criteria, and completed implementation notes
 - `BOARD.md` — tracking board for the structured-flow/effects/provider initiative
 - `examples/mutable-sum.md` — example showing `var`, `:=`, and `while` lowering into loop-carried state
-- `examples/runtime-random.md` — example showing runtime-backed builtins plus exact `@effects!` checking
+- `examples/runtime-random.md` — example showing runtime-backed builtins with exact `@effects` checking
 - `runtime/providers/time/posix/provider.yaml`, `runtime/providers/time/posix/time_posix.c` — POSIX time provider with `sleepMs` and `nowMs`
 - `runtime/providers/random/libc/provider.yaml`, `runtime/providers/random/libc/random_libc.c` — libc random provider with `randomInt`
 - `runtime/providers/terminal/posix/provider.yaml`, `runtime/providers/terminal/posix/terminal_posix.c` — POSIX terminal provider with raw mode helpers and `readKey`
@@ -148,8 +172,8 @@ Returns a pseudo-random integer.
 - `test/LinkerBuiltinSuite.scala` — linker/runtime tests for builtins, provider failures, unit `Main`, structured loops, mutable sugar, and terminal-backed flows
 
 #### Changed
-- `lang/FormosaProgramModel.scala` — introduced the structured source-flow model (`FlowExpr`, `FlowStmt`, `FlowRegion`, `LoopBinding`, `LoopBody`), ordered IR (`OrderedFlow`, `OrderedStmt`, `OrderedValue`, `OrderedAtom`, `OrderedRegion`), effect sets, builtin definitions, declared/inferred effects, exact effect mode, and retained `NormalizedFlow` as compatibility/debug IR
-- `lang/Parser.scala` — replaced direct wire lowering with a staged pipeline: parse source flow → lower to structured flow AST → normalize to ordered IR → optionally lower simple subsets to compatibility `NormalizedFlow`; added literals, nested calls, field access, struct literals, `unit`, `do`, `if`, `loop`, `yield`, `recur`, `var`, `:=`, `while`, `@effects`, `@effects!`, `@provider`, and `### Builtin:` parsing; added effect inference and validation
+- `lang/FormosaProgramModel.scala` — introduced the structured source-flow model (`FlowExpr`, `FlowStmt`, `FlowRegion`, `LoopBinding`, `LoopBody`), ordered IR (`OrderedFlow`, `OrderedStmt`, `OrderedValue`, `OrderedAtom`, `OrderedRegion`), effect sets, builtin definitions, declared/inferred effects, and retained `NormalizedFlow` as compatibility/debug IR
+- `lang/Parser.scala` — replaced direct wire lowering with a staged pipeline: parse source flow → lower to structured flow AST → normalize to ordered IR → optionally lower simple subsets to compatibility `NormalizedFlow`; added literals, nested calls, field access, struct literals, `unit`, `do`, `if`, `loop`, `yield`, `recur`, `var`, `:=`, `while`, `@effects`, `@provider`, and `### Builtin:` parsing; added effect inference and validation
 - `lang/FlowNormalizer.scala` — added ANF-style ordered normalization for expression flows, deterministic temp binding, branch regions, loop-carried values, and compatibility lowering only for the older simple subset
 - `lang/compiler/Linker.scala` — switched the production link path from `NormalizedFlow` to `OrderedFlow`; added builtin resolution, provider manifest loading, provider source inclusion, and structured main/sub-flow C generation
 - `lang/ir/IRTemplateEngine.scala` — added ordered-flow overloads, builtin extern declarations, and support functions needed by structured codegen
