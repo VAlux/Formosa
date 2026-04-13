@@ -1,5 +1,5 @@
-import lang.Parser
 import lang.compiler.{Linker, LinkerContext}
+import lang.parser.Parser
 
 import java.nio.file.Files
 import scala.sys.process.Process

@@ -1,5 +1,7 @@
 package lang
 
+import lang.parser.{Parser, RawProgramDef}
+
 import java.nio.file.Path
 
 /** Loads a Formosa program from a markdown file, resolving all transitive `@import` directives into a single flat

@@ -2,7 +2,7 @@ package entrypoint
 
 import entrypoint.CliContext.{CrystallizeCliContext, ParseCliContext, RunFileCliContext}
 import config.FormosaConfig
-import lang.*
+import lang.{parser, *}
 import lang.compiler.Crystalliser
 import logging.Logger
 
@@ -12,7 +12,7 @@ import scala.sys.process.*
 object Main:
 
   private def printProgramDef(file: Path): Unit =
-    val program = Parser.parseProgramDef(file)
+    val program = parser.Parser.parseProgramDef(file)
     Logger.info(
       "parse",
       s"${program.structs.length} struct(s), ${program.blocks.length} block(s), ${program.builtins.length} builtin(s), ${program.flows.length} flow(s)"
@@ -29,7 +29,7 @@ object Main:
     else program.normalizedFlows.foreach(flow => Logger.info("parse", flow.show()))
 
   private def runFile(core: Core)(file: Path, args: List[String]): Unit =
-    val program = Parser.parseProgramDef(file)
+    val program = parser.Parser.parseProgramDef(file)
     program.orderedFlows
       .find(_.name.toLowerCase == "main")
       .orElse {
@@ -56,7 +56,7 @@ object Main:
     val context = CliContext(
       runFile = RunFileCliContext(runFile(core)),
       crystallize = CrystallizeCliContext(Crystalliser.crystallize(core)),
-      parse = ParseCliContext(Parser.parseProgramDef)
+      parse = ParseCliContext(parser.Parser.parseProgramDef)
     )
 
     CLI(core, context).parse(args.toList)

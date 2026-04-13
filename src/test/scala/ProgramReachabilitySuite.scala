@@ -1,4 +1,5 @@
-import lang.{Parser, ProgramTrace}
+import lang.ProgramTrace
+import lang.parser.Parser
 
 class ProgramReachabilitySuite extends munit.FunSuite:
 

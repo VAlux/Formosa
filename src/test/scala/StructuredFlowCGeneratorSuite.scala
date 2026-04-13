@@ -1,5 +1,6 @@
-import lang.{BlockDef, OrderedFlow, Parser, Port, ProgramDef}
+import lang.{BlockDef, OrderedFlow, Port, ProgramDef}
 import lang.compiler.StructuredFlowCGenerator
+import lang.parser.Parser
 
 class StructuredFlowCGeneratorSuite extends munit.FunSuite:
 

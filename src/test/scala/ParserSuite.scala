@@ -1,4 +1,5 @@
-import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InvocationRef, LoopBinding, LoopBody, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Parser, Port, StructDef}
+import lang.parser.Parser
+import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InvocationRef, LoopBinding, LoopBody, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, StructDef}
 import lang.{Endpoint, Flow, FlowExpr, FlowStmt, ProgramDef, Wire}
 import java.nio.file.{Files, Paths}
 

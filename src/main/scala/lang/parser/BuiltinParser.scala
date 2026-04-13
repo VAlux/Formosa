@@ -1,0 +1,38 @@
+package lang.parser
+
+import fastparse.*
+import fastparse.NoWhitespace.*
+import lang.parser.CallableParserSupport.*
+import lang.parser.ParserShared.*
+import lang.{BuiltinDef, Port}
+
+private[lang] object BuiltinParser:
+
+  /** Parses `### Builtin: name(params) -> [name:]type`. */
+  private def builtinHeading[$: P]: P[(String, List[Port], Port)] =
+    P(
+      "###" ~ ws.rep(1) ~ "Builtin:" ~ ws.rep(1) ~ ident ~ ws.rep ~
+        portList ~ ws.rep ~ "->" ~ ws.rep ~ outputSpec ~
+        CharsWhile(_ != '\n', 0) ~ nl
+    ).map { case (name, inputs, (optOutName, tpe)) =>
+      (name, inputs, Port(optOutName.getOrElse(name), tpe))
+    }
+
+  def builtin[$: P]: P[BuiltinDef] =
+    P(
+      for
+        header <- builtinHeading
+        meta <- callableMetadata
+        desc <- descriptionParagraph
+        _ <- examples
+      yield
+        val (name, inputs, output) = header
+        val effects = meta.declaredEffects.getOrElse(sys.error(s"Builtin '$name' must declare @effects"))
+        val families = effects.map(_.takeWhile(_ != '.')).filter(_.nonEmpty).toList.distinct
+        val provider = families match
+          case family :: Nil => family
+          case Nil           => sys.error(s"Builtin '$name': cannot infer provider from empty effect names")
+          case many =>
+            sys.error(s"Builtin '$name': effects span multiple provider families: ${many.sorted.mkString(", ")}")
+        BuiltinDef(name, inputs, output, desc, provider, effects)
+    )
