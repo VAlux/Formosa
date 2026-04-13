@@ -2,11 +2,125 @@ package lang.parser
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.parser.ParserShared.*
 import lang.*
+import lang.parser.ParserShared.*
 
 private[lang] object FlowParser:
   private val flowOperatorKeywords = Set("and", "or", "not")
+
+  def flow[$: P]: P[RawFlow] =
+    P(
+      for
+        header <- flowHeading
+        meta <- CallableParserSupport.callableMetadata
+        section <- flowSectionText
+      yield
+        val (name, ins, out) = header
+        val (body, tests) = TestParser.parseFlowSection(name, section)
+        parseFlowBody(name, ins, out, body, meta.declaredEffects).copy(
+          declaredEffects = meta.declaredEffects,
+          tests = tests
+        )
+    )
+
+  /** Converts the currently supported flow syntax into the structured source-flow AST.
+    *
+    * Call-site identity is assigned in source order, including nested calls.
+    */
+  def toFlowSource(raw: RawFlow): Flow =
+    var nextCallIdx = 0
+
+    def lowerRegion(region: RawFlowRegion): FlowRegion =
+      val statements = region.statements.map {
+        case RawFlowStmt.Let(name, expr) => FlowStmt.Let(FlowBinding(name, lowerExpr(expr)))
+        case RawFlowStmt.Discard(expr)   => FlowStmt.Discard(lowerExpr(expr))
+      }
+      FlowRegion(statements, lowerExpr(region.result))
+
+    def lowerExpr(expr: RawFlowExpr): FlowExpr = expr match
+      case RawFlowExpr.Var(name)      => FlowExpr.Var(name)
+      case RawFlowExpr.Literal(value) => FlowExpr.Literal(value)
+      case RawFlowExpr.Do(region)     => FlowExpr.Do(lowerRegion(region))
+      case RawFlowExpr.Yield(expr)    => FlowExpr.Yield(lowerExpr(expr))
+      case RawFlowExpr.Recur(args)    => FlowExpr.Recur(args.map(lowerExpr))
+      case RawFlowExpr.Loop(bindings, body) =>
+        val loweredBody = lowerRegion(body)
+        FlowExpr.Loop(
+          bindings.map { case (name, value) => LoopBinding(name, lowerExpr(value)) },
+          LoopBody(loweredBody.statements, loweredBody.result)
+        )
+      case RawFlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
+        FlowExpr.IfThenElse(lowerExpr(cond), lowerExpr(thenBranch), lowerExpr(elseBranch))
+      case RawFlowExpr.StructLiteral(fields) =>
+        FlowExpr.StructLiteral(fields.map { case (name, value) => name -> lowerExpr(value) })
+      case RawFlowExpr.ArrayLiteral(items) =>
+        FlowExpr.ArrayLiteral(items.map(lowerExpr))
+      case RawFlowExpr.Field(target, name)  => FlowExpr.Field(lowerExpr(target), name)
+      case RawFlowExpr.Index(target, index) => FlowExpr.Index(lowerExpr(target), lowerExpr(index))
+      case RawFlowExpr.Call(calleeName, args) =>
+        nextCallIdx += 1
+        val callId = callIdFor(raw.name, nextCallIdx - 1, calleeName)
+        FlowExpr.Call(callId, calleeName, args.map(lowerExpr))
+
+    def isSugared(stmt: RawFlowSurfaceStmt): Boolean = stmt match
+      case RawFlowSurfaceStmt.Bind(_, _, isMutableDecl, isReassign) => isMutableDecl || isReassign
+      case RawFlowSurfaceStmt.While(_, _)                           => true
+
+    def lowerCoreBind(stmt: RawFlowSurfaceStmt.Bind): FlowStmt =
+      val lowered = lowerExpr(stmt.expr)
+      if stmt.result == "_" then FlowStmt.Discard(lowered)
+      else FlowStmt.Let(FlowBinding(stmt.result, lowered))
+
+    def lowerSurfaceBlock(
+        statements: List[RawFlowSurfaceStmt],
+        mutableVars: List[String],
+        exitExpr: => FlowExpr
+    ): FlowRegion =
+      statements match
+        case Nil => FlowRegion(Nil, exitExpr)
+        case RawFlowSurfaceStmt.Bind(result, expr, isMutableDecl, isReassign) :: tail =>
+          if isMutableDecl && mutableVars.contains(result) then
+            sys.error(s"Flow '${raw.name}' redeclares mutable variable '$result'")
+          if isReassign && !mutableVars.contains(result) then
+            sys.error(s"Flow '${raw.name}' reassigns '$result' without a preceding 'var' declaration")
+          if !isReassign && !isMutableDecl && mutableVars.contains(result) then
+            sys.error(s"Flow '${raw.name}' must use ':=' to update mutable variable '$result'")
+          val nextMutableVars = if isMutableDecl then mutableVars :+ result else mutableVars
+          val tailRegion = lowerSurfaceBlock(tail, nextMutableVars, exitExpr)
+          (if result == "_" then FlowStmt.Discard(lowerExpr(expr))
+           else FlowStmt.Let(FlowBinding(result, lowerExpr(expr)))) match
+            case stmt => tailRegion.copy(statements = stmt :: tailRegion.statements)
+        case RawFlowSurfaceStmt.While(cond, body) :: tail =>
+          val carried = mutableVars.distinct
+          val bodyRegion = lowerSurfaceBlock(body, carried, FlowExpr.Recur(carried.map(FlowExpr.Var.apply)))
+          val exitRegion = lowerSurfaceBlock(tail, carried, exitExpr)
+          val loopExpr = FlowExpr.Loop(
+            carried.map(name => LoopBinding(name, FlowExpr.Var(name))),
+            LoopBody(
+              Nil,
+              FlowExpr.IfThenElse(
+                lowerExpr(cond),
+                FlowExpr.Do(bodyRegion),
+                FlowExpr.Do(exitRegion.copy(result = FlowExpr.Yield(exitRegion.result)))
+              )
+            )
+          )
+          FlowRegion(Nil, loopExpr)
+
+    val statements =
+      if raw.surfaceStatements.exists(isSugared) then
+        val region =
+          lowerSurfaceBlock(
+            raw.surfaceStatements,
+            Nil,
+            if raw.output.tpe == FormosaType.Unit then FlowExpr.Literal(FlowLiteral.Unit)
+            else FlowExpr.Var(raw.output.name)
+          )
+        if raw.output.tpe == FormosaType.Unit then List(FlowStmt.Discard(FlowExpr.Do(region)))
+        else List(FlowStmt.Let(FlowBinding(raw.output.name, FlowExpr.Do(region))))
+      else raw.surfaceStatements.collect { case bind: RawFlowSurfaceStmt.Bind => lowerCoreBind(bind) }
+
+    Flow(raw.name, raw.inputs, raw.output, statements.toList, raw.tests, raw.declaredEffects)
 
   private def callIdFor(flowName: String, idx: Int, calleeName: String): CallId =
     CallId(s"$flowName#${idx + 1}:$calleeName")
@@ -88,11 +202,6 @@ private[lang] object FlowParser:
   private def recurExpr[$: P]: P[RawFlowExpr] =
     P("recur" ~ ws.rep ~ exprList).map(RawFlowExpr.Recur.apply)
 
-  private sealed trait RawPostfix
-  private object RawPostfix:
-    final case class Field(name: String) extends RawPostfix
-    final case class Index(expr: RawFlowExpr) extends RawPostfix
-
   /** Parses left-associative field access and zero-based indexing chains such as `state.items[0].x`. */
   private def postfixExpr[$: P]: P[RawFlowExpr] =
     P(
@@ -164,20 +273,6 @@ private[lang] object FlowParser:
     parse(text, loopHeaderExpr(using _)) match
       case Parsed.Success(value, _) => value
       case failure: Parsed.Failure  => sys.error(failure.trace().longAggregateMsg)
-
-  private final case class FlowLine(number: Int, text: String):
-    val indent: Int = text.takeWhile(c => c == ' ' || c == '\t').foldLeft(0) {
-      case (acc, ' ')  => acc + 1
-      case (acc, '\t') => acc + 2
-      case (acc, _)    => acc
-    }
-    private val stripped: String = text.dropWhile(c => c == ' ' || c == '\t')
-    val content: String =
-      val withoutBullet =
-        if stripped.startsWith("- ") then stripped.drop(2)
-        else if stripped == "-" then ""
-        else stripped
-      withoutBullet.trim
 
   private def parseFlowBody(
       name: String,
@@ -419,7 +514,13 @@ private[lang] object FlowParser:
   private[lang] def parseTestStatements(ownerName: String, bodyText: String): List[FlowStmt] =
     if bodyText.trim.isEmpty then Nil
     else
-      val raw = parseFlowBody(ownerName, Nil, Port("_", FormosaType.Unit), if bodyText.endsWith("\n") then bodyText else bodyText + "\n", None)
+      val raw = parseFlowBody(
+        ownerName,
+        Nil,
+        Port("_", FormosaType.Unit),
+        if bodyText.endsWith("\n") then bodyText else bodyText + "\n",
+        None
+      )
       toFlowSource(raw).statements
 
   private[lang] def parseTestExpr(ownerName: String, text: String): FlowExpr =
@@ -429,116 +530,22 @@ private[lang] object FlowParser:
       case other =>
         sys.error(s"Could not parse test expression '$text' in '$ownerName': got $other")
 
-  def flow[$: P]: P[RawFlow] =
-    P(
-      for
-        header <- flowHeading
-        meta <- CallableParserSupport.callableMetadata
-        section <- flowSectionText
-      yield
-        val (name, ins, out) = header
-        val (body, tests) = TestParser.parseFlowSection(name, section)
-        parseFlowBody(name, ins, out, body, meta.declaredEffects).copy(
-          declaredEffects = meta.declaredEffects,
-          tests = tests
-        )
-    )
+  private sealed trait RawPostfix
 
-  /** Converts the currently supported flow syntax into the structured source-flow AST.
-    *
-    * Call-site identity is assigned in source order, including nested calls.
-    */
-  def toFlowSource(raw: RawFlow): Flow =
-    var nextCallIdx = 0
+  private final case class FlowLine(number: Int, text: String):
+    val indent: Int = text.takeWhile(c => c == ' ' || c == '\t').foldLeft(0) {
+      case (acc, ' ')  => acc + 1
+      case (acc, '\t') => acc + 2
+      case (acc, _)    => acc
+    }
+    private val stripped: String = text.dropWhile(c => c == ' ' || c == '\t')
+    val content: String =
+      val withoutBullet =
+        if stripped.startsWith("- ") then stripped.drop(2)
+        else if stripped == "-" then ""
+        else stripped
+      withoutBullet.trim
 
-    def lowerRegion(region: RawFlowRegion): FlowRegion =
-      val statements = region.statements.map {
-        case RawFlowStmt.Let(name, expr) => FlowStmt.Let(FlowBinding(name, lowerExpr(expr)))
-        case RawFlowStmt.Discard(expr)   => FlowStmt.Discard(lowerExpr(expr))
-      }
-      FlowRegion(statements, lowerExpr(region.result))
-
-    def lowerExpr(expr: RawFlowExpr): FlowExpr = expr match
-      case RawFlowExpr.Var(name)      => FlowExpr.Var(name)
-      case RawFlowExpr.Literal(value) => FlowExpr.Literal(value)
-      case RawFlowExpr.Do(region)     => FlowExpr.Do(lowerRegion(region))
-      case RawFlowExpr.Yield(expr)    => FlowExpr.Yield(lowerExpr(expr))
-      case RawFlowExpr.Recur(args)    => FlowExpr.Recur(args.map(lowerExpr))
-      case RawFlowExpr.Loop(bindings, body) =>
-        val loweredBody = lowerRegion(body)
-        FlowExpr.Loop(
-          bindings.map { case (name, value) => LoopBinding(name, lowerExpr(value)) },
-          LoopBody(loweredBody.statements, loweredBody.result)
-        )
-      case RawFlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
-        FlowExpr.IfThenElse(lowerExpr(cond), lowerExpr(thenBranch), lowerExpr(elseBranch))
-      case RawFlowExpr.StructLiteral(fields) =>
-        FlowExpr.StructLiteral(fields.map { case (name, value) => name -> lowerExpr(value) })
-      case RawFlowExpr.ArrayLiteral(items) =>
-        FlowExpr.ArrayLiteral(items.map(lowerExpr))
-      case RawFlowExpr.Field(target, name)  => FlowExpr.Field(lowerExpr(target), name)
-      case RawFlowExpr.Index(target, index) => FlowExpr.Index(lowerExpr(target), lowerExpr(index))
-      case RawFlowExpr.Call(calleeName, args) =>
-        nextCallIdx += 1
-        val callId = callIdFor(raw.name, nextCallIdx - 1, calleeName)
-        FlowExpr.Call(callId, calleeName, args.map(lowerExpr))
-
-    def isSugared(stmt: RawFlowSurfaceStmt): Boolean = stmt match
-      case RawFlowSurfaceStmt.Bind(_, _, isMutableDecl, isReassign) => isMutableDecl || isReassign
-      case RawFlowSurfaceStmt.While(_, _)                           => true
-
-    def lowerCoreBind(stmt: RawFlowSurfaceStmt.Bind): FlowStmt =
-      val lowered = lowerExpr(stmt.expr)
-      if stmt.result == "_" then FlowStmt.Discard(lowered)
-      else FlowStmt.Let(FlowBinding(stmt.result, lowered))
-
-    def lowerSurfaceBlock(
-        statements: List[RawFlowSurfaceStmt],
-        mutableVars: List[String],
-        exitExpr: => FlowExpr
-    ): FlowRegion =
-      statements match
-        case Nil => FlowRegion(Nil, exitExpr)
-        case RawFlowSurfaceStmt.Bind(result, expr, isMutableDecl, isReassign) :: tail =>
-          if isMutableDecl && mutableVars.contains(result) then
-            sys.error(s"Flow '${raw.name}' redeclares mutable variable '$result'")
-          if isReassign && !mutableVars.contains(result) then
-            sys.error(s"Flow '${raw.name}' reassigns '$result' without a preceding 'var' declaration")
-          if !isReassign && !isMutableDecl && mutableVars.contains(result) then
-            sys.error(s"Flow '${raw.name}' must use ':=' to update mutable variable '$result'")
-          val nextMutableVars = if isMutableDecl then mutableVars :+ result else mutableVars
-          val tailRegion = lowerSurfaceBlock(tail, nextMutableVars, exitExpr)
-          (if result == "_" then FlowStmt.Discard(lowerExpr(expr))
-           else FlowStmt.Let(FlowBinding(result, lowerExpr(expr)))) match
-            case stmt => tailRegion.copy(statements = stmt :: tailRegion.statements)
-        case RawFlowSurfaceStmt.While(cond, body) :: tail =>
-          val carried = mutableVars.distinct
-          val bodyRegion = lowerSurfaceBlock(body, carried, FlowExpr.Recur(carried.map(FlowExpr.Var.apply)))
-          val exitRegion = lowerSurfaceBlock(tail, carried, exitExpr)
-          val loopExpr = FlowExpr.Loop(
-            carried.map(name => LoopBinding(name, FlowExpr.Var(name))),
-            LoopBody(
-              Nil,
-              FlowExpr.IfThenElse(
-                lowerExpr(cond),
-                FlowExpr.Do(bodyRegion),
-                FlowExpr.Do(exitRegion.copy(result = FlowExpr.Yield(exitRegion.result)))
-              )
-            )
-          )
-          FlowRegion(Nil, loopExpr)
-
-    val statements =
-      if raw.surfaceStatements.exists(isSugared) then
-        val region =
-          lowerSurfaceBlock(
-            raw.surfaceStatements,
-            Nil,
-            if raw.output.tpe == FormosaType.Unit then FlowExpr.Literal(FlowLiteral.Unit)
-            else FlowExpr.Var(raw.output.name)
-          )
-        if raw.output.tpe == FormosaType.Unit then List(FlowStmt.Discard(FlowExpr.Do(region)))
-        else List(FlowStmt.Let(FlowBinding(raw.output.name, FlowExpr.Do(region))))
-      else raw.surfaceStatements.collect { case bind: RawFlowSurfaceStmt.Bind => lowerCoreBind(bind) }
-
-    Flow(raw.name, raw.inputs, raw.output, statements.toList, raw.tests, raw.declaredEffects)
+  private object RawPostfix:
+    final case class Field(name: String) extends RawPostfix
+    final case class Index(expr: RawFlowExpr) extends RawPostfix

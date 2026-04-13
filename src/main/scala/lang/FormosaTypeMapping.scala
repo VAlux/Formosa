@@ -10,15 +10,15 @@ object FormosaTypeMapping:
     * and passed through expressions as first-class C values.
     */
   def mapType(formosaType: FormosaType): String = formosaType match
-    case FormosaType.Int32                  => "int32_t"
-    case FormosaType.Int64                  => "int64_t"
-    case FormosaType.Float32                => "float"
-    case FormosaType.Float64                => "double"
-    case FormosaType.String                 => "const char*"
-    case FormosaType.Bool                   => "bool"
-    case FormosaType.Unit                   => "void"
-    case FormosaType.Named(name)            => name
-    case arrayType: FormosaType.Array       => arrayTypeName(arrayType)
+    case FormosaType.Int32            => "int32_t"
+    case FormosaType.Int64            => "int64_t"
+    case FormosaType.Float32          => "float"
+    case FormosaType.Float64          => "double"
+    case FormosaType.String           => "const char*"
+    case FormosaType.Bool             => "bool"
+    case FormosaType.Unit             => "void"
+    case FormosaType.Named(name)      => name
+    case arrayType: FormosaType.Array => arrayTypeName(arrayType)
 
   /** Legacy overload retained for callers that still thread the known-struct set through this API. */
   def mapType(formosaType: FormosaType, knownStructs: Set[String]): String =
@@ -50,10 +50,6 @@ object FormosaTypeMapping:
     case Bool(_)          => FormosaType.Bool
     case FlowLiteral.Unit => FormosaType.Unit
 
-  /** Escapes a string for direct use in a generated C string literal. */
-  def escapeCString(value: String): String =
-    value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t")
-
   /** Renders a Formosa literal as a C expression. */
   def literalToC(value: FlowLiteral): String = value match
     case Int32(v)         => v.toString
@@ -63,6 +59,10 @@ object FormosaTypeMapping:
     case Str(v)           => s""""${escapeCString(v)}""""
     case Bool(v)          => if v then "true" else "false"
     case FlowLiteral.Unit => "/* unit */"
+
+  /** Escapes a string for direct use in a generated C string literal. */
+  def escapeCString(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t")
 
   /** Renders a parsed JSON example value as a C literal for block validation harnesses.
     *
@@ -79,7 +79,7 @@ object FormosaTypeMapping:
     case ujson.Str(s) =>
       tpe match
         case FormosaType.String => s""""${escapeCString(s)}""""
-        case other              => throw new IllegalArgumentException(s"Received JSON string for non-string type '$other'")
+        case other => throw new IllegalArgumentException(s"Received JSON string for non-string type '$other'")
     case ujson.True =>
       if tpe == FormosaType.Bool then "1"
       else throw new IllegalArgumentException(s"Received JSON boolean for non-bool type '$tpe'")
@@ -139,4 +139,4 @@ object FormosaTypeMapping:
     case FormosaType.String  => s"argv[$idx]"
     case FormosaType.Bool    => s"(bool)atoi(argv[$idx])"
     case FormosaType.Unit    => throw new IllegalArgumentException("'unit' is not a valid input type")
-    case other               => throw new IllegalArgumentException(s"CLI input parsing is not supported for type: ${other.render}")
+    case other => throw new IllegalArgumentException(s"CLI input parsing is not supported for type: ${other.render}")

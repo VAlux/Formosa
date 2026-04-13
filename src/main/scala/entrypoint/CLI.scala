@@ -24,9 +24,10 @@ class CLI(val core: Core, val context: CliContext):
 
   private val file = Opts.argument[Path](metavar = "program.md")
 
-  private val parseCommand: Command[Unit] = Command("parse", "Parse a program file and print its block/flow structure") {
-    file.map(context.parse.path)
-  }
+  private val parseCommand: Command[Unit] =
+    Command("parse", "Parse a program file and print its block/flow structure") {
+      file.map(context.parse.path)
+    }
 
   private val flowArgs = Opts.arguments[String]("value").orEmpty
 
@@ -34,9 +35,10 @@ class CLI(val core: Core, val context: CliContext):
     (file, flowArgs).mapN(context.runFile.run)
   }
 
-  private val crystallizeCmd: Command[Unit] = Command("crystallize", "Compile blocks via LLM + clang and link into a native binary") {
-    file.map(context.crystallize.path)
-  }
+  private val crystallizeCmd: Command[Unit] =
+    Command("crystallize", "Compile blocks via LLM + clang and link into a native binary") {
+      file.map(context.crystallize.path)
+    }
 
   private val testCmd: Command[Unit] = Command("test", "Run callable Tests suites for the given program") {
     file.map(context.test.path)

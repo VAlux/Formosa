@@ -8,17 +8,6 @@ import scala.jdk.CollectionConverters.*
 import scala.util.{Try, Using}
 
 object StdlibBundle:
-  private val stdlibRoot = "stdlib"
-  private val cacheManifestResource = s"$stdlibRoot/cache/manifest.json"
-  val CurrentAbiVersion = 1
-
-  private case class BundledBlockEntry(
-      name: String,
-      signature: Option[String],
-      module: Option[String],
-      cResource: String
-  )
-
   private lazy val bundledBlocks: Map[String, BundledBlockEntry] =
     val manifestText = resourceText(cacheManifestResource).getOrElse("""{"abiVersion":1,"blocks":[]}""")
     val manifestJson = ujson.read(manifestText)
@@ -36,6 +25,15 @@ object StdlibBundle:
       )
       entry.name -> entry
     }.toMap
+  val CurrentAbiVersion = 1
+  private val stdlibRoot = "stdlib"
+  private val cacheManifestResource = s"$stdlibRoot/cache/manifest.json"
+
+  def resolveImport(currentStdPath: String, rawImport: String): String =
+    if isStdImport(rawImport) then normalizeStdImport(rawImport)
+    else
+      val base = Option(Paths.get(currentStdPath).getParent).getOrElse(Paths.get(""))
+      normalizeStdRelativePath(base.resolve(rawImport).normalize().toString)
 
   def isStdImport(path: String): Boolean =
     path.trim.startsWith("std/")
@@ -44,16 +42,27 @@ object StdlibBundle:
     val withoutPrefix = path.trim.stripPrefix("std/")
     normalizeStdRelativePath(withoutPrefix)
 
-  def resolveImport(currentStdPath: String, rawImport: String): String =
-    if isStdImport(rawImport) then normalizeStdImport(rawImport)
-    else
-      val base = Option(Paths.get(currentStdPath).getParent).getOrElse(Paths.get(""))
-      normalizeStdRelativePath(base.resolve(rawImport).normalize().toString)
+  private def normalizeStdRelativePath(raw: String): String =
+    val normalized = raw.replace('\\', '/')
+
+    val path = Paths.get(normalized).normalize()
+    if path.isAbsolute then throw RuntimeException(s"Stdlib import must be relative, got '$raw'")
+
+    val rendered = path.iterator().asScala.map(_.toString).mkString("/")
+    if rendered.isEmpty || rendered == "." || rendered.startsWith("..")
+    then throw RuntimeException(s"Stdlib import escapes the stdlib root: '$raw'")
+
+    rendered
 
   def loadSource(stdPath: String): String =
     val normalized = normalizeStdRelativePath(stdPath)
     resourceText(s"$stdlibRoot/$normalized")
       .getOrElse(throw RuntimeException(s"Missing bundled stdlib module: std/$normalized"))
+
+  private def resourceText(resourcePath: String): Option[String] =
+    Option(getClass.getClassLoader.getResourceAsStream(resourcePath)).map { input =>
+      Using.resource(input)(in => new String(in.readAllBytes(), "UTF-8"))
+    }
 
   def tryLoadBlock(blockDef: BlockDef, structs: List[StructDef] = Nil): Option[Block] =
     bundledBlocks.get(blockDef.name).flatMap { entry =>
@@ -67,24 +76,14 @@ object StdlibBundle:
         }
     }
 
-  private def resourceText(resourcePath: String): Option[String] =
-    Option(getClass.getClassLoader.getResourceAsStream(resourcePath)).map { input =>
-      Using.resource(input)(in => new String(in.readAllBytes(), "UTF-8"))
-    }
-
   private def moduleSignature(modulePath: String, blockName: String): Option[String] =
     Try(ImportResolver.load(ImportSource.fromStdlib(modulePath))).toOption
       .flatMap(_.blocks.find(_.name == blockName))
       .map(blockDef => BlockDigests.signaturePayload(blockDef))
 
-  private def normalizeStdRelativePath(raw: String): String =
-    val normalized = raw.replace('\\', '/')
-
-    val path = Paths.get(normalized).normalize()
-    if path.isAbsolute then throw RuntimeException(s"Stdlib import must be relative, got '$raw'")
-
-    val rendered = path.iterator().asScala.map(_.toString).mkString("/")
-    if rendered.isEmpty || rendered == "." || rendered.startsWith("..")
-    then throw RuntimeException(s"Stdlib import escapes the stdlib root: '$raw'")
-
-    rendered
+  private case class BundledBlockEntry(
+      name: String,
+      signature: Option[String],
+      module: Option[String],
+      cResource: String
+  )

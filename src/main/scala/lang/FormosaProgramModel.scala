@@ -527,14 +527,6 @@ final case class NormalizedFlow(
 )
 
 object NormalizedFlow:
-  private def endpointInvocations(endpoint: Endpoint): List[InvocationRef] = endpoint match
-    case Endpoint.Block(name, _, callId) => List(InvocationRef(name, callId))
-    case Endpoint.Struct(fields)         => fields.flatMap { case (_, value) => endpointInvocations(value) }
-    case Endpoint.Field(target, _)       => endpointInvocations(target)
-    case Endpoint.Array(items)           => items.flatMap(endpointInvocations)
-    case Endpoint.Index(target, index)   => endpointInvocations(target) ++ endpointInvocations(index)
-    case _                               => Nil
-
   /** Returns the names of all blocks and sub-flows referenced as callees in the flow's wires. */
   def getCalleeNames(flow: NormalizedFlow): Set[String] =
     flow.wires.flatMap { case Wire(from, to) =>
@@ -548,16 +540,13 @@ object NormalizedFlow:
   def getInvocations(flow: NormalizedFlow): List[InvocationRef] =
     flow.wires.flatMap { case Wire(from, to) => endpointInvocations(from) ++ endpointInvocations(to) }.distinct
 
-  given Show[NormalizedFlow] with
-    extension (flow: NormalizedFlow)
-      override def show(): String =
-        s"""FlowDef(
-           |  name=${flow.name},
-           |  inputs=${flow.inputs},
-           |  output=${flow.output},
-           |  wires=
-           |${flow.wires.map(w => s"\t\t${showEndpoint(w.from)} -> ${showEndpoint(w.to)}").mkString("\n")}
-           |)""".stripMargin
+  private def endpointInvocations(endpoint: Endpoint): List[InvocationRef] = endpoint match
+    case Endpoint.Block(name, _, callId) => List(InvocationRef(name, callId))
+    case Endpoint.Struct(fields)         => fields.flatMap { case (_, value) => endpointInvocations(value) }
+    case Endpoint.Field(target, _)       => endpointInvocations(target)
+    case Endpoint.Array(items)           => items.flatMap(endpointInvocations)
+    case Endpoint.Index(target, index)   => endpointInvocations(target) ++ endpointInvocations(index)
+    case _                               => Nil
 
   private def showEndpoint(endpoint: Endpoint): String = endpoint match
     case Endpoint.In(port)     => s"IN.$port"
@@ -569,6 +558,17 @@ object NormalizedFlow:
     case Endpoint.Field(target, name)   => s"${showEndpoint(target)}.$name"
     case Endpoint.Array(items)          => items.map(showEndpoint).mkString("[", ", ", "]")
     case Endpoint.Index(target, index)  => s"${showEndpoint(target)}[${showEndpoint(index)}]"
+
+  given Show[NormalizedFlow] with
+    extension (flow: NormalizedFlow)
+      override def show(): String =
+        s"""FlowDef(
+           |  name=${flow.name},
+           |  inputs=${flow.inputs},
+           |  output=${flow.output},
+           |  wires=
+           |${flow.wires.map(w => s"\t\t${showEndpoint(w.from)} -> ${showEndpoint(w.to)}").mkString("\n")}
+           |)""".stripMargin
 
 /** Named field in a Formosa struct declaration. */
 final case class FieldDef(name: String, tpe: FormosaType)

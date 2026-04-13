@@ -10,6 +10,9 @@ private[lang] object CallableParserSupport:
   def callableSectionText[$: P]: P[String] =
     P((!("###" ~ !"#") ~ (CharsWhile(_ != '\n', 0) ~ nl).!).rep.map(_.mkString))
 
+  def callableMetadata[$: P]: P[RawCallableMeta] =
+    P(metadataEffects.rep.map(_.foldLeft(RawCallableMeta())(mergeMeta)))
+
   private def metadataEffects[$: P]: P[RawCallableMeta] =
     P(
       "@effects" ~ ws.rep(1) ~
@@ -23,6 +26,3 @@ private[lang] object CallableParserSupport:
     RawCallableMeta(
       declaredEffects = (left.declaredEffects.toList ++ right.declaredEffects.toList).reduceOption(_ ++ _)
     )
-
-  def callableMetadata[$: P]: P[RawCallableMeta] =
-    P(metadataEffects.rep.map(_.foldLeft(RawCallableMeta())(mergeMeta)))

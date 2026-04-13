@@ -1,33 +1,12 @@
 package lang.source
 
-import scala.annotation.targetName
 import lang.FormosaTypeMapping.{arrayTypeName, getFormat, mapType, parseArgument}
-import lang.{BlockDef, BuiltinDef, FormosaType, NormalizedFlow, OrderedFlow, Port, StructDef}
+import lang.*
 import prompt.CGenerationPrompt
 
+import scala.annotation.targetName
+
 object SourceTemplateEngine:
-
-  /** Returns the nesting depth of an array type so nested wrappers can be emitted inside-out. */
-  private def arrayDepth(tpe: FormosaType): Int = tpe match
-    case FormosaType.Array(elementType, _) => 1 + arrayDepth(elementType)
-    case _                                 => 0
-
-  /** Collects every array wrapper type that must be declared for the provided structs and extra signature types. */
-  private def referencedArrayTypes(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): List[FormosaType.Array] =
-    val structFieldTypes = structs.flatMap(_.fields.map(_.tpe))
-    FormosaType.collectArrayTypes(structFieldTypes ++ extraTypes)
-      .toList
-      .sortBy(arrayType => (arrayDepth(arrayType.elementType), arrayType.render))
-
-  /** Renders generated C typedefs for all referenced array wrapper types. */
-  private def renderArrayTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
-    referencedArrayTypes(structs, extraTypes)
-      .map { arrayType =>
-        s"""typedef struct {
-           |  ${mapType(arrayType.elementType)} data[${arrayType.size}];
-           |} ${arrayTypeName(arrayType)};""".stripMargin
-      }
-      .mkString("\n")
 
   /** Renders C typedef definitions for all given structs in declaration order.
     *
@@ -35,7 +14,7 @@ object SourceTemplateEngine:
     */
   def renderStructTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
     val arrayTypedefs = renderArrayTypedefs(structs, extraTypes)
-    
+
     val structTypedefs =
       structs
         .map { struct =>
@@ -151,6 +130,17 @@ object SourceTemplateEngine:
       }
       .mkString("\n")
 
+  /** Renders an `extern` declaration for a legacy normalized sub-flow. */
+  def renderExternDeclaration(structNames: Set[String], name: String, flow: NormalizedFlow): String =
+    val params: String = getFlowParams(structNames, flow)
+    val retType = mapType(flow.output.tpe)
+    val sanitizedName = CGenerationPrompt.sanitizeName(name)
+    s"extern $retType $sanitizedName($params);"
+
+  /** Renders C parameters for a legacy normalized sub-flow. */
+  def getFlowParams(structNames: Set[String], subFlow: NormalizedFlow): String =
+    subFlow.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
+
   /** Produces `extern` forward declarations for blocks, builtins, and ordered sub-flows. */
   @targetName("externDeclsOrdered")
   def externDecls(
@@ -170,19 +160,16 @@ object SourceTemplateEngine:
       }
       .mkString("\n")
 
-  /** Renders an `extern` declaration for a legacy normalized sub-flow. */
-  def renderExternDeclaration(structNames: Set[String], name: String, flow: NormalizedFlow): String =
-    val params: String = getFlowParams(structNames, flow)
-    val retType = mapType(flow.output.tpe)
-    val sanitizedName = CGenerationPrompt.sanitizeName(name)
-    s"extern $retType $sanitizedName($params);"
-
   /** Renders an `extern` declaration for an ordered structured sub-flow. */
   def renderExternDeclaration(structNames: Set[String], name: String, flow: OrderedFlow): String =
     val params: String = getFlowParams(structNames, flow)
     val retType = mapType(flow.output.tpe)
     val sanitizedName = CGenerationPrompt.sanitizeName(name)
     s"extern $retType $sanitizedName($params);"
+
+  /** Renders C parameters for an ordered structured sub-flow. */
+  def getFlowParams(structNames: Set[String], subFlow: OrderedFlow): String =
+    subFlow.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
 
   /** Renders an `extern` declaration for a crystallized block implementation. */
   def renderExternDeclaration(structNames: Set[String], name: String, block: BlockDef): String =
@@ -191,6 +178,10 @@ object SourceTemplateEngine:
     val sanitizedName = CGenerationPrompt.sanitizeName(name)
     s"extern $retType $sanitizedName($params);"
 
+  /** Renders C parameters for a crystallized block implementation. */
+  def getBlockParams(block: BlockDef, structNames: Set[String] = Set.empty): String =
+    block.inputs.map(port => s"${mapType(port.tpe)} ${port.name}").mkString(", ")
+
   /** Renders an `extern` declaration for a runtime-backed builtin implementation. */
   def renderExternDeclaration(structNames: Set[String], name: String, builtin: BuiltinDef): String =
     val params = getBuiltinParams(builtin, structNames)
@@ -198,23 +189,12 @@ object SourceTemplateEngine:
     val sanitizedName = CGenerationPrompt.sanitizeName(name)
     s"extern $retType $sanitizedName($params);"
 
-  /** Renders C parameters for a legacy normalized sub-flow. */
-  def getFlowParams(structNames: Set[String], subFlow: NormalizedFlow): String =
-    subFlow.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
-
-  /** Renders C parameters for an ordered structured sub-flow. */
-  def getFlowParams(structNames: Set[String], subFlow: OrderedFlow): String =
-    subFlow.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
-
-  /** Renders C parameters for a crystallized block implementation. */
-  def getBlockParams(block: BlockDef, structNames: Set[String] = Set.empty): String =
-    block.inputs.map(port => s"${mapType(port.tpe)} ${port.name}").mkString(", ")
-
   /** Renders C parameters for a runtime-backed builtin implementation. */
   def getBuiltinParams(builtin: BuiltinDef, structNames: Set[String] = Set.empty): String =
     builtin.inputs.map(port => s"${mapType(port.tpe)} ${port.name}").mkString(", ")
 
-  /** Renders the C preamble prepended to a block source file (stdint.h, optional string.h, and struct/array typedefs). */
+  /** Renders the C preamble prepended to a block source file (stdint.h, optional string.h, and struct/array typedefs).
+    */
   def renderBlockPreamble(stringInclude: String, typeTypedefs: String): String =
     s"#include <stdint.h>\n${stringInclude}${typeTypedefs}"
 
@@ -282,7 +262,9 @@ object SourceTemplateEngine:
         |  return 0;
         |}""".stripMargin
 
-  /** Renders a C call statement. For void functions emits a bare call; otherwise assigns to the provided wire variable name. */
+  /** Renders a C call statement. For void functions emits a bare call; otherwise assigns to the provided wire variable
+    * name.
+    */
   def renderCallAssignment(retType: String, wireName: String, cName: String, args: String): String =
     if retType == "void" then s"$cName($args);"
     else s"$retType $wireName = $cName($args);"
@@ -320,3 +302,29 @@ object SourceTemplateEngine:
 
     if outPort.tpe == FormosaType.Unit then return ""
     (renderValue(outPort.tpe, outSrc) :+ """printf("\n");""").mkString("\n")
+
+  /** Returns the nesting depth of an array type so nested wrappers can be emitted inside-out. */
+  private def arrayDepth(tpe: FormosaType): Int = tpe match
+    case FormosaType.Array(elementType, _) => 1 + arrayDepth(elementType)
+    case _                                 => 0
+
+  /** Collects every array wrapper type that must be declared for the provided structs and extra signature types. */
+  private def referencedArrayTypes(
+      structs: List[StructDef],
+      extraTypes: Iterable[FormosaType] = Nil
+  ): List[FormosaType.Array] =
+    val structFieldTypes = structs.flatMap(_.fields.map(_.tpe))
+    FormosaType
+      .collectArrayTypes(structFieldTypes ++ extraTypes)
+      .toList
+      .sortBy(arrayType => (arrayDepth(arrayType.elementType), arrayType.render))
+
+  /** Renders generated C typedefs for all referenced array wrapper types. */
+  private def renderArrayTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
+    referencedArrayTypes(structs, extraTypes)
+      .map { arrayType =>
+        s"""typedef struct {
+           |  ${mapType(arrayType.elementType)} data[${arrayType.size}];
+           |} ${arrayTypeName(arrayType)};""".stripMargin
+      }
+      .mkString("\n")

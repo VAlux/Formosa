@@ -36,9 +36,6 @@ trait LinkerContextValidator:
   def validate(context: LinkerContext): List[LinkerValidationError]
 
 object LinkerContextValidator:
-  /** Human-readable linker validation error. */
-  case class LinkerValidationError(message: String)
-
   private val mainFlowStructTypeInputValidator = new LinkerContextValidator:
     private def formatErrorMessage(port: Port): String =
       s"""Main flow input '${port.name}' has unsupported type '${port.tpe}'.
@@ -51,6 +48,9 @@ object LinkerContextValidator:
         else None
       }
 
+  /** Human-readable linker validation error. */
+  case class LinkerValidationError(message: String)
+
 /** Links generated flow C, crystallized block C, and selected runtime provider C into one native binary.
   *
   * The linker emits structured C from [[OrderedFlow]], writes one translation unit for the Main flow and each non-Main
@@ -59,6 +59,114 @@ object LinkerContextValidator:
   */
 class Linker(clangPath: String = "clang"):
   private val providerRoot = Path.of("runtime", "providers")
+
+  def link(context: LinkerContext): CompileResult =
+    Files.createDirectories(context.outputDir)
+
+    val structMap = context.structs.map(s => s.name -> s).toMap
+    val allProgramTypes =
+      context.structs.flatMap(_.fields.map(_.tpe)) ++
+        context.blockDefs.values.flatMap(b => b.inputs.map(_.tpe) :+ b.output.tpe) ++
+        context.builtinDefs.values.flatMap(b => b.inputs.map(_.tpe) :+ b.output.tpe) ++
+        context.allFlows.values.flatMap(f => f.inputs.map(_.tpe) :+ f.output.tpe) ++
+        context.flow.inputs.map(_.tpe) :+ context.flow.output.tpe
+    val needsTypesHeader =
+      context.structs.nonEmpty || FormosaType.collectArrayTypes(allProgramTypes).nonEmpty
+
+    // Validate Main flow has no non-scalar typed inputs (no CLI composite parsing).
+    context.flow.inputs.foreach { p =>
+      if !FormosaType.scalarTypes.contains(p.tpe) then
+        sys.error(
+          s"Main flow input '${p.name}' has unsupported type '${p.tpe}'. " +
+            "Non-scalar inputs are not supported for the Main flow."
+        )
+    }
+
+    // Write shared types header if there are any structs or array wrapper types.
+    val typesHeader = context.outputDir.resolve("types.h")
+    val renderedTypesHeader = SourceTemplateEngine.renderTypesHeader(context.structs, allProgramTypes)
+    Files.writeString(typesHeader, renderedTypesHeader)
+    val includeTypes = if needsTypesHeader then "#include \"types.h\"\n" else ""
+
+    val referencedCallees =
+      OrderedFlow.getCalleeNames(context.flow) ++ context.allFlows.values.flatMap(OrderedFlow.getCalleeNames)
+    val requiredBuiltins = referencedCallees.toList.distinct.flatMap(context.builtinDefs.get)
+    val providerSources = requiredBuiltins
+      .groupBy(_.provider)
+      .flatMap { case (family, builtins) =>
+        val implementation = context.providerSelections.getOrElse(
+          family,
+          sys.error(s"No provider selection configured for builtin family '$family'")
+        )
+        val manifest = ProviderManifest.load(providerRoot, family, implementation)
+        builtins.foreach { builtin =>
+          if !manifest.builtins.exists(_.name == builtin.name) then
+            sys.error(
+              s"Provider '$family/$implementation' does not export builtin '${builtin.name}' required by the program"
+            )
+        }
+        manifest.sourcePaths(providerRoot.resolve(family).resolve(implementation))
+      }
+      .toSeq
+
+    val flowFiles = context.allFlows.map { case (name, subFlow) =>
+      val src = StructuredFlowCGenerator.renderFlow(
+        subFlow,
+        context.blockDefs,
+        context.builtinDefs,
+        context.allFlows,
+        context.structs,
+        includeTypes
+      )
+      val flowSourceFile = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}_flow.c")
+      Files.writeString(flowSourceFile, src)
+      flowSourceFile
+    }.toSeq
+
+    val mainC = StructuredFlowCGenerator.renderMain(
+      context.flow,
+      context.blockDefs,
+      context.builtinDefs,
+      context.allFlows,
+      context.structs,
+      includeTypes
+    )
+    val mainFile = context.outputDir.resolve(s"${context.binaryName}_main.c")
+    Files.writeString(mainFile, mainC)
+
+    // Write block source files. When structs or arrays are present, strip the inline typedef text that was embedded
+    // during validation (so it does not conflict with the shared types.h) and replace the stdint.h include with
+    // types.h (which itself includes stdint.h).
+    val inlineTypedefs = SourceTemplateEngine.renderStructTypedefs(context.structs, allProgramTypes)
+    val blockFiles = context.blockSources.map { case (name, src) =>
+      val file = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}.c")
+      val content =
+        if context.structs.nonEmpty
+        then src.replace(inlineTypedefs, "").replaceFirst("#include <stdint.h>", includeTypes.stripSuffix("\n"))
+        else src
+      Files.writeString(file, content)
+      file
+    }.toSeq
+
+    val binFile = context.outputDir.resolve(context.binaryName)
+    val allSources =
+      blockFiles.map(_.toString) ++ flowFiles.map(_.toString) ++ providerSources.map(_.toString) :+ mainFile.toString
+
+    val stdout = new StringBuilder
+    val stderr = new StringBuilder
+    val logger = ProcessLogger(out => stdout.append(out).append("\n"), err => stderr.append(err).append("\n"))
+
+    val exitCode =
+      try Process(Seq(clangPath, "-std=c23") ++ allSources ++ Seq("-o", binFile.toString)).!(logger)
+      catch
+        case _: java.io.IOException =>
+          return CompileResult(
+            127,
+            "",
+            s"clang not found at '$clangPath'. Install Clang or set clang-path in .formosa/config.yaml"
+          )
+
+    CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
 
   /** Derives a stable C local variable name for one invocation in the legacy normalized backend. */
   private def invocationWireName(ref: InvocationRef): String =
@@ -270,114 +378,6 @@ class Linker(clangPath: String = "clang"):
           sys.error(s"Indexing requires an array type, got '${other.render}'")
     case Endpoint.Out(port) =>
       sys.error(s"OUT.$port cannot be used as a source expression")
-
-  def link(context: LinkerContext): CompileResult =
-    Files.createDirectories(context.outputDir)
-
-    val structMap = context.structs.map(s => s.name -> s).toMap
-    val allProgramTypes =
-      context.structs.flatMap(_.fields.map(_.tpe)) ++
-        context.blockDefs.values.flatMap(b => b.inputs.map(_.tpe) :+ b.output.tpe) ++
-        context.builtinDefs.values.flatMap(b => b.inputs.map(_.tpe) :+ b.output.tpe) ++
-        context.allFlows.values.flatMap(f => f.inputs.map(_.tpe) :+ f.output.tpe) ++
-        context.flow.inputs.map(_.tpe) :+ context.flow.output.tpe
-    val needsTypesHeader =
-      context.structs.nonEmpty || FormosaType.collectArrayTypes(allProgramTypes).nonEmpty
-
-    // Validate Main flow has no non-scalar typed inputs (no CLI composite parsing).
-    context.flow.inputs.foreach { p =>
-      if !FormosaType.scalarTypes.contains(p.tpe) then
-        sys.error(
-          s"Main flow input '${p.name}' has unsupported type '${p.tpe}'. " +
-            "Non-scalar inputs are not supported for the Main flow."
-        )
-    }
-
-    // Write shared types header if there are any structs or array wrapper types.
-    val typesHeader = context.outputDir.resolve("types.h")
-    val renderedTypesHeader = SourceTemplateEngine.renderTypesHeader(context.structs, allProgramTypes)
-    Files.writeString(typesHeader, renderedTypesHeader)
-    val includeTypes = if needsTypesHeader then "#include \"types.h\"\n" else ""
-
-    val referencedCallees =
-      OrderedFlow.getCalleeNames(context.flow) ++ context.allFlows.values.flatMap(OrderedFlow.getCalleeNames)
-    val requiredBuiltins = referencedCallees.toList.distinct.flatMap(context.builtinDefs.get)
-    val providerSources = requiredBuiltins
-      .groupBy(_.provider)
-      .flatMap { case (family, builtins) =>
-        val implementation = context.providerSelections.getOrElse(
-          family,
-          sys.error(s"No provider selection configured for builtin family '$family'")
-        )
-        val manifest = ProviderManifest.load(providerRoot, family, implementation)
-        builtins.foreach { builtin =>
-          if !manifest.builtins.exists(_.name == builtin.name) then
-            sys.error(
-              s"Provider '$family/$implementation' does not export builtin '${builtin.name}' required by the program"
-            )
-        }
-        manifest.sourcePaths(providerRoot.resolve(family).resolve(implementation))
-      }
-      .toSeq
-
-    val flowFiles = context.allFlows.map { case (name, subFlow) =>
-      val src = StructuredFlowCGenerator.renderFlow(
-        subFlow,
-        context.blockDefs,
-        context.builtinDefs,
-        context.allFlows,
-        context.structs,
-        includeTypes
-      )
-      val flowSourceFile = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}_flow.c")
-      Files.writeString(flowSourceFile, src)
-      flowSourceFile
-    }.toSeq
-
-    val mainC = StructuredFlowCGenerator.renderMain(
-      context.flow,
-      context.blockDefs,
-      context.builtinDefs,
-      context.allFlows,
-      context.structs,
-      includeTypes
-    )
-    val mainFile = context.outputDir.resolve(s"${context.binaryName}_main.c")
-    Files.writeString(mainFile, mainC)
-
-    // Write block source files. When structs or arrays are present, strip the inline typedef text that was embedded
-    // during validation (so it does not conflict with the shared types.h) and replace the stdint.h include with
-    // types.h (which itself includes stdint.h).
-    val inlineTypedefs = SourceTemplateEngine.renderStructTypedefs(context.structs, allProgramTypes)
-    val blockFiles = context.blockSources.map { case (name, src) =>
-      val file = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}.c")
-      val content =
-        if context.structs.nonEmpty
-        then src.replace(inlineTypedefs, "").replaceFirst("#include <stdint.h>", includeTypes.stripSuffix("\n"))
-        else src
-      Files.writeString(file, content)
-      file
-    }.toSeq
-
-    val binFile = context.outputDir.resolve(context.binaryName)
-    val allSources =
-      blockFiles.map(_.toString) ++ flowFiles.map(_.toString) ++ providerSources.map(_.toString) :+ mainFile.toString
-
-    val stdout = new StringBuilder
-    val stderr = new StringBuilder
-    val logger = ProcessLogger(out => stdout.append(out).append("\n"), err => stderr.append(err).append("\n"))
-
-    val exitCode =
-      try Process(Seq(clangPath, "-std=c23") ++ allSources ++ Seq("-o", binFile.toString)).!(logger)
-      catch
-        case _: java.io.IOException =>
-          return CompileResult(
-            127,
-            "",
-            s"clang not found at '$clangPath'. Install Clang or set clang-path in .formosa/config.yaml"
-          )
-
-    CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
 
   private def generateMainC(
       flow: NormalizedFlow,

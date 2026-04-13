@@ -19,11 +19,15 @@ import java.nio.file.Path
   */
 object ImportResolver:
 
+  private val emptyRaw = RawProgramDef(Nil, Nil, Nil, Nil)
+
   /** Loads the program at `entryFile`, resolving all transitive imports, and returns a fully merged and desugared
     * [[ProgramDef]] ready for compilation.
     */
   def load(entryFile: Path): ProgramDef =
     load(ImportSource.fromFile(entryFile))
+
+  // ---------------------------------------------------------------------------
 
   private[lang] def load(entrySource: ImportSource): ProgramDef =
     val src = entrySource.readText()
@@ -42,12 +46,6 @@ object ImportResolver:
     val merged = mergeRaw(localRaw, afterImports.raw)
     Parser.buildProgramDef(merged)
 
-  // ---------------------------------------------------------------------------
-
-  private case class MergeState(raw: RawProgramDef, includedFiles: Set[String])
-
-  private val emptyRaw = RawProgramDef(Nil, Nil, Nil, Nil)
-
   /** Recursively incorporates `file` and all its transitive imports into `state`.
     *
     * @param visiting
@@ -58,7 +56,8 @@ object ImportResolver:
   private def incorporate(source: ImportSource, visiting: Set[String], state: MergeState): MergeState =
     if state.includedFiles.contains(source.id) then return state // already incorporated — diamond import, skip
 
-    if visiting.contains(source.id) then sys.error(s"Circular import detected: '${source.displayPath}' is already being loaded")
+    if visiting.contains(source.id) then
+      sys.error(s"Circular import detected: '${source.displayPath}' is already being loaded")
 
     val src = source.readText()
     val (importPaths, localRaw) = Parser.parseRaw(src)
@@ -101,18 +100,26 @@ object ImportResolver:
     val existingStructNames = existing.structs.map(_.name).toSet
 
     incoming.blocks.foreach { b =>
-      if existingBlockNames.contains(b.name) || existingBuiltinNames.contains(b.name) || existingFlowNames.contains(b.name) then
-        sys.error(s"Name conflict: block '${b.name}' from '$incomingPath' is already defined")
+      if existingBlockNames.contains(b.name) || existingBuiltinNames.contains(b.name) || existingFlowNames.contains(
+          b.name
+        )
+      then sys.error(s"Name conflict: block '${b.name}' from '$incomingPath' is already defined")
     }
     incoming.builtins.foreach { b =>
-      if existingBuiltinNames.contains(b.name) || existingBlockNames.contains(b.name) || existingFlowNames.contains(b.name) then
-        sys.error(s"Name conflict: builtin '${b.name}' from '$incomingPath' is already defined")
+      if existingBuiltinNames.contains(b.name) || existingBlockNames.contains(b.name) || existingFlowNames.contains(
+          b.name
+        )
+      then sys.error(s"Name conflict: builtin '${b.name}' from '$incomingPath' is already defined")
     }
     incoming.rawFlows.foreach { f =>
-      if existingFlowNames.contains(f.name) || existingBlockNames.contains(f.name) || existingBuiltinNames.contains(f.name) then
-        sys.error(s"Name conflict: flow '${f.name}' from '$incomingPath' is already defined")
+      if existingFlowNames.contains(f.name) || existingBlockNames.contains(f.name) || existingBuiltinNames.contains(
+          f.name
+        )
+      then sys.error(s"Name conflict: flow '${f.name}' from '$incomingPath' is already defined")
     }
     incoming.structs.foreach { s =>
       if existingStructNames.contains(s.name) then
         sys.error(s"Name conflict: struct '${s.name}' from '$incomingPath' is already defined")
     }
+
+  private case class MergeState(raw: RawProgramDef, includedFiles: Set[String])

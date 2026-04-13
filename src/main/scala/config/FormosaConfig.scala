@@ -48,54 +48,6 @@ object FormosaConfig:
        |  level: INFO
        |""".stripMargin
 
-  private case class OpenAiClientSection(
-      `base-url`: String,
-      `api-key`: Option[String],
-      model: String,
-      `timeout-seconds`: Int
-  ) derives YamlDecoder
-
-  private case class AzureOpenAiClientSection(
-      endpoint: String,
-      `deployment-name`: String,
-      `api-version`: String,
-      `api-key`: Option[String],
-      `timeout-seconds`: Int
-  ) derives YamlDecoder
-
-  private case class DebugSection(
-      `build-artifacts`: Boolean
-  ) derives YamlDecoder
-
-  private case class LoggingSection(
-      level: Option[String]
-  ) derives YamlDecoder
-
-  private case class TargetSection(
-      providers: Option[Map[String, String]]
-  ) derives YamlDecoder
-
-  private case class FormosaConfigYaml(
-      `open-ai-client`: Option[OpenAiClientSection],
-      `azure-open-ai-client`: Option[AzureOpenAiClientSection],
-      debug: Option[DebugSection],
-      target: Option[TargetSection],
-      logging: Option[LoggingSection]
-  ) derives YamlDecoder
-
-  /** Runtime settings derived from `.formosa/config.yaml`.
-    *
-    * @param providerSelections
-    *   mapping from builtin provider family to target implementation, for example `time -> posix` or `random -> libc`
-    */
-  final case class Settings(
-      client: CompletionClient,
-      timeoutSeconds: Int,
-      buildArtifacts: Boolean,
-      logLevel: Logger.Level,
-      providerSelections: Map[String, String]
-  )
-
   def load(formosaDir: Path): Settings =
     val configPath = formosaDir.resolve("config.yaml")
 
@@ -141,6 +93,18 @@ object FormosaConfig:
       providerSelections = Map.empty
     )
 
+  /** Resolves `${VAR}` and `${VAR:-default}` expressions against [[sys.env]].
+    *
+    * When the whole value is a single placeholder whose variable is unset and has no default, returns `null` so
+    * optional fields (e.g. `api-key`) remain absent rather than becoming an empty string.
+    */
+  private def resolveEnv(value: String): String =
+    placeholder.findFirstMatchIn(value) match
+      case Some(m) if m.matched == value =>
+        sys.env.getOrElse(m.group(1), Option(m.group(2)).orNull)
+      case _ =>
+        placeholder.replaceAllIn(value, m => sys.env.getOrElse(m.group(1), Option(m.group(2)).getOrElse("")))
+
   private def settingsFromAzure(s: AzureOpenAiClientSection): Settings =
     val config = AzureOpenAIClientConfig(
       endpoint = resolveEnv(s.endpoint),
@@ -158,14 +122,50 @@ object FormosaConfig:
       providerSelections = Map.empty
     )
 
-  /** Resolves `${VAR}` and `${VAR:-default}` expressions against [[sys.env]].
+  /** Runtime settings derived from `.formosa/config.yaml`.
     *
-    * When the whole value is a single placeholder whose variable is unset and has no default, returns `null` so
-    * optional fields (e.g. `api-key`) remain absent rather than becoming an empty string.
+    * @param providerSelections
+    *   mapping from builtin provider family to target implementation, for example `time -> posix` or `random -> libc`
     */
-  private def resolveEnv(value: String): String =
-    placeholder.findFirstMatchIn(value) match
-      case Some(m) if m.matched == value =>
-        sys.env.getOrElse(m.group(1), Option(m.group(2)).orNull)
-      case _ =>
-        placeholder.replaceAllIn(value, m => sys.env.getOrElse(m.group(1), Option(m.group(2)).getOrElse("")))
+  final case class Settings(
+      client: CompletionClient,
+      timeoutSeconds: Int,
+      buildArtifacts: Boolean,
+      logLevel: Logger.Level,
+      providerSelections: Map[String, String]
+  )
+
+  private case class OpenAiClientSection(
+      `base-url`: String,
+      `api-key`: Option[String],
+      model: String,
+      `timeout-seconds`: Int
+  ) derives YamlDecoder
+
+  private case class AzureOpenAiClientSection(
+      endpoint: String,
+      `deployment-name`: String,
+      `api-version`: String,
+      `api-key`: Option[String],
+      `timeout-seconds`: Int
+  ) derives YamlDecoder
+
+  private case class DebugSection(
+      `build-artifacts`: Boolean
+  ) derives YamlDecoder
+
+  private case class LoggingSection(
+      level: Option[String]
+  ) derives YamlDecoder
+
+  private case class TargetSection(
+      providers: Option[Map[String, String]]
+  ) derives YamlDecoder
+
+  private case class FormosaConfigYaml(
+      `open-ai-client`: Option[OpenAiClientSection],
+      `azure-open-ai-client`: Option[AzureOpenAiClientSection],
+      debug: Option[DebugSection],
+      target: Option[TargetSection],
+      logging: Option[LoggingSection]
+  ) derives YamlDecoder

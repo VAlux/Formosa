@@ -6,27 +6,14 @@ import lang.{FlowLiteral, FormosaType, Port}
 
 private[lang] object ParserShared:
 
-  def nl[$: P]: P[Unit] = P(("\r\n" | "\n").rep(1))
   def ws[$: P]: P[Unit] = P(CharIn(" \t"))
+
   def anyLine[$: P]: P[Unit] = P(CharsWhile(_ != '\n', 0) ~ nl)
 
-  /** Alphanumeric identifier including underscore, min 1 char. */
-  def ident[$: P]: P[String] =
-    P(CharsWhileIn("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_").!)
+  def nl[$: P]: P[Unit] = P(("\r\n" | "\n").rep(1))
 
   /** Parses any source type expression, including recursive array syntax like `[int: 16]`. */
   def typeName[$: P]: P[FormosaType] = P(arrayType | ident.map(toNamedOrScalarType))
-
-  /** Maps source type tokens to builtin semantic types, falling back to named program-defined types. */
-  private def toNamedOrScalarType(name: String): FormosaType = name match
-    case "int"    => FormosaType.Int32
-    case "long"   => FormosaType.Int64
-    case "float"  => FormosaType.Float32
-    case "double" => FormosaType.Float64
-    case "string" => FormosaType.String
-    case "bool"   => FormosaType.Bool
-    case "unit"   => FormosaType.Unit
-    case other    => FormosaType.Named(other)
 
   /** Parses the fixed-size array type syntax `[elementType: size]`. */
   def arrayType[$: P]: P[FormosaType] =
@@ -36,9 +23,9 @@ private[lang] object ParserShared:
   def capabilityName[$: P]: P[String] =
     P((ident ~ ("." ~ ident).rep).!).map(_.trim)
 
-  /** Parses a single typed port parameter: `name: type`. */
-  private def portParam[$: P]: P[Port] =
-    P(ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName).map(Port(_, _))
+  /** Alphanumeric identifier including underscore, min 1 char. */
+  def ident[$: P]: P[String] =
+    P(CharsWhileIn("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_").!)
 
   /** Parses a parenthesised port list: `(a: int, b: int)` or `()`. */
   def portList[$: P]: P[List[Port]] =
@@ -100,7 +87,22 @@ private[lang] object ParserShared:
           result += input.substring(start, i)
           start = i + 1
         case _ =>
-          
+
       i += 1
     result += input.substring(start)
     result.toArray
+
+  /** Maps source type tokens to builtin semantic types, falling back to named program-defined types. */
+  private def toNamedOrScalarType(name: String): FormosaType = name match
+    case "int"    => FormosaType.Int32
+    case "long"   => FormosaType.Int64
+    case "float"  => FormosaType.Float32
+    case "double" => FormosaType.Float64
+    case "string" => FormosaType.String
+    case "bool"   => FormosaType.Bool
+    case "unit"   => FormosaType.Unit
+    case other    => FormosaType.Named(other)
+
+  /** Parses a single typed port parameter: `name: type`. */
+  private def portParam[$: P]: P[Port] =
+    P(ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName).map(Port(_, _))

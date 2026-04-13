@@ -31,7 +31,8 @@ object ProgramTrace:
       val flow = queue.dequeue()
       if !seenFlows.contains(flow.name) then
         seenFlows += (flow.name -> flow)
-        OrderedFlow.getCalleeNames(flow)
+        OrderedFlow
+          .getCalleeNames(flow)
           .flatMap(allFlowDefs.get)
           .filterNot(next => seenFlows.contains(next.name))
           .foreach(queue.enqueue)

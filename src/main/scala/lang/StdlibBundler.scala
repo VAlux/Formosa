@@ -1,14 +1,12 @@
 package lang
 
-import lang.compiler.Compiler
-import lang.compiler.Crystalliser
+import lang.compiler.{Compiler, Crystalliser}
 import logging.Logger
-import versioning.cas.BlockStorage
-import versioning.cas.BlockDigests
+import versioning.cas.{BlockDigests, BlockStorage}
 
 import java.nio.file.{Files, Path, StandardOpenOption}
-import scala.concurrent.{Await, ExecutionContext}
 import scala.concurrent.duration.*
+import scala.concurrent.{Await, ExecutionContext}
 import scala.jdk.CollectionConverters.*
 
 final class StdlibBundler(
@@ -19,7 +17,10 @@ final class StdlibBundler(
 ):
 
   def bundle(sourceDir: Path, cacheDir: Path)(using ExecutionContext): Unit =
-    val modules = Files.walk(sourceDir).iterator().asScala
+    val modules = Files
+      .walk(sourceDir)
+      .iterator()
+      .asScala
       .filter(path => Files.isRegularFile(path) && path.toString.endsWith(".md"))
       .toList
       .sorted
@@ -35,12 +36,14 @@ final class StdlibBundler(
               sys.error(s"Conflicting stdlib block definitions detected for '${blockDef.name}' while bundling")
             inner
           case None =>
-            val block = blockStorage.tryLoad(blockDef, program.structs)
+            val block = blockStorage
+              .tryLoad(blockDef, program.structs)
               .orElse(StdlibBundle.tryLoadBlock(blockDef, program.structs))
               .getOrElse {
                 Logger.info("stdlib", s"crystallizing stdlib block '${blockDef.name}'")
                 Await.result(
-                  Crystalliser.crystallise(blockDef, compiler, buildDir, program.structs)
+                  Crystalliser
+                    .crystallise(blockDef, compiler, buildDir, program.structs)
                     .map(b => blockStorage.storeBlock(b, program.structs).block),
                   timeoutSeconds.seconds
                 )

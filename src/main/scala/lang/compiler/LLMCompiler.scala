@@ -1,8 +1,8 @@
 package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
-import lang.{BlockDef, FormosaType, StructDef}
 import lang.source.SourceTemplateEngine
+import lang.{BlockDef, FormosaType, StructDef}
 import logging.Logger
 import prompt.CGenerationPrompt
 
@@ -23,7 +23,7 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       val systemPrompt =
         if block.output.tpe == FormosaType.Unit then CGenerationPrompt.renderSystemForEffect
         else CGenerationPrompt.renderSystem
-      val sys  = ChatMessage("system", systemPrompt)
+      val sys = ChatMessage("system", systemPrompt)
       val user = ChatMessage("user", CGenerationPrompt.renderUser(block, structs))
       retry(block, structs, messages = Seq(sys, user), attempt = 1, buildDir = buildDir)
     }
@@ -36,14 +36,14 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       buildDir: Option[Path]
   ): String =
     Logger.debug("llm", s"sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
-    val raw  = client.complete(messages, temperature = 0.2)
+    val raw = client.complete(messages, temperature = 0.2)
     val code = blockPreamble(block, structs) + sanitizeC(raw)
 
     Logger.debug("llm", s"received ${code.linesIterator.length} lines for '${block.name}':\n$code\n")
     Logger.debug("validate", s"compiling and running harness for '${block.name}'")
 
     val harness = buildValidationHarness(block, structs)
-    val result    = ClangCompiler.compileAndRun(code, harness)
+    val result = ClangCompiler.compileAndRun(code, harness)
 
     if result.success then
       if block.tests.nonEmpty then
@@ -68,7 +68,10 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       val failures = Seq(result.stderr, result.stdout).filter(_.nonEmpty).mkString("\n")
       val nextMessages = messages
         :+ ChatMessage("assistant", code)
-        :+ ChatMessage("user", CGenerationPrompt.renderRetry(code, failures, structs, block.inputs.map(_.tpe) :+ block.output.tpe))
+        :+ ChatMessage(
+          "user",
+          CGenerationPrompt.renderRetry(code, failures, structs, block.inputs.map(_.tpe) :+ block.output.tpe)
+        )
       retry(block, structs, nextMessages, attempt + 1, buildDir)
 
   /** Builds the per-block validation harness used to check crystallized output against callable tests. */
@@ -84,10 +87,10 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
 
   /** Renders the include/typedef preamble prepended to an LLM-generated block implementation. */
   private def blockPreamble(block: BlockDef, structs: List[StructDef]): String =
-    val allTypes    = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
+    val allTypes = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
     val needsString = allTypes.contains(FormosaType.String) || structs.nonEmpty
-    val isEffect    = block.output.tpe == FormosaType.Unit
-    val stdioInclude  = if isEffect then "#include <stdio.h>\n" else ""
+    val isEffect = block.output.tpe == FormosaType.Unit
+    val stdioInclude = if isEffect then "#include <stdio.h>\n" else ""
     val stringInclude = if needsString then "#include <string.h>\n" else ""
     val structTypedefs = SourceTemplateEngine.renderStructTypedefs(structs, allTypes)
     SourceTemplateEngine.renderBlockPreamble(stdioInclude + stringInclude, structTypedefs)

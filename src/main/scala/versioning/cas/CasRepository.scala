@@ -2,7 +2,7 @@ package versioning.cas
 
 import lang.{Block, BlockDef, StructDef}
 import logging.Logger
-import ujson.{Arr, Obj}
+import ujson.Obj
 
 import java.nio.file.{FileAlreadyExistsException, Files, Path, StandardCopyOption}
 import java.security.MessageDigest
@@ -50,6 +50,48 @@ class CasRepository(private val root: Path):
     pin(blockId, ref, snapshot.defHash)
     VersionRef(ref)
 
+  private def pin(blockId: String, ref: String, defHash: String): Unit =
+    val json = if Files.exists(lock) then ujson.read(Files.readString(lock)) else Obj()
+    json(blockId) = Obj("ref" -> ref, "defHash" -> defHash)
+    Files.writeString(lock, json.render(2))
+
+  private def appendHistory(blockId: String, ref: String, s: Snapshot): Unit =
+    val cBytes = s.block.cSource.getBytes("UTF-8")
+    val line = Obj(
+      "ref" -> ref,
+      "timestamp" -> Instant.now.toString,
+      "c" -> Obj("size" -> cBytes.length, "sha256" -> sha256Hex(cBytes)),
+      "toolchain" -> s.metadata("toolchain")
+    ).render()
+    val f = history.resolve(s"$blockId.log")
+    Files.writeString(f, line + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
+
+  private def sha256Hex(bytes: Array[Byte]): String =
+    val md = MessageDigest.getInstance("SHA-256")
+    md.update(bytes)
+    bytesToHex(md.digest)
+
+  private def shardDir(digest: String): Path =
+    cas.resolve(digest.substring(0, 2)).resolve(digest.substring(2, 4)).resolve(digest)
+
+  /** Hashes the full crystallized snapshot, including both the normalized definition and emitted C source. */
+  private def sha256Hex(s: Snapshot): String =
+    val md = MessageDigest.getInstance("SHA-256")
+    md.update(normalizeBlock(s.block.definition).getBytes("UTF-8"))
+    md.update(s.block.cSource.getBytes("UTF-8"))
+    bytesToHex(md.digest)
+
+  private def bytesToHex(bs: Array[Byte]): String =
+    bs.map(b => f"$b%02x").mkString
+
+  /** Normalizes the parsed block definition into the stable JSON payload used for digesting.
+    *
+    * Description text is taken directly from the parsed [[BlockDef]], so parser changes that affect which instruction
+    * lines are captured also affect cache invalidation behavior.
+    */
+  private def normalizeBlock(b: BlockDef): String =
+    BlockDigests.normalizeBlock(b)
+
   def versions(blockId: String): List[(String, String)] =
     Using(Source.fromFile(history.resolve(s"$blockId.log").toUri)) { file =>
       file
@@ -85,45 +127,3 @@ class CasRepository(private val root: Path):
   def loadC(ref: String): String =
     val digest = ref.stripPrefix("sha256:")
     Files.readString(shardDir(digest).resolve("block.c"))
-
-  private def pin(blockId: String, ref: String, defHash: String): Unit =
-    val json = if Files.exists(lock) then ujson.read(Files.readString(lock)) else Obj()
-    json(blockId) = Obj("ref" -> ref, "defHash" -> defHash)
-    Files.writeString(lock, json.render(2))
-
-  private def appendHistory(blockId: String, ref: String, s: Snapshot): Unit =
-    val cBytes = s.block.cSource.getBytes("UTF-8")
-    val line = Obj(
-      "ref" -> ref,
-      "timestamp" -> Instant.now.toString,
-      "c" -> Obj("size" -> cBytes.length, "sha256" -> sha256Hex(cBytes)),
-      "toolchain" -> s.metadata("toolchain")
-    ).render()
-    val f = history.resolve(s"$blockId.log")
-    Files.writeString(f, line + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
-
-  private def shardDir(digest: String): Path =
-    cas.resolve(digest.substring(0, 2)).resolve(digest.substring(2, 4)).resolve(digest)
-
-  /** Hashes the full crystallized snapshot, including both the normalized definition and emitted C source. */
-  private def sha256Hex(s: Snapshot): String =
-    val md = MessageDigest.getInstance("SHA-256")
-    md.update(normalizeBlock(s.block.definition).getBytes("UTF-8"))
-    md.update(s.block.cSource.getBytes("UTF-8"))
-    bytesToHex(md.digest)
-
-  private def sha256Hex(bytes: Array[Byte]): String =
-    val md = MessageDigest.getInstance("SHA-256")
-    md.update(bytes)
-    bytesToHex(md.digest)
-
-  private def bytesToHex(bs: Array[Byte]): String =
-    bs.map(b => f"$b%02x").mkString
-
-  /** Normalizes the parsed block definition into the stable JSON payload used for digesting.
-    *
-    * Description text is taken directly from the parsed [[BlockDef]], so parser changes that affect which instruction
-    * lines are captured also affect cache invalidation behavior.
-    */
-  private def normalizeBlock(b: BlockDef): String =
-    BlockDigests.normalizeBlock(b)

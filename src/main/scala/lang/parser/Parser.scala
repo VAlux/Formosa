@@ -2,8 +2,8 @@ package lang.parser
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.parser.ParserShared.*
 import lang.*
+import lang.parser.ParserShared.*
 
 import java.nio.file.Path
 
@@ -67,31 +67,10 @@ private[lang] case class RawProgramDef(
 
 object Parser:
 
-  /** Tolerant skip: consumes one item that is not a block or flow heading. Handles HR separators (`---`), blank lines,
-    * and any other content line.
-    */
-  private def skipItem[$: P]: P[Unit] =
-    P("---" ~ CharsWhile(_ != '\n', 0) ~ nl | nl | anyLine)
-
-  private def topLevel[$: P]: P[Option[Product]] =
-    P(
-      (StructParser.structDecl | BuiltinParser.builtin | BlockParser.effect | BlockParser.block | FlowParser.flow)
-        .map(Some(_)) |
-        skipItem.map(_ => None)
-    )
-
-  private def parser[$: P]: P[Seq[Product]] =
-    P(topLevel.rep.map(_.flatten))
-
-  /** Extracts `@import` paths declared at the top of the source (before any `##`/`###` definitions). Blank lines
-    * between directives are tolerated; scanning stops at the first non-blank, non-import line.
-    */
-  def extractImportPaths(src: String): List[String] =
-    src.linesIterator
-      .dropWhile(_.isBlank)
-      .takeWhile(l => l.isBlank || l.trim.startsWith("@import"))
-      .collect { case l if l.trim.startsWith("@import") => l.trim.stripPrefix("@import").trim }
-      .toList
+  /** Parses a Formosa markdown source file into a [[ProgramDef]]. */
+  def parseProgramDef(src: String): ProgramDef =
+    val (_, raw) = parseRaw(src)
+    buildProgramDef(raw)
 
   /** Parses `src` into a [[RawProgramDef]] (no desugaring or type-validation) and also returns any `@import` paths
     * declared at the top of the file.
@@ -107,6 +86,32 @@ object Parser:
         (extractImportPaths(src), RawProgramDef(structs, blocks, builtins, rawFlows))
       case failure: Parsed.Failure =>
         sys.error(failure.trace().longAggregateMsg)
+
+  private def parser[$: P]: P[Seq[Product]] =
+    P(topLevel.rep.map(_.flatten))
+
+  private def topLevel[$: P]: P[Option[Product]] =
+    P(
+      (StructParser.structDecl | BuiltinParser.builtin | BlockParser.effect | BlockParser.block | FlowParser.flow)
+        .map(Some(_)) |
+        skipItem.map(_ => None)
+    )
+
+  /** Tolerant skip: consumes one item that is not a block or flow heading. Handles HR separators (`---`), blank lines,
+    * and any other content line.
+    */
+  private def skipItem[$: P]: P[Unit] =
+    P("---" ~ CharsWhile(_ != '\n', 0) ~ nl | nl | anyLine)
+
+  /** Extracts `@import` paths declared at the top of the source (before any `##`/`###` definitions). Blank lines
+    * between directives are tolerated; scanning stops at the first non-blank, non-import line.
+    */
+  def extractImportPaths(src: String): List[String] =
+    src.linesIterator
+      .dropWhile(_.isBlank)
+      .takeWhile(l => l.isBlank || l.trim.startsWith("@import"))
+      .collect { case l if l.trim.startsWith("@import") => l.trim.stripPrefix("@import").trim }
+      .toList
 
   /** Validates and desugars a [[RawProgramDef]] into a [[ProgramDef]].
     *
@@ -361,7 +366,8 @@ object Parser:
         val invalid = callees.filter(_ != block.name)
         if invalid.nonEmpty then
           sys.error(
-            s"Block test '${test.name}' may only call the enclosing block '${block.name}', found: ${invalid.toList.sorted.mkString(", ")}"
+            s"Block test '${test.name}' may only call the enclosing block '${block.name}', found: ${invalid.toList.sorted
+                .mkString(", ")}"
           )
       }
     }
@@ -394,11 +400,6 @@ object Parser:
     }
 
     ProgramDef(structs, blocksWithEffects, builtins, flowsWithEffects, orderedFlows, normalizedFlows)
-
-  /** Parses a Formosa markdown source file into a [[ProgramDef]]. */
-  def parseProgramDef(src: String): ProgramDef =
-    val (_, raw) = parseRaw(src)
-    buildProgramDef(raw)
 
   def parseProgramDef(file: Path): ProgramDef =
     ImportResolver.load(file.toAbsolutePath.normalize())

@@ -8,16 +8,6 @@ import lang.{BuiltinDef, Port}
 
 private[lang] object BuiltinParser:
 
-  /** Parses `### Builtin: name(params) -> [name:]type`. */
-  private def builtinHeading[$: P]: P[(String, List[Port], Port)] =
-    P(
-      "###" ~ ws.rep(1) ~ "Builtin:" ~ ws.rep(1) ~ ident ~ ws.rep ~
-        portList ~ ws.rep ~ "->" ~ ws.rep ~ outputSpec ~
-        CharsWhile(_ != '\n', 0) ~ nl
-    ).map { case (name, inputs, (optOutName, tpe)) =>
-      (name, inputs, Port(optOutName.getOrElse(name), tpe))
-    }
-
   def builtin[$: P]: P[BuiltinDef] =
     P(
       for
@@ -36,3 +26,13 @@ private[lang] object BuiltinParser:
             sys.error(s"Builtin '$name': effects span multiple provider families: ${many.sorted.mkString(", ")}")
         BuiltinDef(name, inputs, output, desc, provider, effects)
     )
+
+  /** Parses `### Builtin: name(params) -> [name:]type`. */
+  private def builtinHeading[$: P]: P[(String, List[Port], Port)] =
+    P(
+      "###" ~ ws.rep(1) ~ "Builtin:" ~ ws.rep(1) ~ ident ~ ws.rep ~
+        portList ~ ws.rep ~ "->" ~ ws.rep ~ outputSpec ~
+        CharsWhile(_ != '\n', 0) ~ nl
+    ).map { case (name, inputs, (optOutName, tpe)) =>
+      (name, inputs, Port(optOutName.getOrElse(name), tpe))
+    }

@@ -7,44 +7,6 @@ import logging.Logger
 import prompt.CGenerationPrompt
 
 object TestRunner:
-  private def collectExprCallees(expr: FlowExpr): Set[String] = expr match
-    case FlowExpr.Var(_) | FlowExpr.Literal(_) => Set.empty
-    case FlowExpr.StructLiteral(fields) =>
-      fields.flatMap { case (_, value) => collectExprCallees(value) }.toSet
-    case FlowExpr.ArrayLiteral(items) =>
-      items.flatMap(collectExprCallees).toSet
-    case FlowExpr.Field(target, _) =>
-      collectExprCallees(target)
-    case FlowExpr.Index(target, index) =>
-      collectExprCallees(target) ++ collectExprCallees(index)
-    case FlowExpr.Call(_, calleeName, args) =>
-      Set(calleeName) ++ args.flatMap(collectExprCallees)
-    case FlowExpr.Do(region) =>
-      region.statements.flatMap(collectStmtCallees).toSet ++ collectExprCallees(region.result)
-    case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
-      collectExprCallees(cond) ++ collectExprCallees(thenBranch) ++ collectExprCallees(elseBranch)
-    case FlowExpr.Yield(value) =>
-      collectExprCallees(value)
-    case FlowExpr.Recur(args) =>
-      args.flatMap(collectExprCallees).toSet
-    case FlowExpr.Loop(bindings, body) =>
-      bindings.flatMap(binding => collectExprCallees(binding.initialValue)).toSet ++
-        body.statements.flatMap(collectStmtCallees).toSet ++
-        collectExprCallees(body.result)
-
-  private def collectStmtCallees(stmt: FlowStmt): Set[String] = stmt match
-    case FlowStmt.Let(FlowBinding(_, expr)) => collectExprCallees(expr)
-    case FlowStmt.Discard(expr)             => collectExprCallees(expr)
-
-  private def collectTestCallees(test: CallableTest): Set[String] =
-    test.statements.flatMap {
-      case TestStmt.Flow(stmt) => collectStmtCallees(stmt)
-      case TestStmt.Expect(TestAssertion.Bool(expr), _) =>
-        collectExprCallees(expr)
-      case TestStmt.Expect(TestAssertion.Compare(lhs, _, rhs), _) =>
-        collectExprCallees(lhs) ++ collectExprCallees(rhs)
-    }.toSet
-
   def run(core: Core)(program: ProgramDef): Unit =
     val testedFlows = program.flows.filter(_.tests.nonEmpty)
     if testedFlows.isEmpty then
@@ -65,24 +27,35 @@ object TestRunner:
       val crystallizedBlocks = collection.mutable.LinkedHashMap.empty[String, Block]
 
       def loadBlock(blockName: String): Unit =
-        crystallizedBlocks.get(blockName).fold {
-          val blockDef = blockMap.getOrElse(blockName, sys.error(s"Unknown block '$blockName' referenced from flow test '${rootFlow.name}'"))
-          if blockDef.effectiveEffects.nonEmpty then
-            sys.error(s"Flow test '${rootFlow.name}' reached effectful block '$blockName', which is not allowed in V1")
-          val block =
-            core.blockStorage.tryLoad(blockDef, program.structs)
-              .orElse(StdlibBundle.tryLoadBlock(blockDef, program.structs))
-              .getOrElse(
-                sys.error(
-                  s"Flow test '${rootFlow.name}' reached fluid block '$blockName'. Crystallize or re-crystallize '$blockName' before running tests."
-                )
+        crystallizedBlocks
+          .get(blockName)
+          .fold {
+            val blockDef = blockMap.getOrElse(
+              blockName,
+              sys.error(s"Unknown block '$blockName' referenced from flow test '${rootFlow.name}'")
+            )
+            if blockDef.effectiveEffects.nonEmpty then
+              sys.error(
+                s"Flow test '${rootFlow.name}' reached effectful block '$blockName', which is not allowed in V1"
               )
-          crystallizedBlocks += blockName -> block
-        }(_ => ())
+            val block =
+              core.blockStorage
+                .tryLoad(blockDef, program.structs)
+                .orElse(StdlibBundle.tryLoadBlock(blockDef, program.structs))
+                .getOrElse(
+                  sys.error(
+                    s"Flow test '${rootFlow.name}' reached fluid block '$blockName'. Crystallize or re-crystallize '$blockName' before running tests."
+                  )
+                )
+            crystallizedBlocks += blockName -> block
+          }(_ => ())
 
       def visitFlow(flowName: String, includeTests: Boolean): Unit =
         if !reachableFlows.contains(flowName) then
-          val sourceFlow = sourceFlowMap.getOrElse(flowName, sys.error(s"Unknown flow '$flowName' referenced from flow test '${rootFlow.name}'"))
+          val sourceFlow = sourceFlowMap.getOrElse(
+            flowName,
+            sys.error(s"Unknown flow '$flowName' referenced from flow test '${rootFlow.name}'")
+          )
           if sourceFlow.effectiveEffects.nonEmpty then
             sys.error(s"Flow test '${rootFlow.name}' reached effectful flow '$flowName', which is not allowed in V1")
           val orderedFlow = orderedFlowMap.getOrElse(flowName, sys.error(s"Missing ordered flow for '$flowName'"))
@@ -126,3 +99,41 @@ object TestRunner:
         )
       Logger.info("test", s"✓ flow '${rootFlow.name}' tests passed")
     }
+
+  private def collectExprCallees(expr: FlowExpr): Set[String] = expr match
+    case FlowExpr.Var(_) | FlowExpr.Literal(_) => Set.empty
+    case FlowExpr.StructLiteral(fields) =>
+      fields.flatMap { case (_, value) => collectExprCallees(value) }.toSet
+    case FlowExpr.ArrayLiteral(items) =>
+      items.flatMap(collectExprCallees).toSet
+    case FlowExpr.Field(target, _) =>
+      collectExprCallees(target)
+    case FlowExpr.Index(target, index) =>
+      collectExprCallees(target) ++ collectExprCallees(index)
+    case FlowExpr.Call(_, calleeName, args) =>
+      Set(calleeName) ++ args.flatMap(collectExprCallees)
+    case FlowExpr.Do(region) =>
+      region.statements.flatMap(collectStmtCallees).toSet ++ collectExprCallees(region.result)
+    case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
+      collectExprCallees(cond) ++ collectExprCallees(thenBranch) ++ collectExprCallees(elseBranch)
+    case FlowExpr.Yield(value) =>
+      collectExprCallees(value)
+    case FlowExpr.Recur(args) =>
+      args.flatMap(collectExprCallees).toSet
+    case FlowExpr.Loop(bindings, body) =>
+      bindings.flatMap(binding => collectExprCallees(binding.initialValue)).toSet ++
+        body.statements.flatMap(collectStmtCallees).toSet ++
+        collectExprCallees(body.result)
+
+  private def collectStmtCallees(stmt: FlowStmt): Set[String] = stmt match
+    case FlowStmt.Let(FlowBinding(_, expr)) => collectExprCallees(expr)
+    case FlowStmt.Discard(expr)             => collectExprCallees(expr)
+
+  private def collectTestCallees(test: CallableTest): Set[String] =
+    test.statements.flatMap {
+      case TestStmt.Flow(stmt) => collectStmtCallees(stmt)
+      case TestStmt.Expect(TestAssertion.Bool(expr), _) =>
+        collectExprCallees(expr)
+      case TestStmt.Expect(TestAssertion.Compare(lhs, _, rhs), _) =>
+        collectExprCallees(lhs) ++ collectExprCallees(rhs)
+    }.toSet

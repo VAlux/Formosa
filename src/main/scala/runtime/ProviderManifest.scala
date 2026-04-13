@@ -33,8 +33,7 @@ object ProviderManifest:
   def load(root: Path, family: String, implementation: String): ProviderManifest =
     val providerDir = root.resolve(family).resolve(implementation)
     val manifestPath = providerDir.resolve("provider.yaml")
-    if !Files.exists(manifestPath) then
-      throw RuntimeException(s"Missing provider manifest: $manifestPath")
+    if !Files.exists(manifestPath) then throw RuntimeException(s"Missing provider manifest: $manifestPath")
     Files.readString(manifestPath).as[ProviderManifest] match
       case Right(manifest) =>
         if manifest.family != family then

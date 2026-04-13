@@ -1,11 +1,48 @@
 package versioning.cas
 
-import lang.{BlockDef, FlowBinding, FlowExpr, FlowLiteral, FlowStmt, StructDef, TestAssertion, TestCompareOp, TestStmt}
+import lang.*
 import ujson.{Arr, Obj}
 
 import java.security.MessageDigest
 
 object BlockDigests:
+  /** Stable JSON payload representing the public block contract plus dependent struct shapes. */
+  def signaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
+    val structsJson = Arr
+      .from(structs.map { s =>
+        Obj(
+          "name" -> s.name,
+          "fields" -> Arr.from(s.fields.map(f => Obj("n" -> f.name, "t" -> f.tpe.render)))
+        )
+      })
+      .render()
+    normalizeBlock(blockDef) + structsJson
+
+  /** Computes the digest used for cache invalidation from the parsed block definition and dependent structs. */
+  def defDigest(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
+    sha256Hex(signaturePayload(blockDef, structs).getBytes("UTF-8"))
+
+  /** Normalizes the parsed block definition into the stable JSON payload used for digesting. */
+  def normalizeBlock(block: BlockDef): String =
+    Obj(
+      "name" -> block.name,
+      "inputs" -> Arr.from(block.inputs.map(p => Obj("n" -> p.name, "t" -> p.tpe.render))),
+      "output" -> Obj("n" -> block.output.name, "t" -> block.output.tpe.render),
+      "desc" -> block.description.trim,
+      "tests" -> Arr.from(
+        block.tests.map(test =>
+          Obj(
+            "name" -> test.name,
+            "stmts" -> Arr.from(test.statements.map {
+              case TestStmt.Flow(stmt) => Obj("kind" -> "flow", "value" -> renderStmt(stmt))
+              case TestStmt.Expect(assertion, source) =>
+                Obj("kind" -> "expect", "value" -> renderAssertion(assertion), "src" -> source)
+            })
+          )
+        )
+      )
+    ).render()
+
   private def renderLiteral(value: FlowLiteral): String = value match
     case FlowLiteral.Int32(v)   => v.toString
     case FlowLiteral.Int64(v)   => v.toString
@@ -37,7 +74,8 @@ object BlockDigests:
     case FlowExpr.Do(region) =>
       (region.statements.map(renderStmt) :+ s"yield ${renderExpr(region.result)}").mkString("do{", ";", "}")
     case FlowExpr.Loop(bindings, body) =>
-      val renderedBindings = bindings.map(binding => s"${binding.name}=${renderExpr(binding.initialValue)}").mkString(",")
+      val renderedBindings =
+        bindings.map(binding => s"${binding.name}=${renderExpr(binding.initialValue)}").mkString(",")
       val renderedBody = (body.statements.map(renderStmt) :+ renderExpr(body.result)).mkString(";")
       s"loop($renderedBindings){$renderedBody}"
 
@@ -56,41 +94,6 @@ object BlockDigests:
         case TestCompareOp.Gt  => ">"
         case TestCompareOp.Gte => ">="
       s"${renderExpr(lhs)}$symbol${renderExpr(rhs)}"
-
-
-  /** Stable JSON payload representing the public block contract plus dependent struct shapes. */
-  def signaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
-    val structsJson = Arr
-      .from(structs.map { s =>
-        Obj(
-          "name" -> s.name,
-          "fields" -> Arr.from(s.fields.map(f => Obj("n" -> f.name, "t" -> f.tpe.render)))
-        )
-      })
-      .render()
-    normalizeBlock(blockDef) + structsJson
-
-  /** Computes the digest used for cache invalidation from the parsed block definition and dependent structs. */
-  def defDigest(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
-    sha256Hex(signaturePayload(blockDef, structs).getBytes("UTF-8"))
-
-  /** Normalizes the parsed block definition into the stable JSON payload used for digesting. */
-  def normalizeBlock(block: BlockDef): String =
-    Obj(
-      "name" -> block.name,
-      "inputs" -> Arr.from(block.inputs.map(p => Obj("n" -> p.name, "t" -> p.tpe.render))),
-      "output" -> Obj("n" -> block.output.name, "t" -> block.output.tpe.render),
-      "desc" -> block.description.trim,
-      "tests" -> Arr.from(block.tests.map(test =>
-        Obj(
-          "name" -> test.name,
-          "stmts" -> Arr.from(test.statements.map {
-            case TestStmt.Flow(stmt)                 => Obj("kind" -> "flow", "value" -> renderStmt(stmt))
-            case TestStmt.Expect(assertion, source)  => Obj("kind" -> "expect", "value" -> renderAssertion(assertion), "src" -> source)
-          })
-        )
-      ))
-    ).render()
 
   private def sha256Hex(bytes: Array[Byte]): String =
     val md = MessageDigest.getInstance("SHA-256")

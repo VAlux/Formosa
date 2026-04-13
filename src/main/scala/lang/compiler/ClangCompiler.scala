@@ -8,9 +8,6 @@ import scala.util.Try
 /** Invokes the system clang to compile and run a test harness for one block. */
 object ClangCompiler:
 
-  final case class CompileResult(exitCode: Int, stdout: String, stderr: String):
-    def success: Boolean = exitCode == 0
-
   /** Writes `blockSource` and `harness` to temp files, compiles them together with clang, runs the resulting binary,
     * then cleans up. Both files are compiled as a single translation unit so the harness can forward-declare and call
     * the block function.
@@ -52,3 +49,6 @@ object ClangCompiler:
     finally
       (sourceFiles.map(_._1) :+ binFile).foreach(p => Try(Files.deleteIfExists(p)))
       Try(Files.deleteIfExists(tmpDir))
+
+  final case class CompileResult(exitCode: Int, stdout: String, stderr: String):
+    def success: Boolean = exitCode == 0

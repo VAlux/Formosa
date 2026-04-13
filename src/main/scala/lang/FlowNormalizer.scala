@@ -61,9 +61,10 @@ object FlowNormalizer:
         (Nil, OrderedAtom.Literal(value))
       case FlowExpr.StructLiteral(fields) =>
         val (prefix, normalizedFields) =
-          fields.foldLeft((List.empty[OrderedStmt], List.empty[(String, OrderedAtom)])) { case ((stmts, acc), (name, value)) =>
-            val (valueStmts, atom) = normalizeAtom(value, env)
-            (stmts ++ valueStmts, acc :+ (name -> atom))
+          fields.foldLeft((List.empty[OrderedStmt], List.empty[(String, OrderedAtom)])) {
+            case ((stmts, acc), (name, value)) =>
+              val (valueStmts, atom) = normalizeAtom(value, env)
+              (stmts ++ valueStmts, acc :+ (name -> atom))
           }
         (prefix, OrderedAtom.Struct(normalizedFields))
       case FlowExpr.Field(target, name) =>
@@ -100,7 +101,10 @@ object FlowNormalizer:
             else
               reservedNames += name
               name
-          (stmts ++ valueStmts :+ OrderedStmt.Let(OrderedBinding(normalizedName, value)), currentEnv + (name -> normalizedName))
+          (
+            stmts ++ valueStmts :+ OrderedStmt.Let(OrderedBinding(normalizedName, value)),
+            currentEnv + (name -> normalizedName)
+          )
         case ((stmts, currentEnv), FlowStmt.Discard(expr)) =>
           val (valueStmts, value) = normalizeValue(expr, currentEnv)
           (stmts ++ valueStmts :+ OrderedStmt.Discard(value), currentEnv)
@@ -125,9 +129,10 @@ object FlowNormalizer:
         (Nil, OrderedValue.Atom(OrderedAtom.Literal(value)))
       case FlowExpr.StructLiteral(fields) =>
         val (prefix, normalizedFields) =
-          fields.foldLeft((List.empty[OrderedStmt], List.empty[(String, OrderedAtom)])) { case ((stmts, acc), (name, value)) =>
-            val (valueStmts, atom) = normalizeAtom(value, env)
-            (stmts ++ valueStmts, acc :+ (name -> atom))
+          fields.foldLeft((List.empty[OrderedStmt], List.empty[(String, OrderedAtom)])) {
+            case ((stmts, acc), (name, value)) =>
+              val (valueStmts, atom) = normalizeAtom(value, env)
+              (stmts ++ valueStmts, acc :+ (name -> atom))
           }
         (prefix, OrderedValue.Atom(OrderedAtom.Struct(normalizedFields)))
       case FlowExpr.Field(target, name) =>
