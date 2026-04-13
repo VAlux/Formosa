@@ -6,15 +6,34 @@ import lang.parser.ParserShared.*
 import lang.*
 
 private[lang] object FlowParser:
+  private val flowOperatorKeywords = Set("and", "or", "not")
 
   private def callIdFor(flowName: String, idx: Int, calleeName: String): CallId =
     CallId(s"$flowName#${idx + 1}:$calleeName")
 
+  private def flowIdent[$: P]: P[String] =
+    P(ident.filter(name => !flowOperatorKeywords.contains(name)))
+
+  private def flowKeyword[$: P](keyword: String): P[Unit] =
+    P(keyword ~ !CharIn("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"))
+
+  private def boolLiteralExpr(value: Boolean): RawFlowExpr =
+    RawFlowExpr.Literal(FlowLiteral.Bool(value))
+
+  private def notExprFrom(inner: RawFlowExpr): RawFlowExpr =
+    RawFlowExpr.IfThenElse(inner, boolLiteralExpr(false), boolLiteralExpr(true))
+
+  private def andExprFrom(lhs: RawFlowExpr, rhs: RawFlowExpr): RawFlowExpr =
+    RawFlowExpr.IfThenElse(lhs, rhs, boolLiteralExpr(false))
+
+  private def orExprFrom(lhs: RawFlowExpr, rhs: RawFlowExpr): RawFlowExpr =
+    RawFlowExpr.IfThenElse(lhs, boolLiteralExpr(true), rhs)
+
   private def callExpr[$: P]: P[RawFlowExpr] =
-    P(ident ~ ws.rep ~ exprList).map(RawFlowExpr.Call(_, _))
+    P(flowIdent ~ ws.rep ~ exprList).map(RawFlowExpr.Call(_, _))
 
   private def varExpr[$: P]: P[RawFlowExpr] =
-    P(ident).map(RawFlowExpr.Var.apply)
+    P(flowIdent).map(RawFlowExpr.Var.apply)
 
   private def structLiteralField[$: P]: P[(String, RawFlowExpr)] =
     P(ident ~ ws.rep ~ "=" ~ ws.rep ~ flowExpr)
@@ -88,8 +107,21 @@ private[lang] object FlowParser:
         }
       }
 
+  private def unaryExpr[$: P]: P[RawFlowExpr] =
+    P((flowKeyword("not") ~/ ws.rep ~ unaryExpr).map(notExprFrom) | postfixExpr)
+
+  private def andExpr[$: P]: P[RawFlowExpr] =
+    P(unaryExpr ~ (ws.rep(1) ~ flowKeyword("and") ~ ws.rep(1) ~ unaryExpr).rep).map { case (head, tail) =>
+      tail.foldLeft(head)(andExprFrom)
+    }
+
+  private def orExpr[$: P]: P[RawFlowExpr] =
+    P(andExpr ~ (ws.rep(1) ~ flowKeyword("or") ~ ws.rep(1) ~ andExpr).rep).map { case (head, tail) =>
+      tail.foldLeft(head)(orExprFrom)
+    }
+
   private def flowExpr[$: P]: P[RawFlowExpr] =
-    P(yieldExpr | recurExpr | ifExpr | postfixExpr)
+    P(yieldExpr | recurExpr | ifExpr | orExpr)
 
   private def inlineFlowExpr[$: P]: P[RawFlowExpr] =
     P(flowExpr ~ End)

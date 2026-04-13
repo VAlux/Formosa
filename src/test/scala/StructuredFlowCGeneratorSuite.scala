@@ -39,6 +39,51 @@ class StructuredFlowCGeneratorSuite extends munit.FunSuite:
     assert(c.contains("result = 0;"))
     assert(c.contains("return result;"))
 
+  test("renders boolean combinators through nested structured branches"):
+    val src =
+      """### left(flag: bool) -> bool
+        |Returns flag unchanged.
+        |- left(flag=true) == true
+        |
+        |### right(flag: bool) -> bool
+        |Returns flag unchanged.
+        |- right(flag=true) == true
+        |
+        |### other(flag: bool) -> bool
+        |Returns flag unchanged.
+        |- other(flag=true) == true
+        |
+        |### Flow: Helper(flag: bool) -> result: bool
+        |result = left(flag) and right(flag) or not other(flag)
+        |""".stripMargin
+
+    val c = renderFlow(src, "Helper")
+    assert(c.contains("bool __anf1 = left(in_flag);"))
+    assert(c.contains("if (__anf1)"))
+    assert(c.contains("__anf2 = right(in_flag);"))
+    assert(c.contains("if (__anf2)"))
+    assert(c.contains("other(in_flag);"))
+    assert(c.contains("result = true;"))
+    assert(c.contains("result = false;"))
+    assert(c.contains("return result;"))
+
+  test("rejects non-bool operands for boolean combinators during structured codegen"):
+    val andSrc =
+      """### Flow: Helper(n: int, flag: bool) -> result: bool
+        |result = n and flag
+        |""".stripMargin
+
+    val andErr = intercept[RuntimeException](renderFlow(andSrc, "Helper"))
+    assert(andErr.getMessage.contains("If condition must be bool"))
+
+    val notSrc =
+      """### Flow: Helper(n: int) -> result: bool
+        |result = not n
+        |""".stripMargin
+
+    val notErr = intercept[RuntimeException](renderFlow(notSrc, "Helper"))
+    assert(notErr.getMessage.contains("If condition must be bool"))
+
   test("renders loop expressions as structured while loops with recur and yield control"):
     val src =
       """### lt(a: int, b: int) -> bool

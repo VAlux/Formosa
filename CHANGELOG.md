@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-04-13
+
+### Boolean combinators in flow expressions
+
+Flows now support boolean combinators `not`, `and`, and `or` directly in expressions, including grouped expressions with parentheses. The parser gives them standard precedence (`not` > `and` > `or`) and lowers them into the existing `if` expression form so short-circuit behavior flows through the current normalization and structured C generation pipeline without adding a separate backend path.
+
+#### Added
+- source-level boolean combinator syntax for flow expressions, including infix `and` / `or`, prefix `not`, and parenthesized grouping
+- parser and codegen coverage for precedence, grouped `while` conditions, short-circuit lowering shape, and non-`bool` operand rejection
+
+#### Changed
+- `src/main/scala/lang/parser/FlowParser.scala` — added boolean-operator parsing with precedence and lowered `not` / `and` / `or` into nested `if` expressions; reserved those keywords inside flow expressions
+- `src/test/scala/ParserSuite.scala` — added source-AST and ordered-IR tests for boolean combinators, including grouped conditions inside mutable-looking `while` sugar
+- `src/test/scala/StructuredFlowCGeneratorSuite.scala` — added structured C generation coverage for nested boolean combinators and bool-only enforcement
+- `README.md` — documented boolean combinator syntax, precedence, grouping, and keyword reservation in the flow expression guide
+- `examples/logic.md` — replaced the old helper-block `and(...)` example with the new infix boolean syntax
+
+#### Fixed
+- flow conditions such as `while a and b:` and grouped forms like `while (a and b) or (not c):` now parse and compile through the normal flow pipeline
+- boolean combinators now preserve short-circuit evaluation by lowering into existing structured conditional regions rather than eagerly evaluating both sides
+
+#### Verification
+```bash
+sbt "testOnly ParserSuite StructuredFlowCGeneratorSuite"
+# Passed: Total 115, Failed 0, Errors 0, Passed 115
+```
+
 ## 2026-04-12
 
 ### Exact-only `@effects` declarations

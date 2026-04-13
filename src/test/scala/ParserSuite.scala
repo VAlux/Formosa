@@ -447,6 +447,78 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
+  test("parses boolean combinators with standard precedence into nested if expressions"):
+    val src =
+      """### Flow: Main(a: bool, b: bool, c: bool) -> result: bool
+        |result = a and b or not c
+        |""".stripMargin
+
+    val flow = parse(src).flows.head
+    assertEquals(
+      flow.statements.head,
+      FlowStmt.Let(
+        lang.FlowBinding(
+          "result",
+          FlowExpr.IfThenElse(
+            FlowExpr.IfThenElse(
+              FlowExpr.Var("a"),
+              FlowExpr.Var("b"),
+              FlowExpr.Literal(FlowLiteral.Bool(false))
+            ),
+            FlowExpr.Literal(FlowLiteral.Bool(true)),
+            FlowExpr.IfThenElse(
+              FlowExpr.Var("c"),
+              FlowExpr.Literal(FlowLiteral.Bool(false)),
+              FlowExpr.Literal(FlowLiteral.Bool(true))
+            )
+          )
+        )
+      )
+    )
+
+  test("parses grouped boolean combinators in while sugar conditions"):
+    val src =
+      """### keepGoing(flag: bool) -> bool
+        |Returns flag unchanged.
+        |- keepGoing(flag=true) == true
+        |
+        |### bump(n: int) -> int
+        |Returns n plus one.
+        |- bump(n=0) == 1
+        |
+        |### Flow: Main(a: bool, b: bool, c: bool) -> result: int
+        |var i = 0
+        |while (a and b) or (not c):
+        |  i := bump(i)
+        |result = i
+        |""".stripMargin
+
+    val flow = parse(src).flows.head
+    flow.statements match
+      case List(FlowStmt.Let(lang.FlowBinding("result", FlowExpr.Do(region)))) =>
+        region.result match
+          case FlowExpr.Loop(_, LoopBody(_, FlowExpr.IfThenElse(cond, _, _))) =>
+            assertEquals(
+              cond,
+              FlowExpr.IfThenElse(
+                FlowExpr.IfThenElse(
+                  FlowExpr.Var("a"),
+                  FlowExpr.Var("b"),
+                  FlowExpr.Literal(FlowLiteral.Bool(false))
+                ),
+                FlowExpr.Literal(FlowLiteral.Bool(true)),
+                FlowExpr.IfThenElse(
+                  FlowExpr.Var("c"),
+                  FlowExpr.Literal(FlowLiteral.Bool(false)),
+                  FlowExpr.Literal(FlowLiteral.Bool(true))
+                )
+              )
+            )
+          case other =>
+            fail(s"Expected while sugar to lower into loop control, got $other")
+      case other =>
+        fail(s"Expected sugared flow to lower into a single do region, got $other")
+
   test("ordered normalization preserves if branches as ordered regions"):
     val src =
       """### Effect: printLine(msg: string)
@@ -497,6 +569,49 @@ class ParserSuite extends munit.FunSuite:
                   )
                 ),
                 OrderedValue.Atom(OrderedAtom.Literal(FlowLiteral.Int32(0)))
+              )
+            )
+          )
+        )
+      )
+    )
+
+  test("ordered normalization preserves boolean short-circuiting as nested conditions"):
+    val src =
+      """### left(flag: bool) -> bool
+        |Returns flag unchanged.
+        |- left(flag=true) == true
+        |
+        |### right(flag: bool) -> bool
+        |Returns flag unchanged.
+        |- right(flag=true) == true
+        |
+        |### Flow: Main(flag: bool) -> result: bool
+        |result = left(flag) and right(flag)
+        |""".stripMargin
+
+    val ordered = parse(src).orderedFlows.head
+    assertEquals(
+      ordered.statements,
+      List(
+        OrderedStmt.Let(
+          lang.OrderedBinding(
+            "__anf1",
+            OrderedValue.Call(CallId("Main#1:left"), "left", List(OrderedAtom.Var("flag")))
+          )
+        ),
+        OrderedStmt.Let(
+          lang.OrderedBinding(
+            "result",
+            OrderedValue.Condition(
+              OrderedAtom.Var("__anf1"),
+              OrderedRegion(
+                Nil,
+                OrderedValue.Call(CallId("Main#2:right"), "right", List(OrderedAtom.Var("flag")))
+              ),
+              OrderedRegion(
+                Nil,
+                OrderedValue.Atom(OrderedAtom.Literal(FlowLiteral.Bool(false)))
               )
             )
           )

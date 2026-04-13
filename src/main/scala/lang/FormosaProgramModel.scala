@@ -1,7 +1,9 @@
 package lang
 
-import shared.{Show, ShowMarkdown}
+import shared.Show
 import ujson.{Arr, Value}
+
+import scala.annotation.tailrec
 
 enum BlockState derives CanEqual:
   case Fluid
@@ -41,6 +43,7 @@ object FormosaType:
   val scalarTypes: Set[FormosaType] = Set(Int32, Int64, Float32, Float64, String, Bool, Unit)
 
   /** Returns true when a type tree only references builtin scalars or named types known in the current program. */
+  @tailrec
   def isKnownType(tpe: FormosaType, knownNamedTypes: Set[String]): Boolean = tpe match
     case Named(name)              => knownNamedTypes.contains(name)
     case Array(elementType, size) => size >= 0 && isKnownType(elementType, knownNamedTypes)
@@ -75,12 +78,6 @@ object EffectSet:
     else effects.toList.sorted.mkString(", ")
 
 final case class Example(args: Arr, value: Value)
-
-object Example:
-  given ShowMarkdown[Example] with
-    extension (example: Example)
-      override def show(): String =
-        s"- **Example:** [${example.args.value.mkString(", ")}] => ${example.value.render()}"
 
 /** Source-level declaration of a Formosa block.
   *
@@ -122,27 +119,10 @@ object BlockDef:
          |  inferredEffects=${EffectSet.render(block.inferredEffects)}
          |)""".stripMargin
 
-  given ShowMarkdown[BlockDef] with
-    extension (block: BlockDef)
-      private def heading: String = if block.isEffect then s"### Effect: ${block.name}" else s"### Block: ${block.name}"
-      override def show(): String =
-        s"""${heading}
-         |- **Inputs:** ${block.inputs}
-         |- **Output:** ${block.output}
-         |- **Declared Effects:** ${block.declaredEffects.map(EffectSet.render).getOrElse("<inferred>")}
-         |- **Inferred Effects:** ${EffectSet.render(block.inferredEffects)}
-         |- **Description:** ${block.description}
-         |${block.examples.map(_.show()).mkString("\n")}
-         |""".stripMargin
-
 final case class Block(
     definition: BlockDef,
     cSource: String
 )
-
-object Block:
-  given ShowMarkdown[Block] with
-    extension (block: Block) override def show(): String = block.definition.show()
 
 /** Source-level call-site identity. Unlike the current wire IR, multiple calls to the same callee in one flow must be
   * distinguishable.
@@ -298,21 +278,6 @@ object Flow:
            |$body
            |)""".stripMargin
 
-  given ShowMarkdown[Flow] with
-    extension (flow: Flow)
-      override def show(): String =
-        val body =
-          if flow.statements.isEmpty then "  - <empty>"
-          else flow.statements.map(renderStmt(_, "  - ")).mkString("\n")
-        s"""## Flow: ${flow.name}
-           |- **Inputs:** ${flow.inputs}
-           |- **Output:** ${flow.output}
-           |- **Declared Effects:** ${flow.declaredEffects.map(EffectSet.render).getOrElse("<inferred>")}
-           |- **Inferred Effects:** ${EffectSet.render(flow.inferredEffects)}
-           |- **Body:**
-           |$body
-           |""".stripMargin
-
 /** Atomic value in the normalized ordered IR.
   *
   * Atoms are side-effect-free and can be safely embedded as call arguments, field targets, and struct literal fields.
@@ -386,6 +351,7 @@ object OrderedFlow:
       case OrderedAtom.Array(items)                    => items.flatMap(atomCallees).toSet
       case OrderedAtom.Index(target, index)            => atomCallees(target) ++ atomCallees(index)
 
+    @tailrec
     def valueCallees(value: OrderedValue): Set[String] = value match
       case OrderedValue.Atom(atom)            => atomCallees(atom)
       case OrderedValue.Call(_, callee, args) => Set(callee) ++ args.flatMap(atomCallees).toSet
@@ -464,19 +430,6 @@ object OrderedFlow:
            |  body=
            |$body
            |)""".stripMargin
-
-  given ShowMarkdown[OrderedFlow] with
-    extension (flow: OrderedFlow)
-      override def show(): String =
-        val body =
-          if flow.statements.isEmpty then "  - <empty>"
-          else flow.statements.map(renderStmt(_, "  - ")).mkString("\n")
-        s"""## Ordered Flow: ${flow.name}
-           |- **Inputs:** ${flow.inputs}
-           |- **Output:** ${flow.output}
-           |- **Body:**
-           |$body
-           |""".stripMargin
 
 /** Identity of one concrete callee invocation in the compatibility wire IR.
   *
@@ -578,16 +531,6 @@ object NormalizedFlow:
            |${flow.wires.map(w => s"\t\t${showEndpoint(w.from)} -> ${showEndpoint(w.to)}").mkString("\n")}
            |)""".stripMargin
 
-  given ShowMarkdown[NormalizedFlow] with
-    extension (flow: NormalizedFlow)
-      override def show(): String =
-        s"""## Flow: ${flow.name}
-             |- **Inputs:** ${flow.inputs}
-             |- **Output:** ${flow.output}
-             |- **Wires:**
-             |${flow.wires.map(w => s"  - ${showEndpoint(w.from)} -> ${showEndpoint(w.to)}").mkString("\n")}
-             |""".stripMargin
-
   private def showEndpoint(endpoint: Endpoint): String = endpoint match
     case Endpoint.In(port)     => s"IN.$port"
     case Endpoint.Out(port)    => s"OUT.$port"
@@ -639,17 +582,6 @@ object BuiltinDef:
            |  effects=${EffectSet.render(builtin.declaredEffects)},
            |  description=${builtin.description}
            |)""".stripMargin
-
-  given ShowMarkdown[BuiltinDef] with
-    extension (builtin: BuiltinDef)
-      override def show(): String =
-        s"""### Builtin: ${builtin.name}
-           |- **Inputs:** ${builtin.inputs}
-           |- **Output:** ${builtin.output}
-           |- **Provider:** ${builtin.provider}
-           |- **Effects:** ${EffectSet.render(builtin.declaredEffects)}
-           |- **Description:** ${builtin.description}
-           |""".stripMargin
 
 /** Complete parsed and normalized program model.
   *

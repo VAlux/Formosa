@@ -247,6 +247,7 @@ Flows support:
 - variable references
 - literals
 - nested calls like `timesTwo(add(a, b))`
+- boolean combinators `not`, `and`, and `or`
 - field access like `point.x`
 - struct literals like `{ x = 1, y = 2 }`
 - array literals like `[1, 2, 3]`
@@ -256,6 +257,23 @@ Flows support:
 - `loop`
 
 Nested calls are allowed. Formosa normalizes them into ordered temporaries before code generation.
+
+### Boolean Combinators
+
+Boolean operators are expression-level and short-circuit:
+
+```markdown
+### Flow: Main(running: bool, collided: bool, targetReached: bool) -> result: bool
+
+result = (running and collided) or (not targetReached)
+```
+
+Rules:
+
+- Precedence is `not` > `and` > `or`.
+- Parentheses can group larger boolean expressions.
+- `and`, `or`, and `not` require `bool` operands and produce `bool`.
+- Inside flow expressions, `and`, `or`, and `not` are reserved operator keywords.
 
 ### `if`
 

@@ -25,24 +25,10 @@ Returns true if n is strictly greater than zero, false otherwise.
 - isPositive(n=0) == false
 - isPositive(n=-3) == false
 
----
-
-### and(a: bool, b: bool) -> bool
-
-Returns true only when both a and b are true.
-
-#### Examples
-- both(a=true, b=true) == true
-- both(a=true, b=false) == false
-- both(a=false, b=true) == false
-- both(a=false, b=false) == false
-
----
-
 ### Flow: Main(n: int) -> result: bool
 
 Checks whether n is both even and positive.
 
 even   = isEven(n)
 pos    = isPositive(n)
-result = and(even, pos)
+result = even and pos
