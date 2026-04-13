@@ -20,7 +20,7 @@ object Crystalliser:
 
     Logger.info(
       "crystallise",
-      s"starting '${blockDef.name}' — [$signature]-> ${blockDef.output.tpe} (${blockDef.examples.size} example(s))"
+      s"starting '${blockDef.name}' — [$signature]-> ${blockDef.output.tpe} (${blockDef.tests.size} test(s))"
     )
 
     compiler

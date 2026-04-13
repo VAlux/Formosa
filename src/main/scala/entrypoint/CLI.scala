@@ -2,7 +2,7 @@ package entrypoint
 
 import cats.syntax.all.*
 import com.monovore.decline.{Command, Opts}
-import entrypoint.CliContext.{CrystallizeCliContext, ParseCliContext, RunFileCliContext}
+import entrypoint.CliContext.{CrystallizeCliContext, ParseCliContext, RunFileCliContext, TestCliContext}
 import logging.Logger
 
 import java.nio.file.Path
@@ -10,13 +10,15 @@ import java.nio.file.Path
 case class CliContext(
     runFile: RunFileCliContext,
     crystallize: CrystallizeCliContext,
-    parse: ParseCliContext
+    parse: ParseCliContext,
+    test: TestCliContext
 )
 
 object CliContext:
   case class RunFileCliContext(run: (path: Path, flowArgs: List[String]) => Unit)
   case class CrystallizeCliContext(path: Path => Unit)
   case class ParseCliContext(path: Path => Unit)
+  case class TestCliContext(path: Path => Unit)
 
 class CLI(val core: Core, val context: CliContext):
 
@@ -36,10 +38,15 @@ class CLI(val core: Core, val context: CliContext):
     file.map(context.crystallize.path)
   }
 
+  private val testCmd: Command[Unit] = Command("test", "Run callable Tests suites for the given program") {
+    file.map(context.test.path)
+  }
+
   private val cli: Command[Unit] = Command("formosa", "GenAI-based programming language") {
     Opts.subcommand(parseCommand) orElse
       Opts.subcommand(runCmd) orElse
-      Opts.subcommand(crystallizeCmd)
+      Opts.subcommand(crystallizeCmd) orElse
+      Opts.subcommand(testCmd)
   }
 
   def parse(args: List[String]): Unit =

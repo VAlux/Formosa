@@ -1,8 +1,8 @@
 package entrypoint
 
 import config.FormosaConfig
-import entrypoint.CliContext.{CrystallizeCliContext, ParseCliContext, RunFileCliContext}
-import lang.compiler.Crystalliser
+import entrypoint.CliContext.{CrystallizeCliContext, ParseCliContext, RunFileCliContext, TestCliContext}
+import lang.compiler.{Crystalliser, TestRunner}
 import lang.parser.Parser
 import logging.Logger
 
@@ -56,7 +56,8 @@ object Main:
     val context = CliContext(
       runFile = RunFileCliContext(runFile(core)),
       crystallize = CrystallizeCliContext(path => Crystalliser.crystallize(core)(Parser.parseProgramDef(path))),
-      parse = ParseCliContext(Parser.parseProgramDef)
+      parse = ParseCliContext(Parser.parseProgramDef),
+      test = TestCliContext(path => TestRunner.run(core)(Parser.parseProgramDef(path)))
     )
 
     CLI(core, context).parse(args.toList)

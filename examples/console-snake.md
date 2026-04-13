@@ -64,12 +64,22 @@ When the new head reaches `food`, increment `score`, grow `length` by one, and c
 The new food must be inside the board and must not overlap the active snake body or any of the border cells.
 Game field is finite, do not wrap around.
 
-#### Examples
-- updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=-1, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[88,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
-- updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=120, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[88,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
-- updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=97, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[88,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
-- updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=119, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":0,"food":120,"segments":[67,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
-- updateGame(state={"running":1,"width":20,"height":10,"score":3,"length":4,"dir":2,"food":55,"segments":[87,67,47,27,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=113, entropy=99) == {"running":0,"width":20,"height":10,"score":3,"length":4,"dir":2,"food":55,"segments":[87,67,47,27,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+#### Tests
+
+##### example 1
+expect updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=-1, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[88,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+
+##### example 2
+expect updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=120, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[88,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+
+##### example 3
+expect updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=97, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[88,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+
+##### example 4
+expect updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=119, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":0,"food":120,"segments":[67,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+
+##### example 5
+expect updateGame(state={"running":1,"width":20,"height":10,"score":3,"length":4,"dir":2,"food":55,"segments":[87,67,47,27,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=113, entropy=99) == {"running":0,"width":20,"height":10,"score":3,"length":4,"dir":2,"food":55,"segments":[87,67,47,27,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
 
 ### Effect: renderGame(state: SnakeState)
 @effects console.write, terminal.raw

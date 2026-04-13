@@ -1,11 +1,62 @@
 package versioning.cas
 
-import lang.{BlockDef, StructDef}
+import lang.{BlockDef, FlowBinding, FlowExpr, FlowLiteral, FlowStmt, StructDef, TestAssertion, TestCompareOp, TestStmt}
 import ujson.{Arr, Obj}
 
 import java.security.MessageDigest
 
 object BlockDigests:
+  private def renderLiteral(value: FlowLiteral): String = value match
+    case FlowLiteral.Int32(v)   => v.toString
+    case FlowLiteral.Int64(v)   => v.toString
+    case FlowLiteral.Float32(v) => s"${v}f"
+    case FlowLiteral.Float64(v) => v.toString
+    case FlowLiteral.Str(v)     => s""""$v""""
+    case FlowLiteral.Bool(v)    => v.toString
+    case FlowLiteral.Unit       => "unit"
+
+  private def renderExpr(expr: FlowExpr): String = expr match
+    case FlowExpr.Var(name)      => name
+    case FlowExpr.Literal(value) => renderLiteral(value)
+    case FlowExpr.Call(_, callee, args) =>
+      s"$callee(${args.map(renderExpr).mkString(",")})"
+    case FlowExpr.Field(target, name) =>
+      s"${renderExpr(target)}.$name"
+    case FlowExpr.StructLiteral(fields) =>
+      fields.map { case (name, value) => s"$name=${renderExpr(value)}" }.mkString("{", ",", "}")
+    case FlowExpr.ArrayLiteral(items) =>
+      items.map(renderExpr).mkString("[", ",", "]")
+    case FlowExpr.Index(target, index) =>
+      s"${renderExpr(target)}[${renderExpr(index)}]"
+    case FlowExpr.Yield(inner) =>
+      s"yield ${renderExpr(inner)}"
+    case FlowExpr.Recur(args) =>
+      s"recur(${args.map(renderExpr).mkString(",")})"
+    case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
+      s"if ${renderExpr(cond)} then ${renderExpr(thenBranch)} else ${renderExpr(elseBranch)}"
+    case FlowExpr.Do(region) =>
+      (region.statements.map(renderStmt) :+ s"yield ${renderExpr(region.result)}").mkString("do{", ";", "}")
+    case FlowExpr.Loop(bindings, body) =>
+      val renderedBindings = bindings.map(binding => s"${binding.name}=${renderExpr(binding.initialValue)}").mkString(",")
+      val renderedBody = (body.statements.map(renderStmt) :+ renderExpr(body.result)).mkString(";")
+      s"loop($renderedBindings){$renderedBody}"
+
+  private def renderStmt(stmt: FlowStmt): String = stmt match
+    case FlowStmt.Let(FlowBinding(name, expr)) => s"$name=${renderExpr(expr)}"
+    case FlowStmt.Discard(expr)                => s"_=${renderExpr(expr)}"
+
+  private def renderAssertion(assertion: TestAssertion): String = assertion match
+    case TestAssertion.Bool(expr) => renderExpr(expr)
+    case TestAssertion.Compare(lhs, op, rhs) =>
+      val symbol = op match
+        case TestCompareOp.Eq  => "=="
+        case TestCompareOp.Neq => "!="
+        case TestCompareOp.Lt  => "<"
+        case TestCompareOp.Lte => "<="
+        case TestCompareOp.Gt  => ">"
+        case TestCompareOp.Gte => ">="
+      s"${renderExpr(lhs)}$symbol${renderExpr(rhs)}"
+
 
   /** Stable JSON payload representing the public block contract plus dependent struct shapes. */
   def signaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
@@ -30,7 +81,15 @@ object BlockDigests:
       "inputs" -> Arr.from(block.inputs.map(p => Obj("n" -> p.name, "t" -> p.tpe.render))),
       "output" -> Obj("n" -> block.output.name, "t" -> block.output.tpe.render),
       "desc" -> block.description.trim,
-      "examples" -> Arr.from(block.examples.map(e => Obj("args" -> e.args, "exp" -> e.value)))
+      "tests" -> Arr.from(block.tests.map(test =>
+        Obj(
+          "name" -> test.name,
+          "stmts" -> Arr.from(test.statements.map {
+            case TestStmt.Flow(stmt)                 => Obj("kind" -> "flow", "value" -> renderStmt(stmt))
+            case TestStmt.Expect(assertion, source)  => Obj("kind" -> "expect", "value" -> renderAssertion(assertion), "src" -> source)
+          })
+        )
+      ))
     ).render()
 
   private def sha256Hex(bytes: Array[Byte]): String =

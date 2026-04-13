@@ -23,10 +23,10 @@ private[lang] object BuiltinParser:
       for
         header <- builtinHeading
         meta <- callableMetadata
-        desc <- descriptionParagraph
-        _ <- examples
+        section <- callableSectionText
       yield
         val (name, inputs, output) = header
+        val (desc, _) = TestParser.parseCallableSection("Builtin", name, section, allowTests = false)
         val effects = meta.declaredEffects.getOrElse(sys.error(s"Builtin '$name' must declare @effects"))
         val families = effects.map(_.takeWhile(_ != '.')).filter(_.nonEmpty).toList.distinct
         val provider = families match

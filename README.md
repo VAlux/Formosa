@@ -1,6 +1,6 @@
 # Formosa
 
-Formosa is a markdown-first programming language where you describe typed computation in natural language, examples, and flow wiring. Blocks are crystallized into C, validated, and linked into a native binary.
+Formosa is a markdown-first programming language where you describe typed computation in natural language, tests, and flow wiring. Blocks are crystallized into C, validated, and linked into a native binary.
 
 ## How It Works
 
@@ -8,10 +8,10 @@ Formosa turns one markdown program into a binary in four stages:
 
 1. Parse markdown into structs, blocks, builtins, and flows.
 2. Crystallize uncached blocks by asking the configured LLM for C implementations.
-3. Validate generated blocks against their examples.
+3. Validate generated blocks against their tests.
 4. Link crystallized blocks, runtime-backed builtins, and compiled flows into `.formosa/build/main`.
 
-Crystallized blocks are cached by a digest of their parsed definition plus dependent struct shapes. If a block description, examples, signature, or referenced struct changes, the block is regenerated.
+Crystallized blocks are cached by a digest of their parsed definition plus dependent struct shapes. If a block description, tests, signature, or referenced struct changes, the block is regenerated.
 
 ## Quick Start
 
@@ -43,6 +43,7 @@ Then run:
 
 ```bash
 sbt "run parse examples/add.md"
+sbt "run test examples/add.md"
 sbt "run crystallize examples/add.md"
 sbt "run run examples/add.md 40 2"
 ```
@@ -73,15 +74,20 @@ A regular block is an LLM-generated typed function. Its heading is just a markdo
 
 Returns the sum of the two integers.
 
-- add(a=40, b=2) == 42
-- add(a=0, b=0) == 0
+#### Tests
+
+##### example 1
+expect add(40, 2) == 42
+
+##### example 2
+expect add(0, 0) == 0
 ```
 
 Rules:
 
 - The block body is plain markdown prose, not code.
-- Example bullets must use `==`.
-- Example argument values and expected results are parsed as JSON-like values.
+- Use `#### Tests` with named `#####` cases.
+- Test bodies reuse Flow-style setup statements plus top-level `expect ...` assertions.
 - The output name is optional. `-> int` is shorthand for `-> add: int`.
 - Regular blocks are expected to be pure unless their signature is declared as an effect block instead.
 
@@ -182,7 +188,7 @@ Notes:
 
 - Struct field syntax in declarations uses `- name: type`.
 - Struct literal syntax in expressions uses `{ name = expr, ... }`.
-- Struct examples use JSON objects like `{"x": 1, "y": 2}`.
+- Struct tests can compare against struct literals like `{ x = 1, y = 2 }`.
 - Struct-typed CLI inputs to `Main` are not supported.
 
 ### Arrays
@@ -212,8 +218,8 @@ Rules:
 - All items in one array literal must have the same type.
 - Empty array literals are not supported without an expected type.
 - Indexing is zero-based.
-- Arrays can appear in ports, struct fields, literals, and examples.
-- Array examples use JSON arrays like `[1, 2, 3]`.
+- Arrays can appear in ports, struct fields, literals, and tests.
+- Array tests can compare against array literals like `[1, 2, 3]`.
 - Non-scalar CLI inputs to `Main` are not supported, so arrays cannot be passed directly on the command line.
 
 Internally arrays are lowered to generated C wrapper typedefs so they can be passed and returned by value.
@@ -382,9 +388,9 @@ A few conventions help crystallization quality:
 
 - Put the most important behavioral rules in short declarative sentences.
 - Use bullet lists for constraints when that is clearer.
-- Use concrete examples whenever the output is easy to specify.
+- Use concrete tests whenever the output is easy to specify.
 - Be explicit about edge cases like empty input, invalid input, bounds, and determinism.
-- Remember that bullets containing `==` are parsed as examples, not plain description text.
+- Keep assertions inside `#### Tests`; they are no longer parsed from free-form bullets.
 
 For effect blocks, focus on externally visible behavior, ordering, formatting, and resource handling.
 

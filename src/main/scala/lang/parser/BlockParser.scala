@@ -31,16 +31,16 @@ private[lang] object BlockParser:
       for
         header <- blockHeading
         meta <- callableMetadata
-        desc <- descriptionParagraph
-        exs <- examples
+        section <- callableSectionText
       yield
         val (name, inputs, output) = header
+        val (desc, tests) = TestParser.parseCallableSection("Block", name, section, allowTests = true)
         BlockDef(
           name,
           inputs,
           output,
           desc,
-          exs,
+          tests,
           declaredEffects = meta.declaredEffects
         )
     )
@@ -50,10 +50,10 @@ private[lang] object BlockParser:
       for
         header <- effectHeading
         meta <- callableMetadata
-        desc <- descriptionParagraph
-        _ <- examples
+        section <- callableSectionText
       yield
         val (name, inputs) = header
+        val (desc, _) = TestParser.parseCallableSection("Effect block", name, section, allowTests = false)
         BlockDef(
           name,
           inputs,

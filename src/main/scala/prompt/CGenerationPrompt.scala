@@ -2,9 +2,68 @@ package prompt
 
 import lang.source.SourceTemplateEngine
 import lang.FormosaTypeMapping.mapType
-import lang.{BlockDef, FormosaType, StructDef}
+import lang.{BlockDef, CallableTest, FlowBinding, FlowExpr, FlowLiteral, FlowStmt, FormosaType, StructDef, TestAssertion, TestCompareOp, TestStmt}
 
 object CGenerationPrompt extends FormosaPrompt:
+  private def renderLiteral(value: FlowLiteral): String = value match
+    case FlowLiteral.Int32(v)   => v.toString
+    case FlowLiteral.Int64(v)   => v.toString
+    case FlowLiteral.Float32(v) => s"${v}f"
+    case FlowLiteral.Float64(v) => v.toString
+    case FlowLiteral.Str(v)     => s""""$v""""
+    case FlowLiteral.Bool(v)    => v.toString
+    case FlowLiteral.Unit       => "unit"
+
+  private def renderExpr(expr: FlowExpr): String = expr match
+    case FlowExpr.Var(name)      => name
+    case FlowExpr.Literal(value) => renderLiteral(value)
+    case FlowExpr.Call(_, callee, args) =>
+      s"$callee(${args.map(renderExpr).mkString(", ")})"
+    case FlowExpr.Field(target, name) =>
+      s"${renderExpr(target)}.$name"
+    case FlowExpr.StructLiteral(fields) =>
+      fields.map { case (name, value) => s"$name = ${renderExpr(value)}" }.mkString("{ ", ", ", " }")
+    case FlowExpr.ArrayLiteral(items) =>
+      items.map(renderExpr).mkString("[", ", ", "]")
+    case FlowExpr.Index(target, index) =>
+      s"${renderExpr(target)}[${renderExpr(index)}]"
+    case FlowExpr.Yield(inner) =>
+      s"yield ${renderExpr(inner)}"
+    case FlowExpr.Recur(args) =>
+      s"recur(${args.map(renderExpr).mkString(", ")})"
+    case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
+      s"if ${renderExpr(cond)} then ${renderExpr(thenBranch)} else ${renderExpr(elseBranch)}"
+    case FlowExpr.Do(region) =>
+      val statements = region.statements.map(renderStmt(_, "    "))
+      (List("do:") ++ statements ++ List(s"    yield ${renderExpr(region.result)}")).mkString("\n")
+    case FlowExpr.Loop(bindings, body) =>
+      val renderedBindings = bindings.map(binding => s"${binding.name} = ${renderExpr(binding.initialValue)}").mkString(", ")
+      val renderedBody = body.statements.map(renderStmt(_, "    ")) :+ s"    ${renderExpr(body.result)}"
+      (List(s"loop ($renderedBindings):") ++ renderedBody).mkString("\n")
+
+  private def renderStmt(stmt: FlowStmt, indent: String): String = stmt match
+    case FlowStmt.Let(FlowBinding(name, expr)) => s"$indent$name = ${renderExpr(expr)}"
+    case FlowStmt.Discard(expr)                => s"${indent}_ = ${renderExpr(expr)}"
+
+  private def renderAssertion(assertion: TestAssertion): String = assertion match
+    case TestAssertion.Bool(expr) => renderExpr(expr)
+    case TestAssertion.Compare(lhs, op, rhs) =>
+      val symbol = op match
+        case TestCompareOp.Eq  => "=="
+        case TestCompareOp.Neq => "!="
+        case TestCompareOp.Lt  => "<"
+        case TestCompareOp.Lte => "<="
+        case TestCompareOp.Gt  => ">"
+        case TestCompareOp.Gte => ">="
+      s"${renderExpr(lhs)} $symbol ${renderExpr(rhs)}"
+
+  private def renderTest(test: CallableTest): String =
+    val lines = test.statements.map {
+      case TestStmt.Flow(stmt)           => renderStmt(stmt, "    ")
+      case TestStmt.Expect(assertion, _) => s"    expect ${renderAssertion(assertion)}"
+    }
+    (List(s"  - ${test.name}") ++ lines).mkString("\n")
+
   /** System prompt for pure blocks that return a value. */
   def renderSystem: String =
     """|You are a compiler that translates natural-language block specifications into a single C function.
@@ -34,7 +93,7 @@ object CGenerationPrompt extends FormosaPrompt:
        |- Loops and recursion are allowed.
        |""".stripMargin
 
-  /** User prompt containing the block signature, typedef context, description, and examples. */
+  /** User prompt containing the block signature, typedef context, description, and tests. */
   def renderUser(block: BlockDef, structs: List[StructDef] = Nil): String =
     val structNames = structs.map(_.name).toSet
     val params = block.inputs.map(p => s"${mapType(p.tpe)} ${p.name}").mkString(", ")
@@ -55,17 +114,14 @@ object CGenerationPrompt extends FormosaPrompt:
           |Implement the function. OUTPUT: only the C function, nothing else.
           |""".stripMargin
     else
-      val examples = block.examples
-        .map { e =>
-          val args = block.inputs.zip(e.args.value).map { case (p, v) => s"${p.name}=${v.render()}" }.mkString(", ")
-          s"  // ${block.name}($args) == ${e.value.render()}"
-        }
+      val tests = block.tests
+        .map(renderTest)
         .mkString("\n")
       s"""|${typedefsSection}Block specification:
           |- Name: ${block.name}
           |- Description: ${block.description}
-          |- Examples:
-          |$examples
+          |- Tests:
+          |$tests
           |
           |Required function signature:
           |$sig

@@ -2,6 +2,43 @@
 
 ## 2026-04-13
 
+### `#### Tests` for pure blocks and pure flows
+
+Formosa now replaces legacy `#### Examples` with first-class `#### Tests` suites. Pure blocks can define named test cases with Flow-style setup statements plus top-level `expect ...` assertions, and those tests now drive block validation during crystallization. Pure flows can also define tests and run them explicitly through the new `test` CLI command, even when the flow is not reachable from `Main`.
+
+#### Added
+- `#### Tests` syntax with named `##### <single-line label>` cases
+- Flow-style test bodies with setup statements and top-level assertions such as `expect expr`, `expect lhs == rhs`, and numeric ordering assertions
+- block-local test harness generation for crystallization-time validation
+- flow test execution through `formosa test <program.md>`
+- flow test support for transitive pure-flow calls plus already crystallized pure block dependencies
+- end-to-end flow test coverage in `src/test/scala/TestRunnerSuite.scala`
+
+#### Changed
+- `src/main/scala/lang/FormosaProgramModel.scala` — replaced block examples with first-class callable tests and added tests to source flows
+- `src/main/scala/lang/parser/CallableParserSupport.scala`, `BlockParser.scala`, `BuiltinParser.scala`, `FlowParser.scala`, new `TestParser.scala` — removed `Examples` parsing, added `Tests` parsing, and threaded tests through both block and flow parsing
+- `src/main/scala/lang/parser/Parser.scala` — added V1 test validation rules so effectful callables cannot define tests, block tests may only call the enclosing block, and flow tests are treated as pure-only
+- `src/main/scala/lang/compiler/LLMCompiler.scala`, new `TestHarnessGenerator.scala` — replaced example-based block validation with generated test harnesses and updated retry/logging paths to report test failures
+- `src/main/scala/lang/compiler/ClangCompiler.scala` — extended harness compilation to support multiple translation units for flow test execution
+- `src/main/scala/lang/compiler/TestRunner.scala` — added explicit flow test execution, dependency traversal across pure flows, and fluid-block rejection for referenced block dependencies
+- `src/main/scala/entrypoint/CLI.scala`, `Main.scala` — added the `test` command
+- `src/main/scala/prompt/CGenerationPrompt.scala` — replaced prompt-side `Examples` rendering with `Tests`
+- `src/main/scala/versioning/cas/BlockDigests.scala` — switched block cache invalidation from examples to normalized tests
+- `README.md` — documented the `Tests` model and the new `test` CLI command
+- `examples/*.md`, `src/main/resources/stdlib/math.md` — migrated shipped examples and bundled stdlib markdown from `Examples` to `Tests`
+- `src/test/scala/ParserSuite.scala` — migrated parser coverage from examples to tests and added guardrail coverage for invalid test usage
+
+#### Fixed
+- flow tests now work for pure work-in-progress flows even when they are not reachable from `Main`
+- flow tests now fail early with a clear error when a referenced pure block is still fluid and must be crystallized first
+- bundled stdlib parsing and example-program parsing no longer depend on the removed `Examples` syntax
+
+#### Verification
+```bash
+sbt test
+# Passed: Total 140, Failed 0, Errors 0, Passed 140
+```
+
 ### Boolean combinators in flow expressions
 
 Flows now support boolean combinators `not`, `and`, and `or` directly in expressions, including grouped expressions with parentheses. The parser gives them standard precedence (`not` > `and` > `or`) and lowers them into the existing `if` expression form so short-circuit behavior flows through the current normalization and structured C generation pipeline without adding a separate backend path.

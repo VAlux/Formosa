@@ -53,6 +53,7 @@ private[lang] case class RawFlow(
     inputs: List[Port],
     output: Port,
     surfaceStatements: List[RawFlowSurfaceStmt],
+    tests: List[CallableTest] = Nil,
     declaredEffects: Option[EffectSet] = None
 )
 
@@ -313,6 +314,62 @@ object Parser:
         (acc :+ enrichedFlow, visible + (flow.name -> enrichedFlow.effectiveEffects))
       }
       ._1
+
+    def collectExprCallees(expr: FlowExpr): Set[String] = expr match
+      case FlowExpr.Var(_) | FlowExpr.Literal(_) => Set.empty
+      case FlowExpr.StructLiteral(fields) =>
+        fields.flatMap { case (_, value) => collectExprCallees(value) }.toSet
+      case FlowExpr.ArrayLiteral(items) =>
+        items.flatMap(collectExprCallees).toSet
+      case FlowExpr.Field(target, _) =>
+        collectExprCallees(target)
+      case FlowExpr.Index(target, index) =>
+        collectExprCallees(target) ++ collectExprCallees(index)
+      case FlowExpr.Call(_, calleeName, args) =>
+        Set(calleeName) ++ args.flatMap(collectExprCallees)
+      case FlowExpr.Do(region) =>
+        region.statements.flatMap(collectStmtCallees).toSet ++ collectExprCallees(region.result)
+      case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
+        collectExprCallees(cond) ++ collectExprCallees(thenBranch) ++ collectExprCallees(elseBranch)
+      case FlowExpr.Yield(value) =>
+        collectExprCallees(value)
+      case FlowExpr.Recur(args) =>
+        args.flatMap(collectExprCallees).toSet
+      case FlowExpr.Loop(bindings, body) =>
+        bindings.flatMap(binding => collectExprCallees(binding.initialValue)).toSet ++
+          body.statements.flatMap(collectStmtCallees).toSet ++
+          collectExprCallees(body.result)
+
+    def collectStmtCallees(stmt: FlowStmt): Set[String] = stmt match
+      case FlowStmt.Let(FlowBinding(_, expr)) => collectExprCallees(expr)
+      case FlowStmt.Discard(expr)             => collectExprCallees(expr)
+
+    def collectTestCallees(test: CallableTest): Set[String] =
+      test.statements.flatMap {
+        case TestStmt.Flow(stmt) => collectStmtCallees(stmt)
+        case TestStmt.Expect(TestAssertion.Bool(expr), _) =>
+          collectExprCallees(expr)
+        case TestStmt.Expect(TestAssertion.Compare(lhs, _, rhs), _) =>
+          collectExprCallees(lhs) ++ collectExprCallees(rhs)
+      }.toSet
+
+    blocksWithEffects.foreach { block =>
+      if block.tests.nonEmpty && block.effectiveEffects.nonEmpty then
+        sys.error(s"Block '${block.name}' is effectful and cannot define #### Tests in V1")
+      block.tests.foreach { test =>
+        val callees = collectTestCallees(test)
+        val invalid = callees.filter(_ != block.name)
+        if invalid.nonEmpty then
+          sys.error(
+            s"Block test '${test.name}' may only call the enclosing block '${block.name}', found: ${invalid.toList.sorted.mkString(", ")}"
+          )
+      }
+    }
+
+    flowsWithEffects.foreach { flow =>
+      if flow.tests.nonEmpty && flow.effectiveEffects.nonEmpty then
+        sys.error(s"Flow '${flow.name}' is effectful and cannot define #### Tests in V1")
+    }
 
     val orderedFlows = flowsWithEffects.map(FlowNormalizer.normalize)
 

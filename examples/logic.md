@@ -9,10 +9,16 @@ combines them with a logical AND.
 
 Returns true if n is divisible by 2, false otherwise.
 
-#### Examples
-- isEven(n=0) == true
-- isEven(n=4) == true
-- isEven(n=7) == false
+#### Tests
+
+##### example 1
+expect isEven(n=0) == true
+
+##### example 2
+expect isEven(n=4) == true
+
+##### example 3
+expect isEven(n=7) == false
 
 ---
 
@@ -20,10 +26,16 @@ Returns true if n is divisible by 2, false otherwise.
 
 Returns true if n is strictly greater than zero, false otherwise.
 
-#### Examples
-- isPositive(n=1) == true
-- isPositive(n=0) == false
-- isPositive(n=-3) == false
+#### Tests
+
+##### example 1
+expect isPositive(n=1) == true
+
+##### example 2
+expect isPositive(n=0) == false
+
+##### example 3
+expect isPositive(n=-3) == false
 
 ### Flow: Main(n: int) -> result: bool
 

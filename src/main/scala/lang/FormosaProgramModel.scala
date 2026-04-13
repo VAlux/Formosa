@@ -1,7 +1,6 @@
 package lang
 
 import shared.Show
-import ujson.{Arr, Value}
 
 import scala.annotation.tailrec
 
@@ -77,8 +76,6 @@ object EffectSet:
     if effects.isEmpty then "<pure>"
     else effects.toList.sorted.mkString(", ")
 
-final case class Example(args: Arr, value: Value)
-
 /** Source-level declaration of a Formosa block.
   *
   * Blocks are either fluid LLM-generated descriptions or crystallized C implementations. Effect metadata records both
@@ -94,7 +91,7 @@ final case class BlockDef(
     inputs: List[Port],
     output: Port,
     description: String,
-    examples: List[Example],
+    tests: List[CallableTest],
     state: BlockState = BlockState.Fluid,
     isEffect: Boolean = false,
     declaredEffects: Option[EffectSet] = None,
@@ -112,7 +109,7 @@ object BlockDef:
          |  inputs=${block.inputs},
          |  output=${block.output},
          |  description=${block.description},
-         |  examples=${block.examples},
+         |  tests=${block.tests},
          |  state=${block.state},
          |  isEffect=${block.isEffect},
          |  declaredEffects=${block.declaredEffects.map(EffectSet.render)},
@@ -206,6 +203,35 @@ final case class LoopBinding(name: String, initialValue: FlowExpr)
 /** Source-level loop body whose result expression must validate as `yield`, `recur`, or a conditional over them. */
 final case class LoopBody(statements: List[FlowStmt], result: FlowExpr)
 
+/** Assertion operator supported in `expect` statements inside callable tests. */
+enum TestCompareOp derives CanEqual:
+  case Eq
+  case Neq
+  case Lt
+  case Lte
+  case Gt
+  case Gte
+
+/** Assertion payload supported by callable tests. */
+sealed trait TestAssertion derives CanEqual
+
+object TestAssertion:
+  final case class Bool(expr: FlowExpr) extends TestAssertion
+  final case class Compare(lhs: FlowExpr, op: TestCompareOp, rhs: FlowExpr) extends TestAssertion
+
+/** Ordered test statement attached to a block or flow.
+  *
+  * Tests intentionally allow Flow-style setup statements interleaved with top-level expectations.
+  */
+sealed trait TestStmt derives CanEqual
+
+object TestStmt:
+  final case class Flow(stmt: FlowStmt) extends TestStmt
+  final case class Expect(assertion: TestAssertion, source: String) extends TestStmt
+
+/** Named test case attached to a pure block or pure flow. */
+final case class CallableTest(name: String, statements: List[TestStmt])
+
 /** Source-flow AST boundary.
   *
   * This is the primary expression-oriented representation parsed from user code. It preserves source order and
@@ -216,6 +242,7 @@ final case class Flow(
     inputs: List[Port],
     output: Port,
     statements: List[FlowStmt],
+    tests: List[CallableTest] = Nil,
     declaredEffects: Option[EffectSet] = None,
     inferredEffects: EffectSet = EffectSet.empty
 ):
@@ -272,6 +299,7 @@ object Flow:
            |  name=${flow.name},
            |  inputs=${flow.inputs},
            |  output=${flow.output},
+           |  tests=${flow.tests},
            |  declaredEffects=${flow.declaredEffects.map(EffectSet.render)},
            |  inferredEffects=${EffectSet.render(flow.inferredEffects)},
            |  body=

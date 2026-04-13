@@ -19,14 +19,16 @@ object ClangCompiler:
     *   [[CompileResult]] with captured stdout/stderr regardless of success or failure
     */
   def compileAndRun(blockSource: String, harness: String, clangPath: String = "clang"): CompileResult =
+    compileAndRun(List("block.c" -> blockSource, "harness.c" -> harness), clangPath)
+
+  /** Writes multiple translation units, compiles them together, and runs the resulting binary. */
+  def compileAndRun(sources: List[(String, String)], clangPath: String): CompileResult =
     val tmpDir = Files.createTempDirectory("formosa_c_")
-    val srcFile = tmpDir.resolve("block.c")
-    val harnessFile = tmpDir.resolve("harness.c")
+    val sourceFiles = sources.map { case (filename, source) => tmpDir.resolve(filename) -> source }
     val binFile = tmpDir.resolve("harness_bin")
 
     try
-      Files.writeString(srcFile, blockSource)
-      Files.writeString(harnessFile, harness)
+      sourceFiles.foreach { case (path, source) => Files.writeString(path, source) }
 
       val stdout = new StringBuilder
       val stderr = new StringBuilder
@@ -34,7 +36,7 @@ object ClangCompiler:
 
       val compileExit =
         try
-          Process(Seq(clangPath, "-std=c23", srcFile.toString, harnessFile.toString, "-o", binFile.toString)).!(logger)
+          Process(Seq(clangPath, "-std=c23") ++ sourceFiles.map(_._1.toString) ++ Seq("-o", binFile.toString)).!(logger)
         catch
           case _: IOException =>
             return CompileResult(
@@ -48,5 +50,5 @@ object ClangCompiler:
         val runExit = Process(binFile.toString).!(logger)
         CompileResult(runExit, stdout.toString.trim, stderr.toString.trim)
     finally
-      Seq(srcFile, harnessFile, binFile).foreach(p => Try(Files.deleteIfExists(p)))
+      (sourceFiles.map(_._1) :+ binFile).foreach(p => Try(Files.deleteIfExists(p)))
       Try(Files.deleteIfExists(tmpDir))

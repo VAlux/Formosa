@@ -1,5 +1,5 @@
 import lang.parser.Parser
-import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InvocationRef, LoopBinding, LoopBody, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, StructDef}
+import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InvocationRef, LoopBinding, LoopBody, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, StructDef, TestAssertion, TestCompareOp, TestStmt}
 import lang.{Endpoint, Flow, FlowExpr, FlowStmt, ProgramDef, Wire}
 import java.nio.file.{Files, Paths}
 
@@ -10,46 +10,70 @@ class ParserSuite extends munit.FunSuite:
   // ─── Type aliases ─────────────────────────────────────────────────────────
 
   test("passes through int unchanged"):
-    val p = parse("### f(x: int) -> int\n\nDesc.\n\n- f(x=1) == 1\n")
+    val p = parse("### f(x: int) -> int\n\nDesc.\n")
     assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Int32)
     assertEquals(p.blocks.head.output.tpe, FormosaType.Int32)
 
   test("passes through long unchanged"):
-    val p = parse("### f(x: long) -> long\n\nDesc.\n\n- f(x=1) == 1\n")
+    val p = parse("### f(x: long) -> long\n\nDesc.\n")
     assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Int64)
     assertEquals(p.blocks.head.output.tpe, FormosaType.Int64)
 
   test("passes through float unchanged"):
-    val p = parse("### f(x: float) -> float\n\nDesc.\n\n- f(x=1) == 1\n")
+    val p = parse("### f(x: float) -> float\n\nDesc.\n")
     assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Float32)
     assertEquals(p.blocks.head.output.tpe, FormosaType.Float32)
 
   test("passes through double unchanged"):
-    val p = parse("### f(x: double) -> double\n\nDesc.\n\n- f(x=1) == 1\n")
+    val p = parse("### f(x: double) -> double\n\nDesc.\n")
     assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Float64)
     assertEquals(p.blocks.head.output.tpe, FormosaType.Float64)
 
   test("passes through string type unchanged"):
-    val p = parse("### f(x: string) -> string\n\nDesc.\n\n- f(x=\"hi\") == \"hi\"\n")
+    val p = parse("### f(x: string) -> string\n\nDesc.\n")
     assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.String)
     assertEquals(p.blocks.head.output.tpe, FormosaType.String)
 
   test("passes through bool type unchanged"):
-    val p = parse("### f(x: bool) -> bool\n\nDesc.\n\n- f(x=true) == true\n")
+    val p = parse("### f(x: bool) -> bool\n\nDesc.\n")
     assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Bool)
     assertEquals(p.blocks.head.output.tpe, FormosaType.Bool)
 
-  test("parses bool example values as JSON booleans"):
-    val p = parse("### isPos(n: int) -> bool\n\nDesc.\n\n- isPos(n=1) == true\n- isPos(n=-1) == false\n")
-    assertEquals(p.blocks.head.examples(0).value, ujson.True)
-    assertEquals(p.blocks.head.examples(1).value, ujson.False)
+  test("parses bool test comparisons"):
+    val p = parse(
+      """### isPos(n: int) -> bool
+        |Desc.
+        |
+        |#### Tests
+        |
+        |##### positive
+        |expect isPos(1) == true
+        |
+        |##### negative
+        |expect isPos(-1) == false
+        |""".stripMargin
+    )
+    val assertions = p.blocks.head.tests.map(_.statements.head.asInstanceOf[TestStmt.Expect].assertion)
+    assertions match
+      case List(
+            TestAssertion.Compare(FlowExpr.Call(_, "isPos", List(FlowExpr.Literal(FlowLiteral.Int32(1)))), TestCompareOp.Eq, FlowExpr.Literal(FlowLiteral.Bool(true))),
+            TestAssertion.Compare(FlowExpr.Call(_, "isPos", List(FlowExpr.Literal(FlowLiteral.Int32(-1)))), TestCompareOp.Eq, FlowExpr.Literal(FlowLiteral.Bool(false)))
+          ) => ()
+      case other =>
+        fail(s"unexpected assertions: $other")
 
   test("bool input accepted in flow port"):
     val src =
       """### isEven(n: int) -> bool
         |Returns true if n is even.
-        |- isEven(n=2) == true
-        |- isEven(n=3) == false
+        |
+        |#### Tests
+        |
+        |##### even
+        |expect isEven(2) == true
+        |
+        |##### odd
+        |expect isEven(3) == false
         |
         |### Flow: Main(n: int) -> result: bool
         |result = isEven(n)
@@ -57,101 +81,194 @@ class ParserSuite extends munit.FunSuite:
     val p = parse(src)
     assertEquals(p.flows.head.output.tpe, FormosaType.Bool)
 
-  test("parses string example values"):
-    val p = parse("### greet(name: string) -> string\n\nDesc.\n\n- greet(name=\"world\") == \"hello\"\n")
-    val ex = p.blocks.head.examples.head
-    assertEquals(ex.args.value.head, ujson.Str("world"))
-    assertEquals(ex.value, ujson.Str("hello"))
+  test("parses string test comparisons"):
+    val p = parse(
+      """### greet(name: string) -> string
+        |Desc.
+        |
+        |#### Tests
+        |
+        |##### world
+        |expect greet("world") == "hello"
+        |""".stripMargin
+    )
+    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    ex match
+      case TestAssertion.Compare(FlowExpr.Call(_, "greet", List(FlowExpr.Literal(FlowLiteral.Str("world")))), TestCompareOp.Eq, FlowExpr.Literal(FlowLiteral.Str("hello"))) =>
+        ()
+      case other =>
+        fail(s"unexpected assertion: $other")
 
   // ─── Block heading ────────────────────────────────────────────────────────
 
   test("parses block name"):
-    val p = parse("### add(a: int, b: int) -> int\n\nDesc.\n\n- add(a=1, b=2) == 3\n")
+    val p = parse("### add(a: int, b: int) -> int\n\nDesc.\n")
     assertEquals(p.blocks.head.name, "add")
 
   test("unnamed output port defaults to block name"):
-    val p = parse("### add(a: int, b: int) -> int\n\nDesc.\n\n- add(a=1, b=2) == 3\n")
+    val p = parse("### add(a: int, b: int) -> int\n\nDesc.\n")
     assertEquals(p.blocks.head.output.name, "add")
 
   test("explicit output port name is used when provided"):
-    val p = parse("### add(a: int, b: int) -> sum: int\n\nDesc.\n\n- add(a=1, b=2) == 3\n")
+    val p = parse("### add(a: int, b: int) -> sum: int\n\nDesc.\n")
     assertEquals(p.blocks.head.output.name, "sum")
     assertEquals(p.blocks.head.output.tpe, FormosaType.Int32)
 
   test("parses multiple inputs"):
-    val p = parse("### f(a: int, b: int, c: int) -> int\n\nDesc.\n\n- f(a=1, b=2, c=3) == 6\n")
+    val p = parse("### f(a: int, b: int, c: int) -> int\n\nDesc.\n")
     assertEquals(p.blocks.head.inputs.map(_.name), List("a", "b", "c"))
 
   test("parses single input"):
-    val p = parse("### fib(n: int) -> int\n\nDesc.\n\n- fib(n=4) == 3\n")
+    val p = parse("### fib(n: int) -> int\n\nDesc.\n")
     assertEquals(p.blocks.head.inputs, List(Port("n", FormosaType.Int32)))
 
   // ─── Description ──────────────────────────────────────────────────────────
 
   test("captures single-line description"):
-    val p = parse("### f(x: int) -> int\n\nReturns the square.\n\n- f(x=2) == 4\n")
+    val p = parse("### f(x: int) -> int\n\nReturns the square.\n")
     assertEquals(p.blocks.head.description, "Returns the square.")
 
   test("captures multi-line description joined by space"):
-    val p = parse("### f(x: int) -> int\n\nFirst line.\nSecond line.\n\n- f(x=1) == 1\n")
+    val p = parse("### f(x: int) -> int\n\nFirst line.\nSecond line.\n")
     assertEquals(p.blocks.head.description, "First line. Second line.")
 
   test("captures multi-paragraph description"):
-    val p = parse("### f(x: int) -> int\n\nFirst para.\n\nSecond para.\n\n- f(x=1) == 1\n")
+    val p = parse("### f(x: int) -> int\n\nFirst para.\n\nSecond para.\n")
     assert(p.blocks.head.description.contains("First para."))
     assert(p.blocks.head.description.contains("Second para."))
 
   test("description is empty when omitted"):
-    val p = parse("### f(x: int) -> int\n\n- f(x=1) == 1\n")
+    val p = parse("### f(x: int) -> int\n")
     assertEquals(p.blocks.head.description, "")
 
-  // ─── Examples ─────────────────────────────────────────────────────────────
+  // ─── Tests ────────────────────────────────────────────────────────────────
 
-  test("parses single-arg example"):
-    val p = parse("### fib(n: int) -> int\n\nDesc.\n\n- fib(n=4) == 3\n")
-    val ex = p.blocks.head.examples.head
-    assertEquals(ex.args.value.map(_.num.toInt).toList, List(4))
-    assertEquals(ex.value.num.toInt, 3)
-
-  test("parses multi-arg example"):
-    val p = parse("### add(a: int, b: int) -> int\n\nDesc.\n\n- add(a=40, b=2) == 42\n")
-    val ex = p.blocks.head.examples.head
-    assertEquals(ex.args.value.map(_.num.toInt).toList, List(40, 2))
-    assertEquals(ex.value.num.toInt, 42)
-
-  test("collects multiple examples"):
+  test("parses single-arg test comparison"):
     val p = parse(
-      "### fib(n: int) -> int\n\nDesc.\n\n- fib(n=0) == 0\n- fib(n=1) == 1\n- fib(n=4) == 3\n"
+      """### fib(n: int) -> int
+        |Desc.
+        |
+        |#### Tests
+        |
+        |##### fib 4
+        |expect fib(4) == 3
+        |""".stripMargin
     )
-    assertEquals(p.blocks.head.examples.length, 3)
+    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    ex match
+      case TestAssertion.Compare(FlowExpr.Call(_, "fib", List(FlowExpr.Literal(FlowLiteral.Int32(4)))), TestCompareOp.Eq, FlowExpr.Literal(FlowLiteral.Int32(3))) =>
+        ()
+      case other =>
+        fail(s"unexpected assertion: $other")
 
-  test("block with no examples parses to empty list"):
+  test("parses multi-arg test comparison"):
+    val p = parse(
+      """### add(a: int, b: int) -> int
+        |Desc.
+        |
+        |#### Tests
+        |
+        |##### sum
+        |expect add(40, 2) == 42
+        |""".stripMargin
+    )
+    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    ex match
+      case TestAssertion.Compare(
+            FlowExpr.Call(_, "add", List(FlowExpr.Literal(FlowLiteral.Int32(40)), FlowExpr.Literal(FlowLiteral.Int32(2)))),
+            TestCompareOp.Eq,
+            FlowExpr.Literal(FlowLiteral.Int32(42))
+          ) => ()
+      case other =>
+        fail(s"unexpected assertion: $other")
+
+  test("collects multiple tests"):
+    val p = parse(
+      """### fib(n: int) -> int
+        |
+        |Desc.
+        |
+        |#### Tests
+        |
+        |##### zero
+        |expect fib(0) == 0
+        |
+        |##### one
+        |expect fib(1) == 1
+        |
+        |##### four
+        |expect fib(4) == 3
+        |""".stripMargin
+    )
+    assertEquals(p.blocks.head.tests.length, 3)
+
+  test("block with no tests parses to empty list"):
     val p = parse("### f(x: int) -> int\n\nDesc.\n")
-    assertEquals(p.blocks.head.examples, Nil)
+    assertEquals(p.blocks.head.tests, Nil)
 
-  test("parses examples under #### Examples heading"):
+  test("block tests may only call the enclosing block"):
+    intercept[RuntimeException](
+      parse(
+        """### add(a: int, b: int) -> int
+          |Desc.
+          |
+          |#### Tests
+          |
+          |##### invalid
+          |expect other(1, 2) == 3
+          |""".stripMargin
+      )
+    )
+
+  test("effectful flows cannot define tests"):
+    intercept[RuntimeException](
+      parse(
+        """### Effect: log(msg: string)
+          |@effects console.write
+          |Writes to stdout.
+          |
+          |### Flow: Main() -> result: int
+          |@effects console.write
+          |result = do:
+          |  _ = log("hi")
+          |  yield 1
+          |
+          |#### Tests
+          |
+          |##### invalid
+          |expect Main() == 1
+          |""".stripMargin
+      )
+    )
+
+  test("parses tests under #### Tests heading"):
     val p = parse(
       """### add(a: int, b: int) -> int
         |Desc.
         |
-        |#### Examples
-        |- add(a=1, b=2) == 3
-        |- add(a=0, b=0) == 0
+        |#### Tests
+        |
+        |##### one
+        |expect add(1, 2) == 3
+        |
+        |##### two
+        |expect add(0, 0) == 0
         |""".stripMargin
     )
-    assertEquals(p.blocks.head.examples.length, 2)
+    assertEquals(p.blocks.head.tests.length, 2)
 
-  test("#### Examples heading with blank line before examples"):
-    val p = parse(
-      """### add(a: int, b: int) -> int
-        |Desc.
-        |
-        |#### Examples
-        |
-        |- add(a=1, b=2) == 3
-        |""".stripMargin
+  test("rejects #### Examples heading"):
+    intercept[RuntimeException](
+      parse(
+        """### add(a: int, b: int) -> int
+          |Desc.
+          |
+          |#### Examples
+          |
+          |- add(a=1, b=2) == 3
+          |""".stripMargin
+      )
     )
-    assertEquals(p.blocks.head.examples.length, 1)
 
   // ─── Tolerant parsing ────────────────────────────────────────────────────
 
@@ -1356,8 +1473,13 @@ class ParserSuite extends munit.FunSuite:
         |
         |Returns the sum of the two integers.
         |
-        |- add(a=40, b=2) == 42
-        |- add(a=0, b=0) == 0
+        |#### Tests
+        |
+        |##### forty two
+        |expect add(40, 2) == 42
+        |
+        |##### zero
+        |expect add(0, 0) == 0
         |""".stripMargin
     val p = parse(src)
     assertEquals(p.blocks.length, 1)
@@ -1365,7 +1487,7 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(b.name, "add")
     assertEquals(b.inputs, List(Port("a", FormosaType.Int32), Port("b", FormosaType.Int32)))
     assertEquals(b.output, Port("add", FormosaType.Int32))
-    assertEquals(b.examples.length, 2)
+    assertEquals(b.tests.length, 2)
 
   test("parses flow.md to 2 blocks and 1 flow"):
     val src =
@@ -1456,12 +1578,20 @@ class ParserSuite extends munit.FunSuite:
          |
          |### makeVec2(x: double, y: double) -> Vec2
          |Constructs a Vec2.
-         |- makeVec2(x=1.0, y=2.0) == {"x": 1.0, "y": 2.0}
+         |
+         |#### Tests
+         |
+         |##### builds vec
+         |expect makeVec2(1.0, 2.0) == { x = 1.0, y = 2.0 }
          |""".stripMargin
     )
-    val ex = p.blocks.head.examples.head
-    assertEquals(ex.value("x").num, 1.0)
-    assertEquals(ex.value("y").num, 2.0)
+    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    ex match
+      case TestAssertion.Compare(_, TestCompareOp.Eq, FlowExpr.StructLiteral(fields)) =>
+        assertEquals(fields(0)._2, FlowExpr.Literal(FlowLiteral.Float64(1.0)))
+        assertEquals(fields(1)._2, FlowExpr.Literal(FlowLiteral.Float64(2.0)))
+      case other =>
+        fail(s"unexpected assertion: $other")
 
   test("parses struct example with JSON object as argument"):
     val p = parse(
@@ -1471,13 +1601,20 @@ class ParserSuite extends munit.FunSuite:
          |
          |### addVec2(a: Vec2, b: Vec2) -> Vec2
          |Returns sum.
-         |- addVec2(a={"x": 1.0, "y": 2.0}, b={"x": 3.0, "y": 4.0}) == {"x": 4.0, "y": 6.0}
+         |
+         |#### Tests
+         |
+         |##### adds vectors
+         |expect addVec2({ x = 1.0, y = 2.0 }, { x = 3.0, y = 4.0 }) == { x = 4.0, y = 6.0 }
          |""".stripMargin
     )
-    val ex = p.blocks.head.examples.head
-    assertEquals(ex.args.value(0)("x").num, 1.0)
-    assertEquals(ex.args.value(1)("y").num, 4.0)
-    assertEquals(ex.value("x").num, 4.0)
+    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    ex match
+      case TestAssertion.Compare(FlowExpr.Call(_, "addVec2", args), TestCompareOp.Eq, FlowExpr.StructLiteral(fields)) =>
+        assertEquals(args.length, 2)
+        assertEquals(fields.map(_._1), List("x", "y"))
+      case other =>
+        fail(s"unexpected assertion: $other")
 
   test("rejects unknown type in block port"):
     intercept[RuntimeException](
@@ -1492,9 +1629,9 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.blocks.head.inputs, List(Port("msg", FormosaType.String)))
     assertEquals(p.blocks.head.output, Port("_", FormosaType.Unit))
 
-  test("effect block has empty examples list"):
+  test("effect block has empty tests list"):
     val p = parse("### Effect: printLine(msg: string)\n@effects console.write\nPrints msg.\n")
-    assertEquals(p.blocks.head.examples, Nil)
+    assertEquals(p.blocks.head.tests, Nil)
 
   test("effect block description is captured"):
     val p = parse("### Effect: log(msg: string)\n@effects console.write\nWrites msg to stdout.\n")

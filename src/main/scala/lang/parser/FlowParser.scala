@@ -152,8 +152,8 @@ private[lang] object FlowParser:
         CharsWhile(_ != '\n', 0) ~ nl
     ).map { case (name, inputs, (optOutName, tpe)) => (name, inputs, Port(optOutName.getOrElse(name), tpe)) }
 
-  private def flowBodyText[$: P]: P[String] =
-    P((!("###") ~ (CharsWhile(_ != '\n', 0) ~ nl).!).rep.map(_.mkString))
+  private def flowSectionText[$: P]: P[String] =
+    CallableParserSupport.callableSectionText
 
   private def parseInlineFlowExpr(text: String): RawFlowExpr =
     parse(text, inlineFlowExpr(using _)) match
@@ -414,17 +414,34 @@ private[lang] object FlowParser:
       (statements, idx)
 
     val (surfaceStatements, _) = parseSurfaceStatements(0, 0)
-    RawFlow(name, inputs, output, surfaceStatements, declaredEffects)
+    RawFlow(name, inputs, output, surfaceStatements, Nil, declaredEffects)
+
+  private[lang] def parseTestStatements(ownerName: String, bodyText: String): List[FlowStmt] =
+    if bodyText.trim.isEmpty then Nil
+    else
+      val raw = parseFlowBody(ownerName, Nil, Port("_", FormosaType.Unit), if bodyText.endsWith("\n") then bodyText else bodyText + "\n", None)
+      toFlowSource(raw).statements
+
+  private[lang] def parseTestExpr(ownerName: String, text: String): FlowExpr =
+    val statements = parseTestStatements(ownerName, s"__test_expr__ = $text\n")
+    statements match
+      case List(FlowStmt.Let(FlowBinding("__test_expr__", expr))) => expr
+      case other =>
+        sys.error(s"Could not parse test expression '$text' in '$ownerName': got $other")
 
   def flow[$: P]: P[RawFlow] =
     P(
       for
         header <- flowHeading
         meta <- CallableParserSupport.callableMetadata
-        body <- flowBodyText
+        section <- flowSectionText
       yield
         val (name, ins, out) = header
-        parseFlowBody(name, ins, out, body, meta.declaredEffects)
+        val (body, tests) = TestParser.parseFlowSection(name, section)
+        parseFlowBody(name, ins, out, body, meta.declaredEffects).copy(
+          declaredEffects = meta.declaredEffects,
+          tests = tests
+        )
     )
 
   /** Converts the currently supported flow syntax into the structured source-flow AST.
@@ -524,4 +541,4 @@ private[lang] object FlowParser:
         else List(FlowStmt.Let(FlowBinding(raw.output.name, FlowExpr.Do(region))))
       else raw.surfaceStatements.collect { case bind: RawFlowSurfaceStmt.Bind => lowerCoreBind(bind) }
 
-    Flow(raw.name, raw.inputs, raw.output, statements.toList, raw.declaredEffects)
+    Flow(raw.name, raw.inputs, raw.output, statements.toList, raw.tests, raw.declaredEffects)
