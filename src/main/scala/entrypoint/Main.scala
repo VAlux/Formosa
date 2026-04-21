@@ -1,12 +1,14 @@
 package entrypoint
 
 import config.FormosaConfig
-import entrypoint.CliContext.{CrystallizeCliContext, ParseCliContext, RunFileCliContext, TestCliContext}
+import entrypoint.CliContext.{BundleStdlibCliContext, CrystallizeCliContext, ParseCliContext, RunFileCliContext, TestCliContext}
+import lang.StdlibBundler
 import lang.compiler.{Crystalliser, TestRunner}
 import lang.parser.Parser
 import logging.Logger
 
 import java.nio.file.{Files, Path, Paths}
+import scala.concurrent.ExecutionContext
 import scala.sys.process.*
 
 object Main:
@@ -25,7 +27,8 @@ object Main:
       runFile = RunFileCliContext(runFile(core)),
       crystallize = CrystallizeCliContext(path => Crystalliser.crystallize(core)(Parser.parseProgramDef(path))),
       parse = ParseCliContext(Parser.parseProgramDef),
-      test = TestCliContext(path => TestRunner.run(core)(Parser.parseProgramDef(path)))
+      test = TestCliContext(path => TestRunner.run(core)(Parser.parseProgramDef(path))),
+      bundleStdlib = BundleStdlibCliContext(bundleStdlib(core))
     )
 
     CLI(core, context).parse(args.toList)
@@ -61,3 +64,17 @@ object Main:
       program.orderedFlows.foreach(flow => Logger.debug("parse-anf", flow.show()))
       program.normalizedFlows.foreach(flow => Logger.debug("parse-ir", flow.show()))
     else program.normalizedFlows.foreach(flow => Logger.info("parse", flow.show()))
+
+  private def bundleStdlib(core: Core)(): Unit =
+    given ExecutionContext = ExecutionContext.global
+
+    val stdlibRoot = Paths.get("src", "main", "resources", "stdlib")
+    val bundledDir = stdlibRoot.resolve("bundled")
+    Logger.info("stdlib", s"bundling stdlib modules from $stdlibRoot")
+    new StdlibBundler(
+      core.blockStorage,
+      core.compiler,
+      core.buildDir,
+      core.timeoutSeconds
+    ).bundle(stdlibRoot, bundledDir)
+    Logger.info("stdlib", s"wrote bundled stdlib artifacts to $bundledDir")

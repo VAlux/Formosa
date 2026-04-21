@@ -32,6 +32,7 @@ final case class AzureOpenAIClientConfig(
 /** [[CompletionClient]] backed by Azure OpenAI Service.
   */
 final class AzureOpenAIApiClient(config: AzureOpenAIClientConfig) extends CompletionClient:
+  private val providerName = "azure-openai"
   private val http = HttpClient
     .newBuilder()
     .connectTimeout(Duration.ofSeconds(config.timeoutSeconds))
@@ -40,7 +41,7 @@ final class AzureOpenAIApiClient(config: AzureOpenAIClientConfig) extends Comple
   private val completionsUrl =
     s"${config.endpoint}/openai/deployments/${config.deploymentName}/chat/completions?api-version=${config.apiVersion}"
 
-  def complete(messages: Seq[ChatMessage], temperature: Double = 2.0): String =
+  def complete(messages: Seq[ChatMessage], temperature: Double = 2.0): CompletionResult =
     val payload = Obj(
       "messages" -> Arr.from(messages.map(_.asJson())),
       "temperature" -> Num(temperature)
@@ -64,4 +65,8 @@ final class AzureOpenAIApiClient(config: AzureOpenAIClientConfig) extends Comple
 
     Logger.debug("llm", s"received llm answer: ${responseJson.render(2)}")
 
-    responseJson("choices")(0)("message")("content").str
+    ChatCompletionResponseParser.parseOpenAICompatible(
+      body = response.body(),
+      fallbackModel = config.deploymentName,
+      provider = providerName
+    )

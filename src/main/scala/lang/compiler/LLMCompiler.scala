@@ -9,9 +9,13 @@ import prompt.CGenerationPrompt
 import java.nio.file.{Files, Path}
 import scala.concurrent.{ExecutionContext, Future}
 
-final class LLMCompiler(client: CompletionClient) extends Compiler:
+final class LLMCompiler(
+    client: CompletionClient,
+    middlewares: CrystallizationMiddlewareChain = CrystallizationMiddlewareChain.empty
+) extends Compiler:
 
   private val maxAttempts = 10
+  private val requestTemperature = 0.2
 
   /** Generates and validates C for one block specification, retrying with compiler feedback when needed. */
   def generate(
@@ -36,8 +40,9 @@ final class LLMCompiler(client: CompletionClient) extends Compiler:
       buildDir: Option[Path]
   ): String =
     Logger.debug("llm", s"sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
-    val raw = client.complete(messages, temperature = 0.2)
-    val code = blockPreamble(block, structs) + sanitizeC(raw)
+    val completion = client.complete(messages, temperature = requestTemperature)
+    middlewares.onLlmCallCompleted(block, attempt, completion, requestTemperature)
+    val code = blockPreamble(block, structs) + sanitizeC(completion.content)
 
     Logger.debug("llm", s"received ${code.linesIterator.length} lines for '${block.name}':\n$code\n")
     Logger.debug("validate", s"compiling and running harness for '${block.name}'")

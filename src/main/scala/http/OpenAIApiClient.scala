@@ -19,12 +19,13 @@ final case class ChatMessage(role: String, content: String):
   def asJson() = Obj("role" -> role, "content" -> content)
 
 final class OpenAIApiClient(config: OpenAIClientConfig) extends CompletionClient:
+  private val providerName = "openai-compatible"
   private val http = HttpClient
     .newBuilder()
     .connectTimeout(Duration.ofSeconds(config.timeoutSeconds))
     .build()
 
-  def complete(messages: Seq[ChatMessage], temperature: Double = 2.0): String =
+  def complete(messages: Seq[ChatMessage], temperature: Double = 2.0): CompletionResult =
     val payload = Obj(
       "model" -> Str(config.model),
       "messages" -> Arr.from(messages.map(_.asJson())),
@@ -49,4 +50,8 @@ final class OpenAIApiClient(config: OpenAIClientConfig) extends CompletionClient
 
     Logger.debug("llm", s"received llm answer: ${responseJson.render(2)}")
 
-    responseJson("choices")(0)("message")("content").str
+    ChatCompletionResponseParser.parseOpenAICompatible(
+      body = response.body(),
+      fallbackModel = config.model,
+      provider = providerName
+    )

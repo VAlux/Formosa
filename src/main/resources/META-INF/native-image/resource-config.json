@@ -11,11 +11,7 @@
   }, {
     "pattern":"java.base:\\Qjdk/internal/icu/impl/data/icudt72b/nfc.nrm\\E"
   }, {
-    "pattern":"\\Qstdlib/math.md\\E"
-  }, {
-    "pattern":"\\Qstdlib/cache/manifest.json\\E"
-  }, {
-    "pattern":"\\Qstdlib/cache/blocks/inc.c\\E"
+    "pattern":"stdlib/.*"
   }]},
   "bundles":[]
 }

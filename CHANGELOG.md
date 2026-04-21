@@ -1,5 +1,38 @@
 # Changelog
 
+## 2026-04-20
+
+### Foundation standard-library layer
+
+Formosa now ships a first-class `std/foundation.md` entrypoint as the canonical base standard-library import for essential pure helpers. The bundled stdlib has been reorganized into nested foundation modules, the shipped artifact manifest now records the defining module path for each bundled block, and the CLI once again exposes `bundle-stdlib` so the bundled artifact set can be refreshed intentionally.
+
+#### Added
+- `std/foundation.md` as the public base stdlib entrypoint
+- nested foundation modules under `src/main/resources/stdlib/foundation/` for integer and string helpers
+- bundled stdlib block artifacts for the new foundation helper set, including arithmetic, comparison, range, and string predicate helpers
+- `formosa bundle-stdlib` CLI wiring to rebuild the bundled stdlib artifact set
+- focused regression coverage in `src/test/scala/StdlibBundlerSuite.scala` and `src/test/scala/CLISuite.scala`
+
+#### Changed
+- `src/main/scala/lang/StdlibBundler.scala` — now records the relative owning stdlib module for each bundled block and bundles only the block definitions local to each module file
+- `src/main/scala/lang/StdlibBundle.scala` — now resolves bundled block signatures through the recorded module path using the module's full struct context
+- `src/main/resources/stdlib/bundled/manifest.json` — expanded from a single `math.md` block entry to the full foundation bundle manifest keyed by nested module paths
+- `src/main/resources/META-INF/native-image/resource-config.json` — widened stdlib resource inclusion from specific files to the full `stdlib/.*` tree
+- `src/main/scala/prompt/CGenerationPrompt.scala` — now remaps C-hostile callable names such as `abs` and `div` to reserved-safe generated C symbols
+- `README.md` — documents `std/foundation.md` as the canonical base stdlib import
+- `src/test/scala/StdlibBundleSuite.scala`, `ImportResolverSuite.scala`, `TestRunnerSuite.scala` — updated stdlib-facing coverage from `std/math.md` and `twiceInc` to foundation-based imports and helpers
+
+#### Fixed
+- bundled stdlib lookup now works correctly for nested foundation modules such as `foundation/string.md`
+- shipped stdlib callables with conventional source names that collide with libc symbols, such as `abs` and `div`, now compile safely through generated C symbol remapping
+- the documented `bundle-stdlib` workflow is now actually available from the CLI again
+
+#### Verification
+```bash
+sbt "testOnly StdlibBundleSuite ImportResolverSuite TestRunnerSuite StdlibBundlerSuite CLISuite"
+# Passed: Total 19, Failed 0, Errors 0, Passed 19
+```
+
 ## 2026-04-13
 
 ### `#### Tests` for pure blocks and pure flows

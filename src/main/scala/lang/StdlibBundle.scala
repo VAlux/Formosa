@@ -9,12 +9,12 @@ import scala.util.{Try, Using}
 
 object StdlibBundle:
   private lazy val bundledBlocks: Map[String, BundledBlockEntry] =
-    val manifestText = resourceText(cacheManifestResource).getOrElse("""{"abiVersion":1,"blocks":[]}""")
+    val manifestText = resourceText(bundledManifestResource).getOrElse("""{"abiVersion":1,"blocks":[]}""")
     val manifestJson = ujson.read(manifestText)
     val abiVersion = manifestJson.obj.get("abiVersion").map(_.num.toInt).getOrElse(0)
     if abiVersion != CurrentAbiVersion then
       throw RuntimeException(
-        s"Bundled stdlib cache ABI version $abiVersion does not match runtime version $CurrentAbiVersion"
+        s"Bundled stdlib artifact ABI version $abiVersion does not match runtime version $CurrentAbiVersion"
       )
     manifestJson("blocks").arr.map { block =>
       val entry = BundledBlockEntry(
@@ -27,7 +27,7 @@ object StdlibBundle:
     }.toMap
   val CurrentAbiVersion = 1
   private val stdlibRoot = "stdlib"
-  private val cacheManifestResource = s"$stdlibRoot/cache/manifest.json"
+  private val bundledManifestResource = s"$stdlibRoot/bundled/manifest.json"
 
   def resolveImport(currentStdPath: String, rawImport: String): String =
     if isStdImport(rawImport) then normalizeStdImport(rawImport)
@@ -67,7 +67,7 @@ object StdlibBundle:
   def tryLoadBlock(blockDef: BlockDef, structs: List[StructDef] = Nil): Option[Block] =
     bundledBlocks.get(blockDef.name).flatMap { entry =>
       val runtimeSignature = BlockDigests.signaturePayload(blockDef, structs)
-      val bundledSignature = entry.signature.orElse(entry.module.flatMap(moduleSignature(_, blockDef.name)))
+      val bundledSignature = entry.module.flatMap(moduleSignature(_, blockDef.name)).orElse(entry.signature)
       if !bundledSignature.contains(runtimeSignature) then None
       else
         resourceText(entry.cResource).map { cSource =>
@@ -77,9 +77,11 @@ object StdlibBundle:
     }
 
   private def moduleSignature(modulePath: String, blockName: String): Option[String] =
-    Try(ImportResolver.load(ImportSource.fromStdlib(modulePath))).toOption
-      .flatMap(_.blocks.find(_.name == blockName))
-      .map(blockDef => BlockDigests.signaturePayload(blockDef))
+    Try(ImportResolver.load(ImportSource.fromStdlib(modulePath))).toOption.flatMap { program =>
+      program.blocks
+        .find(_.name == blockName)
+        .map(blockDef => BlockDigests.signaturePayload(blockDef, program.structs))
+    }
 
   private case class BundledBlockEntry(
       name: String,

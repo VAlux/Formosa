@@ -1,15 +1,27 @@
 package versioning.cas
 
 import lang.{Block, BlockDef, BlockState, StructDef}
-import ujson.Obj
+import lang.compiler.CrystallizationBlockReport
 
 import scala.util.Try
 
 class BlockStorage(private val repository: CasRepository):
-  def storeBlock(block: Block, structs: List[StructDef] = Nil): StoredBlock =
-    val metadata = Obj(
-      "toolchain" -> Obj("clang" -> "system"),
-      "model" -> Obj("temperature" -> 0.2)
+  def storeBlock(
+      block: Block,
+      structs: List[StructDef] = Nil,
+      report: Option[CrystallizationBlockReport] = None
+  ): StoredBlock =
+    val metadata = BlockVersionMetadata(
+      toolchain = ToolchainMetadata.System,
+      llm = report.flatMap(_.llm).map(stats =>
+        LlmUsageMetadata(
+          provider = stats.provider,
+          model = stats.model,
+          temperature = stats.temperature,
+          attempts = stats.attempts,
+          usage = stats.usage
+        )
+      )
     )
     val defHash = BlockDigests.defDigest(block.definition, structs)
     val snapshot = Snapshot(block, metadata, defHash)

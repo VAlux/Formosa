@@ -1,0 +1,110 @@
+{
+  "abiVersion": 1,
+  "blocks": [
+    {
+      "name": "abs",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/abs.c"
+    },
+    {
+      "name": "add",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/add.c"
+    },
+    {
+      "name": "between",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/between.c"
+    },
+    {
+      "name": "clamp",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/clamp.c"
+    },
+    {
+      "name": "dec",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/dec.c"
+    },
+    {
+      "name": "div",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/div.c"
+    },
+    {
+      "name": "eq",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/eq.c"
+    },
+    {
+      "name": "eqString",
+      "module": "foundation/string.md",
+      "cResource": "stdlib/bundled/blocks/eqString.c"
+    },
+    {
+      "name": "gt",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/gt.c"
+    },
+    {
+      "name": "gte",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/gte.c"
+    },
+    {
+      "name": "inc",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/inc.c"
+    },
+    {
+      "name": "isEmptyString",
+      "module": "foundation/string.md",
+      "cResource": "stdlib/bundled/blocks/isEmptyString.c"
+    },
+    {
+      "name": "lt",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/lt.c"
+    },
+    {
+      "name": "lte",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/lte.c"
+    },
+    {
+      "name": "max",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/max.c"
+    },
+    {
+      "name": "min",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/min.c"
+    },
+    {
+      "name": "mod",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/mod.c"
+    },
+    {
+      "name": "mul",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/mul.c"
+    },
+    {
+      "name": "neq",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/neq.c"
+    },
+    {
+      "name": "neqString",
+      "module": "foundation/string.md",
+      "cResource": "stdlib/bundled/blocks/neqString.c"
+    },
+    {
+      "name": "sub",
+      "module": "foundation/int.md",
+      "cResource": "stdlib/bundled/blocks/sub.c"
+    }
+  ]
+}

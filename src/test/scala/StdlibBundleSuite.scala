@@ -9,21 +9,23 @@ class StdlibBundleSuite extends munit.FunSuite:
     val main = tempDir.resolve("main.md")
     Files.writeString(
       main,
-      """@import std/math.md
+      """@import std/foundation.md
         |### Flow: Main(n: int) -> result: int
-        |result = twiceInc(n)
+        |result = clamp(n, 0, 10)
         |""".stripMargin
     )
 
     val program = ImportResolver.load(main)
 
-    assertEquals(program.blocks.map(_.name), List("inc"))
-    assertEquals(program.flows.map(_.name), List("twiceInc", "Main"))
+    assert(program.blocks.exists(_.name == "inc"))
+    assert(program.blocks.exists(_.name == "clamp"))
+    assert(program.blocks.exists(_.name == "eqString"))
+    assertEquals(program.flows.map(_.name), List("Main"))
 
   test("loads bundled stdlib crystallized block artifact"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-bundle-")
     val main = tempDir.resolve("main.md")
-    Files.writeString(main, "@import std/math.md\n### Flow: Main(n: int) -> result: int\nresult = inc(n)\n")
+    Files.writeString(main, "@import std/foundation.md\n### Flow: Main(n: int) -> result: int\nresult = inc(n)\n")
 
     val program = ImportResolver.load(main)
     val blockDef = program.blocks.find(_.name == "inc").getOrElse(fail("expected stdlib inc block"))
@@ -31,3 +33,18 @@ class StdlibBundleSuite extends munit.FunSuite:
 
     assert(loaded.nonEmpty, "expected bundled stdlib block artifact to load")
     assert(loaded.get.cSource.contains("return x + 1;"))
+
+  test("loads bundled stdlib artifact for nested foundation module"):
+    val tempDir = Files.createTempDirectory("formosa-stdlib-string-bundle-")
+    val main = tempDir.resolve("main.md")
+    Files.writeString(
+      main,
+      "@import std/foundation.md\n### Flow: Main() -> result: bool\nresult = eqString(\"a\", \"a\")\n"
+    )
+
+    val program = ImportResolver.load(main)
+    val blockDef = program.blocks.find(_.name == "eqString").getOrElse(fail("expected stdlib eqString block"))
+    val loaded = StdlibBundle.tryLoadBlock(blockDef)
+
+    assert(loaded.nonEmpty, "expected nested foundation block artifact to load")
+    assert(loaded.get.cSource.contains("strcmp"))

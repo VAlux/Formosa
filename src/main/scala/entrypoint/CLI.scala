@@ -2,7 +2,7 @@ package entrypoint
 
 import cats.syntax.all.*
 import com.monovore.decline.{Command, Opts}
-import entrypoint.CliContext.{CrystallizeCliContext, ParseCliContext, RunFileCliContext, TestCliContext}
+import entrypoint.CliContext.{BundleStdlibCliContext, CrystallizeCliContext, ParseCliContext, RunFileCliContext, TestCliContext}
 import logging.Logger
 
 import java.nio.file.Path
@@ -11,7 +11,8 @@ case class CliContext(
     runFile: RunFileCliContext,
     crystallize: CrystallizeCliContext,
     parse: ParseCliContext,
-    test: TestCliContext
+    test: TestCliContext,
+    bundleStdlib: BundleStdlibCliContext
 )
 
 object CliContext:
@@ -19,6 +20,7 @@ object CliContext:
   case class CrystallizeCliContext(path: Path => Unit)
   case class ParseCliContext(path: Path => Unit)
   case class TestCliContext(path: Path => Unit)
+  case class BundleStdlibCliContext(run: () => Unit)
 
 class CLI(val core: Core, val context: CliContext):
 
@@ -44,11 +46,17 @@ class CLI(val core: Core, val context: CliContext):
     file.map(context.test.path)
   }
 
+  private val bundleStdlibCmd: Command[Unit] =
+    Command("bundle-stdlib", "Refresh bundled stdlib block artifacts under src/main/resources/stdlib/bundled") {
+      Opts.unit.map(_ => context.bundleStdlib.run())
+    }
+
   private val cli: Command[Unit] = Command("formosa", "GenAI-based programming language") {
     Opts.subcommand(parseCommand) orElse
       Opts.subcommand(runCmd) orElse
       Opts.subcommand(crystallizeCmd) orElse
-      Opts.subcommand(testCmd)
+      Opts.subcommand(testCmd) orElse
+      Opts.subcommand(bundleStdlibCmd)
   }
 
   def parse(args: List[String]): Unit =

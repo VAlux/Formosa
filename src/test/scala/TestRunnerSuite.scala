@@ -1,5 +1,5 @@
 import entrypoint.Core
-import http.{ChatMessage, CompletionClient}
+import http.{ChatMessage, CompletionClient, CompletionResult, TokenUsage}
 import lang.compiler.TestRunner
 import lang.parser.Parser
 
@@ -8,7 +8,7 @@ import java.nio.file.Files
 class TestRunnerSuite extends munit.FunSuite:
 
   private val stubClient = new CompletionClient:
-    override def complete(messages: Seq[ChatMessage], temperature: Double): String =
+    override def complete(messages: Seq[ChatMessage], temperature: Double): CompletionResult =
       sys.error("Completion client should not be used by flow tests")
 
   private def core: Core =
@@ -26,15 +26,18 @@ class TestRunnerSuite extends munit.FunSuite:
 
   test("runs tests for a pure flow that is not reachable from Main"):
     val file = writeTempProgram(
-      """@import std/math.md
+      """@import std/foundation.md
         |
         |### Flow: helper(n: int) -> result: int
-        |result = twiceInc(n)
+        |result = clamp(add(n, 3), 0, 10)
         |
         |#### Tests
         |
-        |##### increments twice
-        |expect helper(4) == 6
+        |##### clamps after addition
+        |expect helper(4) == 7
+        |
+        |##### clamps upper bound
+        |expect helper(9) == 10
         |""".stripMargin
     )
     val program = Parser.parseProgramDef(file)

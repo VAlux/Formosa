@@ -1,6 +1,7 @@
 package lang
 
 import lang.compiler.{Compiler, Crystalliser}
+import lang.parser.Parser
 import logging.Logger
 import versioning.cas.{BlockDigests, BlockStorage}
 
@@ -16,7 +17,7 @@ final class StdlibBundler(
     timeoutSeconds: Int
 ):
 
-  def bundle(sourceDir: Path, cacheDir: Path)(using ExecutionContext): Unit =
+  def bundle(sourceDir: Path, bundledDir: Path)(using ExecutionContext): Unit =
     val modules = Files
       .walk(sourceDir)
       .iterator()
@@ -25,17 +26,23 @@ final class StdlibBundler(
       .toList
       .sorted
 
-    val blocks = modules.foldLeft(Map.empty[String, Block]) { (acc, module) =>
+    val blocks = modules.foldLeft(Map.empty[String, (String, String, Block)]) { (acc, module) =>
+      val modulePath = normalizeModulePath(sourceDir.relativize(module))
+      val (_, localRaw) = Parser.parseRaw(Files.readString(module))
       val program = ImportResolver.load(module)
-      program.blocks.foldLeft(acc) { (inner, blockDef) =>
+      val blocksByName = program.blocks.map(block => block.name -> block).toMap
+
+      localRaw.blocks.foldLeft(acc) { (inner, localBlock) =>
+        val blockDef =
+          blocksByName.getOrElse(localBlock.name, sys.error(s"Missing resolved stdlib block '${localBlock.name}'"))
         inner.get(blockDef.name) match
-          case Some(existing) =>
-            val existingSignature = BlockDigests.signaturePayload(existing.definition, program.structs)
+          case Some((_, existingSignature, existing)) =>
             val nextSignature = BlockDigests.signaturePayload(blockDef, program.structs)
             if existingSignature != nextSignature then
               sys.error(s"Conflicting stdlib block definitions detected for '${blockDef.name}' while bundling")
             inner
           case None =>
+            val signature = BlockDigests.signaturePayload(blockDef, program.structs)
             val block = blockStorage
               .tryLoad(blockDef, program.structs)
               .orElse(StdlibBundle.tryLoadBlock(blockDef, program.structs))
@@ -48,17 +55,17 @@ final class StdlibBundler(
                   timeoutSeconds.seconds
                 )
               }
-            inner + (blockDef.name -> block)
+            inner + (blockDef.name -> (modulePath, signature, block))
       }
     }
 
-    Files.createDirectories(cacheDir.resolve("blocks"))
-    val manifestBlocks = blocks.values.toList.sortBy(_.definition.name).map { block =>
-      val cResource = s"stdlib/cache/blocks/${block.definition.name}.c"
-      Files.writeString(cacheDir.resolve("blocks").resolve(s"${block.definition.name}.c"), block.cSource)
+    Files.createDirectories(bundledDir.resolve("blocks"))
+    val manifestBlocks = blocks.values.toList.sortBy(_._3.definition.name).map { case (modulePath, _, block) =>
+      val cResource = s"stdlib/bundled/blocks/${block.definition.name}.c"
+      Files.writeString(bundledDir.resolve("blocks").resolve(s"${block.definition.name}.c"), block.cSource)
       ujson.Obj(
         "name" -> block.definition.name,
-        "signature" -> BlockDigests.signaturePayload(block.definition),
+        "module" -> modulePath,
         "cResource" -> cResource
       )
     }
@@ -68,8 +75,11 @@ final class StdlibBundler(
       "blocks" -> ujson.Arr.from(manifestBlocks)
     )
     Files.writeString(
-      cacheDir.resolve("manifest.json"),
+      bundledDir.resolve("manifest.json"),
       ujson.write(manifest, indent = 2) + "\n",
       StandardOpenOption.CREATE,
       StandardOpenOption.TRUNCATE_EXISTING
     )
+
+  private def normalizeModulePath(path: Path): String =
+    path.iterator().asScala.map(_.toString).mkString("/")

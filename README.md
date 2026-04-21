@@ -408,12 +408,13 @@ Rules:
 - Imports must appear at the top of the file before other content.
 - Import paths are resolved relative to the importing file.
 - `@import std/...` loads bundled standard-library source modules shipped with Formosa.
+- `@import std/foundation.md` is the canonical base stdlib entrypoint for essential pure helpers.
 - Imported `Main` flows are ignored.
 - Name conflicts across imported and local definitions are rejected.
 - Circular imports are rejected.
 
 Standard-library modules are source-first. Shipped stdlib blocks may also have bundled crystallized C artifacts, which
-Formosa uses as a read-only fallback cache before asking the LLM to crystallize them again.
+Formosa uses as read-only fallback implementations before asking the LLM to crystallize them again.
 
 ## `Main` Semantics
 
@@ -443,7 +444,7 @@ Commands:
 - `parse` loads imports, parses the full program, and prints the parsed structure.
 - `crystallize` parses, generates missing block implementations, validates them, and links `.formosa/build/main`.
 - `run` executes `.formosa/build/main` with positional arguments after checking that `Main` exists.
-- `bundle-stdlib` refreshes bundled stdlib block artifacts under `src/main/resources/stdlib/cache/`.
+- `bundle-stdlib` refreshes bundled stdlib block artifacts under `src/main/resources/stdlib/bundled/`.
 
 If you build the fat JAR, the same commands are available as:
 

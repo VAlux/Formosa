@@ -5,6 +5,8 @@ import lang.source.SourceTemplateEngine
 import lang.*
 
 object CGenerationPrompt extends FormosaPrompt:
+  private val reservedCSymbols = Set("abs", "div")
+
   /** System prompt for pure blocks that return a value. */
   def renderSystem: String =
     """|You are a compiler that translates natural-language block specifications into a single C function.
@@ -96,7 +98,8 @@ object CGenerationPrompt extends FormosaPrompt:
 
   /** Converts a source-level callable name into a C-safe identifier used in prompts and generated code. */
   def sanitizeName(name: String): String =
-    name.replaceAll("[^a-zA-Z0-9_]", "_")
+    val sanitized = name.replaceAll("[^a-zA-Z0-9_]", "_")
+    if reservedCSymbols.contains(sanitized) then s"formosa_$sanitized" else sanitized
 
   private def renderLiteral(value: FlowLiteral): String = value match
     case FlowLiteral.Int32(v)   => v.toString

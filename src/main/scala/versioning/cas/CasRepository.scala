@@ -11,7 +11,7 @@ import scala.io.Source
 import scala.util.Using
 
 final case class VersionRef(digest: String)
-final case class Snapshot(block: Block, metadata: Obj, defHash: String)
+final case class Snapshot(block: Block, metadata: BlockVersionMetadata, defHash: String)
 
 /** Content-addressed storage for crystallized blocks and their definition digests.
   *
@@ -42,7 +42,7 @@ class CasRepository(private val root: Path):
       Files.createDirectories(tempDir)
       Files.writeString(tempDir.resolve("block.md"), snapshot.block.definition.show())
       Files.writeString(tempDir.resolve("block.c"), snapshot.block.cSource)
-      Files.writeString(tempDir.resolve("metadata.json"), snapshot.metadata.render(2))
+      Files.writeString(tempDir.resolve("metadata.json"), snapshot.metadata.asJson.render(2))
       try Files.move(tempDir, dir, StandardCopyOption.ATOMIC_MOVE)
       catch case _: FileAlreadyExistsException => () // concurrent commit; our copy is redundant
 
@@ -61,10 +61,16 @@ class CasRepository(private val root: Path):
       "ref" -> ref,
       "timestamp" -> Instant.now.toString,
       "c" -> Obj("size" -> cBytes.length, "sha256" -> sha256Hex(cBytes)),
-      "toolchain" -> s.metadata("toolchain")
-    ).render()
+      "toolchain" -> s.metadata.toolchain.asJson
+    )
+    s.metadata.llm.foreach(llm => line("llm") = llm.asJson)
     val f = history.resolve(s"$blockId.log")
-    Files.writeString(f, line + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
+    Files.writeString(
+      f,
+      line.render() + "\n",
+      java.nio.file.StandardOpenOption.CREATE,
+      java.nio.file.StandardOpenOption.APPEND
+    )
 
   private def sha256Hex(bytes: Array[Byte]): String =
     val md = MessageDigest.getInstance("SHA-256")

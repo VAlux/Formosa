@@ -1616,6 +1616,68 @@ class ParserSuite extends munit.FunSuite:
       case other =>
         fail(s"unexpected assertion: $other")
 
+  test("parses JSON-style struct literals in expect expressions"):
+    val p = parse(
+      """|## Struct: SnakeState
+         |- running: int
+         |- segments: [int: 4]
+         |
+         |### head(state: SnakeState) -> result: int
+         |Returns the head segment.
+         |
+         |#### Tests
+         |
+         |##### reads json-style state
+         |expect head({"running":1,"segments":[7,6,5,4]}) == 7
+         |""".stripMargin
+    )
+
+    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    ex match
+      case TestAssertion.Compare(FlowExpr.Call(_, "head", List(FlowExpr.StructLiteral(fields))), TestCompareOp.Eq, rhs) =>
+        assertEquals(fields.map(_._1), List("running", "segments"))
+        assertEquals(fields.head._2, FlowExpr.Literal(FlowLiteral.Int32(1)))
+        assertEquals(
+          fields(1)._2,
+          FlowExpr.ArrayLiteral(
+            List(
+              FlowExpr.Literal(FlowLiteral.Int32(7)),
+              FlowExpr.Literal(FlowLiteral.Int32(6)),
+              FlowExpr.Literal(FlowLiteral.Int32(5)),
+              FlowExpr.Literal(FlowLiteral.Int32(4))
+            )
+          )
+        )
+        assertEquals(rhs, FlowExpr.Literal(FlowLiteral.Int32(7)))
+      case other =>
+        fail(s"unexpected assertion: $other")
+
+  test("parses named call arguments inside expect expressions"):
+    val p = parse(
+      """|## Struct: SnakeState
+         |- running: int
+         |- segments: [int: 4]
+         |
+         |### head(state: SnakeState, fallback: int) -> result: int
+         |Returns the head segment.
+         |
+         |#### Tests
+         |
+         |##### reads named args
+         |expect head(state={"running":1,"segments":[7,6,5,4]}, fallback=0) == 7
+         |""".stripMargin
+    )
+
+    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    ex match
+      case TestAssertion.Compare(FlowExpr.Call(_, "head", args), TestCompareOp.Eq, rhs) =>
+        assertEquals(args.length, 2)
+        assert(args.head.isInstanceOf[FlowExpr.StructLiteral])
+        assertEquals(args(1), FlowExpr.Literal(FlowLiteral.Int32(0)))
+        assertEquals(rhs, FlowExpr.Literal(FlowLiteral.Int32(7)))
+      case other =>
+        fail(s"unexpected assertion: $other")
+
   test("rejects unknown type in block port"):
     intercept[RuntimeException](
       parse("### f(v: Unknown) -> double\nDesc.\n- f(v=1.0) == 1.0\n")

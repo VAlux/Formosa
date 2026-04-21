@@ -203,11 +203,13 @@ class ImportResolverSuite extends munit.FunSuite:
 
   tmp.test("bundled stdlib import is visible to a filesystem program") { dir =>
     val main = write(dir, "main.md",
-      """|@import std/math.md
-         |### Flow: Main(n: int) -> r: int
-         |r = twiceInc(n)
+      """|@import std/foundation.md
+         |### Flow: Main(n: int) -> r: bool
+         |r = between(n, 0, 10)
          |""".stripMargin)
     val pd = ImportResolver.load(main)
-    assertEquals(pd.blocks.map(_.name), List("inc"))
-    assertEquals(pd.flows.map(_.name), List("twiceInc", "Main"))
+    assert(pd.blocks.exists(_.name == "inc"))
+    assert(pd.blocks.exists(_.name == "between"))
+    assert(pd.blocks.exists(_.name == "eqString"))
+    assertEquals(pd.flows.map(_.name), List("Main"))
   }

@@ -1,7 +1,7 @@
 package entrypoint
 
 import http.CompletionClient
-import lang.compiler.{LLMCompiler, Linker}
+import lang.compiler.{CrystallizationMiddlewareChain, LLMCompiler, Linker, TokenUsageMiddleware}
 import versioning.cas.{BlockStorage, CasRepository}
 
 import java.nio.file.{Path, Paths}
@@ -17,5 +17,7 @@ final class Core(
 
   val casRepository = CasRepository(formosaBaseDir)
   val blockStorage = BlockStorage(casRepository)
-  val compiler = LLMCompiler(client)
+  val tokenUsageMiddleware = new TokenUsageMiddleware
+  val crystallizationMiddlewares = CrystallizationMiddlewareChain(List(tokenUsageMiddleware))
+  val compiler = LLMCompiler(client, crystallizationMiddlewares)
   val linker = Linker()

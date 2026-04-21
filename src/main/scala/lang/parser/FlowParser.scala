@@ -149,8 +149,11 @@ private[lang] object FlowParser:
   private def varExpr[$: P]: P[RawFlowExpr] =
     P(flowIdent).map(RawFlowExpr.Var.apply)
 
+  private def structLiteralFieldName[$: P]: P[String] =
+    P(stringLiteral | ident)
+
   private def structLiteralField[$: P]: P[(String, RawFlowExpr)] =
-    P(ident ~ ws.rep ~ "=" ~ ws.rep ~ flowExpr)
+    P(structLiteralFieldName ~ ws.rep ~ CharIn("=:") ~ ws.rep ~ flowExpr)
 
   private def loopBinding[$: P]: P[(String, RawFlowExpr)] =
     P(ident ~ ws.rep ~ "=" ~ ws.rep ~ flowExpr)
@@ -242,11 +245,14 @@ private[lang] object FlowParser:
         ws.rep ~ ")" ~ ws.rep ~ ":" ~ End
     )
 
+  private def callArg[$: P]: P[RawFlowExpr] =
+    P((ident ~ ws.rep ~ "=" ~ ws.rep ~ flowExpr).map(_._2) | flowExpr)
+
   /** Parses a comma-separated list of flow expressions inside parens: `(a, 1, add(b, 2))` or `()`. */
   private def exprList[$: P]: P[List[RawFlowExpr]] =
     P(
       "(" ~ ws.rep ~
-        (flowExpr ~ (ws.rep ~ "," ~ ws.rep ~ flowExpr).rep).?.map {
+        (callArg ~ (ws.rep ~ "," ~ ws.rep ~ callArg).rep).?.map {
           case None            => Nil
           case Some((h, tail)) => h :: tail.toList
         } ~
