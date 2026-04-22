@@ -1,5 +1,7 @@
 package lang.compiler
 
+import shared.CompositeProcessLogger
+
 import java.io.IOException
 import java.nio.file.Files
 import scala.sys.process.*
@@ -27,9 +29,7 @@ object ClangCompiler:
     try
       sourceFiles.foreach { case (path, source) => Files.writeString(path, source) }
 
-      val stdout = new StringBuilder
-      val stderr = new StringBuilder
-      val logger = ProcessLogger(out => stdout.append(out).append("\n"), err => stderr.append(err).append("\n"))
+      val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
 
       val compileExit =
         try

@@ -6,7 +6,8 @@ import lang.compiler.ClangCompiler.CompileResult
 import lang.compiler.LinkerContextValidator.LinkerValidationError
 import lang.source.SourceTemplateEngine
 import prompt.CGenerationPrompt
-import runtime.{ProviderSelector, ProviderManifest}
+import runtime.{ProviderManifest, ProviderSelector}
+import shared.CompositeProcessLogger
 
 import java.nio.file.{Files, Path}
 import scala.collection.mutable
@@ -145,11 +146,9 @@ class Linker(clangPath: String = "clang"):
     val binFile = context.outputDir.resolve(context.binaryName)
     val allSources =
       blockFiles.map(_.toString) ++ flowFiles.map(_.toString) ++ providerSources.map(_.toString) :+ mainFile.toString
-
-    val stdout = new StringBuilder
-    val stderr = new StringBuilder
-    val logger = ProcessLogger(out => stdout.append(out).append("\n"), err => stderr.append(err).append("\n"))
-
+      
+    val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
+    
     val exitCode =
       try Process(Seq(clangPath, "-std=c23") ++ allSources ++ Seq("-o", binFile.toString)).!(logger)
       catch
