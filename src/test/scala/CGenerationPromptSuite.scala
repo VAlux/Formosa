@@ -1,4 +1,19 @@
-import lang.{BlockDef, FieldDef, FormosaType, Port, StructDef}
+import lang.{
+  BlockDef,
+  CallId,
+  CallableTest,
+  FieldDef,
+  FlowBinding,
+  FlowExpr,
+  FlowLiteral,
+  FlowStmt,
+  FormosaType,
+  Port,
+  StructDef,
+  TestAssertion,
+  TestCompareOp,
+  TestStmt
+}
 import prompt.CGenerationPrompt
 
 class CGenerationPromptSuite extends munit.FunSuite:
@@ -49,3 +64,88 @@ class CGenerationPromptSuite extends munit.FunSuite:
     val rendered = CGenerationPrompt.renderUser(block)
 
     assert(rendered.contains("- Description: Keep ${name} literal while using <name:string>."))
+
+  test("renderUser prefers concrete interpolation examples from block tests"):
+    val idsStruct = StructDef(
+      "TodoDomIds",
+      List(
+        FieldDef("taskInput", FormosaType.String),
+        FieldDef("taskAdd", FormosaType.String)
+      )
+    )
+    val block = BlockDef(
+      name = "renderTodoShell",
+      inputs = List(Port("ids", FormosaType.Named("TodoDomIds"))),
+      output = Port("body", FormosaType.String),
+      description = "Use ids `${ids.taskInput}` and `${ids.taskAdd}` in the markup.",
+      tests = List(
+        CallableTest(
+          "shell is not empty",
+          List(
+            TestStmt.Expect(
+              TestAssertion.Compare(
+                FlowExpr.Call(
+                  CallId("renderTodoShell_test"),
+                  "renderTodoShell",
+                  List(
+                    FlowExpr.StructLiteral(
+                      List(
+                        "taskInput" -> FlowExpr.Literal(FlowLiteral.Str("task-input")),
+                        "taskAdd" -> FlowExpr.Literal(FlowLiteral.Str("task-add"))
+                      )
+                    )
+                  )
+                ),
+                TestCompareOp.Neq,
+                FlowExpr.Literal(FlowLiteral.Str(""))
+              ),
+              """expect renderTodoShell(ids={"taskInput":"task-input","taskAdd":"task-add"}) != """""
+            )
+          )
+        )
+      )
+    )
+
+    val rendered = CGenerationPrompt.renderUser(block, List(idsStruct))
+
+    assert(rendered.contains("""- Description: Use ids `"task-input"` and `"task-add"` in the markup."""))
+
+  test("renderUser resolves concrete interpolation examples through test setup bindings"):
+    val idsStruct = StructDef("TodoDomIds", List(FieldDef("taskInput", FormosaType.String)))
+    val block = BlockDef(
+      name = "renderTodoShell",
+      inputs = List(Port("ids", FormosaType.Named("TodoDomIds"))),
+      output = Port("body", FormosaType.String),
+      description = "Use `${ids.taskInput}` in the markup.",
+      tests = List(
+        CallableTest(
+          "shell is not empty",
+          List(
+            TestStmt.Flow(
+              FlowStmt.Let(
+                FlowBinding(
+                  "sampleIds",
+                  FlowExpr.StructLiteral(List("taskInput" -> FlowExpr.Literal(FlowLiteral.Str("task-input"))))
+                )
+              )
+            ),
+            TestStmt.Expect(
+              TestAssertion.Compare(
+                FlowExpr.Call(
+                  CallId("renderTodoShell_test"),
+                  "renderTodoShell",
+                  List(FlowExpr.Var("sampleIds"))
+                ),
+                TestCompareOp.Neq,
+                FlowExpr.Literal(FlowLiteral.Str(""))
+              ),
+              """expect renderTodoShell(sampleIds) != """""
+            )
+          )
+        )
+      )
+    )
+
+    val rendered = CGenerationPrompt.renderUser(block, List(idsStruct))
+
+    assert(rendered.contains("""- Description: Use `"task-input"` in the markup."""))

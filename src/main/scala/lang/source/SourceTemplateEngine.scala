@@ -196,7 +196,7 @@ object SourceTemplateEngine:
   /** Renders the C preamble prepended to a block source file (stdint.h, optional string.h, and struct/array typedefs).
     */
   def renderBlockPreamble(stringInclude: String, typeTypedefs: String): String =
-    s"#include <stdint.h>\n${stringInclude}${typeTypedefs}"
+    s"#include <stdint.h>\n${stringInclude}${typeTypedefs}".stripSuffix("\n") + "\n\n"
 
   /** Renders a C test case block for a struct-typed return value. */
   def renderStructTestCase(

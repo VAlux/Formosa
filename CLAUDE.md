@@ -2,6 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Shared Context
+
+Core Formosa purpose, capabilities, invariants, and agent hints live in [CAPABILITIES.md](CAPABILITIES.md).
+
+There does not appear to be a native include/import mechanism for `CLAUDE.md`, so treat `CAPABILITIES.md` as a companion context file and keep it updated when language/runtime capabilities change.
+
 ## What is Formosa
 
 Formosa is a GenAI-based programming language. Users specify computational blocks in markdown with typed ports and I/O examples; an LLM (via OpenAI-compatible API) generates C implementations, which are validated against examples and compiled to native binaries via clang. Blocks are composed into flows — expression-oriented structured programs that support conditionals, loops, mutable-looking sugar, effect tracking, and runtime-backed builtins. Non-Main flows are first-class callables from other flows.

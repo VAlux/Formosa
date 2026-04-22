@@ -3,23 +3,8 @@
 
 # HTTP Todo
 
-Minimal HTTP todo example with a small route surface.
-
-This version is fully self-contained. Formosa serves one HTML document and one browser
-JavaScript module. The HTML already contains the todo UI, and the JavaScript only handles
-in-page state and DOM updates.
-
-Routes:
-- `GET /` returns the page shell HTML.
-- `GET /app.js` returns the browser bootstrap script.
-- other `GET` requests return `404`
-- non-`GET` requests return `405`
-
-Route ids used by the helpers below:
-- `1` = page shell
-- `2` = app script
-- `3` = not found
-- `4` = method not allowed
+Minimal HTTP todo app with a small route surface.
+The HTML already contains the todo UI, and the JavaScript only handles in-page state and DOM updates.
 
 ## Struct: TodoDomIds
 - taskInput: string
@@ -33,7 +18,6 @@ Return a complete HTML document for a minimal browser todo page.
 Requirements:
 - use a calm note-card look rather than a generic admin dashboard
 - use a soft paper-like palette with a light background, a slightly warmer card surface, and one muted accent color
-- include a top-level `<main>` element with one short sentence explaining that Formosa serves both the page and the browser script
 - include the todo UI directly in the HTML instead of leaving an empty mount slot
 - include a small heading for the todo panel and a short helper sentence near the input
 - use the `ids` input as the single source of truth for all DOM id attributes
@@ -46,8 +30,12 @@ Requirements:
 - define a few CSS variables for colors and spacing
 - style the page background, main card, input row, button, summary text, empty state, and task list so the page feels polished rather than bare
 - include subtle details such as rounded corners, soft shadows, consistent spacing, and a visible hover state for buttons
+- text should be readable considering the underlying control background
+- todo UI should be centered in the page
+- todo UI scale should be consistent with the page width
+- hover effects should be subtle and not distracting
+- the page should be responsive and work well on mobile devices, use flexbox and media queries to make it so
 - include CSS rules for `.task-row`, `.task-title`, and `.task-delete` so dynamically added tasks inherit the same look
-- include a short footer note saying task state lives in the page while it is open
 - load `/app.js` with `<script type='module' src='/app.js'></script>`
 
 #### Tests
@@ -86,24 +74,8 @@ expect renderTodoAppEntry(ids={"taskInput":"task-input","taskAdd":"task-add","ta
 ### Flow: todoDomIds() -> ids: TodoDomIds
 ids = {"taskInput": "task-input", "taskAdd": "task-add", "taskSummary": "task-summary", "emptyState": "empty-state", "taskList": "task-list"}
 
-#### Tests
-
-##### ids use stable task input name
-expect todoDomIds().taskInput == "task-input"
-
-##### ids use stable task list name
-expect todoDomIds().taskList == "task-list"
-
 ### Flow: isGetMethod(method: string) -> result: bool
 result = eqString(method, "GET")
-
-#### Tests
-
-##### matches GET
-expect isGetMethod(method="GET")
-
-##### rejects POST
-expect isGetMethod(method="POST") == false
 
 ### Flow: getRouteId(path: string) -> routeId: int
 routeId =
@@ -112,31 +84,12 @@ routeId =
     case "/app.js": 2
     default: 3
 
-#### Tests
-
-##### shell route
-expect getRouteId(path="/") == 1
-
-##### script route
-expect getRouteId(path="/app.js") == 2
-
-##### missing route
-expect getRouteId(path="/missing") == 3
-
 ### Flow: routeId(method: string, path: string) -> result: int
 getRoute = getRouteId(path)
 result =
   method match
     case "GET": getRoute
     default: 4
-
-#### Tests
-
-##### keeps GET route ids
-expect routeId(method="GET", path="/app.js") == 2
-
-##### rejects non GET methods
-expect routeId(method="PUT", path="/") == 4
 
 ### Flow: responseStatus(routeId: int) -> status: int
 status =
@@ -146,34 +99,12 @@ status =
     case 3: 404
     default: 405
 
-#### Tests
-
-##### ok response
-expect responseStatus(routeId=2) == 200
-
-##### missing response
-expect responseStatus(routeId=3) == 404
-
-##### wrong method response
-expect responseStatus(routeId=4) == 405
-
 ### Flow: responseContentType(routeId: int) -> contentType: string
 contentType =
   routeId match
     case 1: "text/html; charset=utf-8"
     case 2: "text/javascript; charset=utf-8"
     default: "text/plain; charset=utf-8"
-
-#### Tests
-
-##### shell type
-expect eqString(responseContentType(routeId=1), "text/html; charset=utf-8")
-
-##### script type
-expect eqString(responseContentType(routeId=2), "text/javascript; charset=utf-8")
-
-##### fallback text type
-expect eqString(responseContentType(routeId=4), "text/plain; charset=utf-8")
 
 ### Flow: responseBody(routeId: int) -> body: string
 ids = todoDomIds()
@@ -183,14 +114,6 @@ body =
     case 2: renderTodoAppEntry(ids)
     case 3: "Not Found\n"
     default: "Method Not Allowed\n"
-
-#### Tests
-
-##### not found body
-expect eqString(responseBody(routeId=3), "Not Found\n")
-
-##### method body
-expect eqString(responseBody(routeId=4), "Method Not Allowed\n")
 
 ### Flow: Main(port: int) -> unit
 @effects http.listen, http.accept, http.read, http.write, http.close

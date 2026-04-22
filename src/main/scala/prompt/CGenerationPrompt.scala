@@ -15,9 +15,11 @@ object CGenerationPrompt extends FormosaPrompt:
        |- Return ONLY the C function implementation. No #include directives. No main function. No markdown fences. No prose.
        |- The function signature will be provided; use it exactly as given.
        |- Target C23. Use only int32_t, int64_t, float, double, const char*, bool, and any typedef structs/array wrappers given to you.
-       |- stdint.h is pre-included. bool, true, and false are C23 keywords — no include needed. string.h is pre-included when strings are used. Struct and array typedefs are pre-defined when needed.
-       |- For string inputs/outputs use const char*. String functions (strlen, strcpy, strcmp, etc.) are available. Return only string literals or the input pointer; do not heap-allocate.
-       |- The function must be self-contained: no global state, no I/O, no external calls.
+       |- stdint.h is pre-included. bool, true, and false are C23 keywords — no include needed. string.h and stdio.h are pre-included when string handling needs them. Struct and array typedefs are pre-defined when needed.
+       |- Do not emit your own typedefs or repeat typedefs already provided.
+       |- For string inputs/outputs use const char*. String functions (strlen, strcpy, strcmp, etc.) are available.
+       |- If the output string must be assembled from inputs, return a pointer to a function-local static buffer and use snprintf to fill it. Do not heap-allocate.
+       |- The function must be self-contained: no global state other than a function-local static buffer for assembled string outputs, no I/O, no external calls.
        |- Prefer simple, readable, correct C over clever tricks.
        |- Loops and recursion are allowed.
        |""".stripMargin

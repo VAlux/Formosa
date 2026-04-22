@@ -1,6 +1,7 @@
 package versioning.cas
 
 import lang.*
+import prompt.CGenerationPrompt
 import ujson.{Arr, Obj}
 
 import java.security.MessageDigest
@@ -8,6 +9,13 @@ import java.security.MessageDigest
 object BlockDigests:
   /** Stable JSON payload representing the public block contract plus dependent struct shapes. */
   def signaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
+    val systemPrompt =
+      if blockDef.output.tpe == FormosaType.Unit then CGenerationPrompt.renderSystemForEffect
+      else CGenerationPrompt.renderSystem
+    val promptJson = Obj(
+      "system" -> systemPrompt,
+      "user" -> CGenerationPrompt.renderUser(blockDef, structs)
+    ).render()
     val structsJson = Arr
       .from(structs.map { s =>
         Obj(
@@ -16,7 +24,7 @@ object BlockDigests:
         )
       })
       .render()
-    normalizeBlock(blockDef) + structsJson
+    normalizeBlock(blockDef) + promptJson + structsJson
 
   /** Computes the digest used for cache invalidation from the parsed block definition and dependent structs. */
   def defDigest(blockDef: BlockDef, structs: List[StructDef] = Nil): String =

@@ -15,12 +15,17 @@ object PromptInterpolation:
   def renderBlockDescription(block: BlockDef, structs: List[StructDef] = Nil): String =
     val inputTypes = block.inputs.map(port => port.name -> port.tpe).toMap
     val structMap = structs.map(struct => struct.name -> struct).toMap
+    val exampleInputs = findExampleInputs(block)
     block.effectivePromptTemplate.parts
       .map {
         case PromptPart.Text(value) => value
         case PromptPart.Interpolation(path) =>
           val resolvedType = resolvePathType(path, inputTypes, structMap, Some(block.name))
-          renderValue(resolvedType, path.render, structMap)
+          exampleInputs
+            .get(path.rootInput)
+            .flatMap(resolveConcretePath(_, path.segments))
+            .map(renderConcreteValue(_, resolvedType, structMap))
+            .getOrElse(renderValue(resolvedType, path.render, structMap))
       }
       .mkString
 
@@ -63,3 +68,151 @@ object PromptInterpolation:
       s"""{"size": $size, "items": [${renderValue(elementType, s"$path[*]", structMap)}]}"""
     case scalar =>
       s"<$path:${scalar.render}>"
+
+  private def findExampleInputs(block: BlockDef): Map[String, FlowExpr] =
+    block.tests.iterator
+      .map(extractExampleInputs(block, _))
+      .collectFirst { case Some(values) => values }
+      .getOrElse(Map.empty)
+
+  private def extractExampleInputs(block: BlockDef, test: CallableTest): Option[Map[String, FlowExpr]] =
+    val env = collection.mutable.Map.empty[String, FlowExpr]
+
+    test.statements.iterator.collectFirst(Function.unlift {
+      case TestStmt.Flow(FlowStmt.Let(FlowBinding(name, expr))) =>
+        materializeConcreteExpr(expr, env.toMap).foreach(env.update(name, _))
+        None
+      case TestStmt.Flow(_) =>
+        None
+      case TestStmt.Expect(assertion, _) =>
+        findInvocationArgs(block.name, assertion)
+          .flatMap { args =>
+            val resolvedArgs = args.map(materializeConcreteExpr(_, env.toMap))
+            Option.when(resolvedArgs.forall(_.nonEmpty)) {
+              block.inputs.zip(resolvedArgs.flatten).map { case (port, value) => port.name -> value }.toMap
+            }
+          }
+    })
+
+  private def findInvocationArgs(name: String, assertion: TestAssertion): Option[List[FlowExpr]] = assertion match
+    case TestAssertion.Bool(expr)             => findInvocationArgs(name, expr)
+    case TestAssertion.Compare(lhs, _, rhs) => findInvocationArgs(name, lhs).orElse(findInvocationArgs(name, rhs))
+
+  private def findInvocationArgs(name: String, expr: FlowExpr): Option[List[FlowExpr]] = expr match
+    case FlowExpr.Call(_, callee, args) if callee == name =>
+      Some(args)
+    case FlowExpr.Call(_, _, args) =>
+      args.iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
+    case FlowExpr.Field(target, _) =>
+      findInvocationArgs(name, target)
+    case FlowExpr.StructLiteral(fields) =>
+      fields.iterator.map { case (_, value) => findInvocationArgs(name, value) }.collectFirst { case Some(found) => found }
+    case FlowExpr.ArrayLiteral(items) =>
+      items.iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
+    case FlowExpr.Index(target, index) =>
+      findInvocationArgs(name, target).orElse(findInvocationArgs(name, index))
+    case FlowExpr.Yield(inner) =>
+      findInvocationArgs(name, inner)
+    case FlowExpr.Recur(args) =>
+      args.iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
+    case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
+      findInvocationArgs(name, cond)
+        .orElse(findInvocationArgs(name, thenBranch))
+        .orElse(findInvocationArgs(name, elseBranch))
+    case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
+      findInvocationArgs(name, scrutinee)
+        .orElse(cases.iterator.map(arm => findInvocationArgs(name, arm.body)).collectFirst { case Some(found) => found })
+        .orElse(defaultBranch.flatMap(findInvocationArgs(name, _)))
+    case FlowExpr.Do(region) =>
+      region.statements.iterator
+        .map {
+          case FlowStmt.Let(FlowBinding(_, value)) => findInvocationArgs(name, value)
+          case FlowStmt.Discard(value)             => findInvocationArgs(name, value)
+        }
+        .collectFirst { case Some(found) => found }
+        .orElse(findInvocationArgs(name, region.result))
+    case FlowExpr.Loop(bindings, body) =>
+      bindings.iterator
+        .map(binding => findInvocationArgs(name, binding.initialValue))
+        .collectFirst { case Some(found) => found }
+        .orElse(
+          body.statements.iterator
+            .map {
+              case FlowStmt.Let(FlowBinding(_, value)) => findInvocationArgs(name, value)
+              case FlowStmt.Discard(value)             => findInvocationArgs(name, value)
+            }
+            .collectFirst { case Some(found) => found }
+        )
+        .orElse(findInvocationArgs(name, body.result))
+    case FlowExpr.Var(_) | FlowExpr.Literal(_) =>
+      None
+
+  private def materializeConcreteExpr(expr: FlowExpr, env: Map[String, FlowExpr]): Option[FlowExpr] = expr match
+    case lit @ FlowExpr.Literal(_) =>
+      Some(lit)
+    case FlowExpr.Var(name) =>
+      env.get(name).flatMap(materializeConcreteExpr(_, env))
+    case FlowExpr.StructLiteral(fields) =>
+      val resolved = fields.map { case (name, value) => materializeConcreteExpr(value, env).map(name -> _) }
+      Option.when(resolved.forall(_.nonEmpty))(FlowExpr.StructLiteral(resolved.flatten))
+    case FlowExpr.ArrayLiteral(items) =>
+      val resolved = items.map(materializeConcreteExpr(_, env))
+      Option.when(resolved.forall(_.nonEmpty))(FlowExpr.ArrayLiteral(resolved.flatten))
+    case FlowExpr.Field(target, fieldName) =>
+      materializeConcreteExpr(target, env).flatMap {
+        case FlowExpr.StructLiteral(fields) => fields.find(_._1 == fieldName).flatMap { case (_, value) => Some(value) }
+        case _                              => None
+      }
+    case FlowExpr.Index(target, FlowExpr.Literal(FlowLiteral.Int32(index))) =>
+      materializeConcreteExpr(target, env).flatMap {
+        case FlowExpr.ArrayLiteral(items) => items.lift(index)
+        case _                            => None
+      }
+    case FlowExpr.Index(target, FlowExpr.Literal(FlowLiteral.Int64(index))) =>
+      materializeConcreteExpr(target, env).flatMap {
+        case FlowExpr.ArrayLiteral(items) => items.lift(index.toInt)
+        case _                            => None
+      }
+    case _ =>
+      None
+
+  private def resolveConcretePath(expr: FlowExpr, segments: List[InterpPathSegment]): Option[FlowExpr] =
+    segments match
+      case Nil => Some(expr)
+      case InterpPathSegment.Field(fieldName) :: tail =>
+        expr match
+          case FlowExpr.StructLiteral(fields) =>
+            fields.find(_._1 == fieldName).flatMap { case (_, value) => resolveConcretePath(value, tail) }
+          case _ =>
+            None
+      case InterpPathSegment.Index(index) :: tail =>
+        expr match
+          case FlowExpr.ArrayLiteral(items) =>
+            items.lift(index).flatMap(resolveConcretePath(_, tail))
+          case _ =>
+            None
+
+  private def renderConcreteValue(expr: FlowExpr, tpe: FormosaType, structMap: Map[String, StructDef]): String =
+    (expr, tpe) match
+      case (FlowExpr.Literal(FlowLiteral.Int32(value)), FormosaType.Int32)     => value.toString
+      case (FlowExpr.Literal(FlowLiteral.Int64(value)), FormosaType.Int64)     => value.toString
+      case (FlowExpr.Literal(FlowLiteral.Float32(value)), FormosaType.Float32) => value.toString
+      case (FlowExpr.Literal(FlowLiteral.Float64(value)), FormosaType.Float64) => value.toString
+      case (FlowExpr.Literal(FlowLiteral.Str(value)), FormosaType.String)       => s""""${escapePromptString(value)}""""
+      case (FlowExpr.Literal(FlowLiteral.Bool(value)), FormosaType.Bool)        => value.toString
+      case (FlowExpr.Literal(FlowLiteral.Unit), FormosaType.Unit)               => "unit"
+      case (FlowExpr.StructLiteral(fields), FormosaType.Named(structName)) =>
+        val structDef = structMap.getOrElse(structName, sys.error(s"Unknown struct '$structName' in prompt interpolation"))
+        structDef.fields
+          .map { field =>
+            val value = fields.find(_._1 == field.name).map(_._2).getOrElse(sys.error(s"Missing field '${field.name}'"))
+            s""""${field.name}": ${renderConcreteValue(value, field.tpe, structMap)}"""
+          }
+          .mkString("{", ", ", "}")
+      case (FlowExpr.ArrayLiteral(items), arrayType: FormosaType.Array) =>
+        items.map(renderConcreteValue(_, arrayType.elementType, structMap)).mkString("[", ", ", "]")
+      case _ =>
+        renderValue(tpe, "<example>", structMap)
+
+  private def escapePromptString(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"")

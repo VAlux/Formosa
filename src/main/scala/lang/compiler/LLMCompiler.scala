@@ -7,6 +7,8 @@ import logging.Logger
 import prompt.CGenerationPrompt
 
 import java.nio.file.{Files, Path}
+import java.util.regex.Pattern
+import scala.annotation.tailrec
 import scala.concurrent.{ExecutionContext, Future}
 
 final class LLMCompiler(
@@ -42,7 +44,7 @@ final class LLMCompiler(
     Logger.debug("llm", s"sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
     val completion = client.complete(messages, temperature = requestTemperature)
     middlewares.onLlmCallCompleted(block, attempt, completion, requestTemperature)
-    val code = blockPreamble(block, structs) + sanitizeC(completion.content)
+    val code = blockPreamble(block, structs) + sanitizeC(block, structs, completion.content)
 
     Logger.debug("llm", s"received ${code.linesIterator.length} lines for '${block.name}':\n$code\n")
     Logger.debug("validate", s"compiling and running harness for '${block.name}'")
@@ -63,14 +65,11 @@ final class LLMCompiler(
     else if attempt >= maxAttempts then
       sys.error(
         s"Block '${block.name}' failed validation after $maxAttempts attempts.\n" +
-          s"stderr: ${result.stderr}\nstdout: ${result.stdout}"
+          LLMCompiler.renderValidationFailure(result)
       )
     else
-      Logger.error("validate", s"✗ tests failed for '${block.name}' (attempt $attempt/$maxAttempts):")
-      if result.stderr.nonEmpty then Logger.debug("validate", s"stderr: ${result.stderr}")
-      if result.stdout.nonEmpty then Logger.debug("validate", s"stdout: ${result.stdout}")
-      Logger.debug("llm", s"retrying '${block.name}'...")
-      val failures = Seq(result.stderr, result.stdout).filter(_.nonEmpty).mkString("\n")
+      val failures = LLMCompiler.renderValidationFailure(result)
+      Logger.error("validate", s"✗ tests failed for '${block.name}' (attempt $attempt/$maxAttempts):\n$failures")
       val nextMessages = messages
         :+ ChatMessage("assistant", code)
         :+ ChatMessage(
@@ -95,14 +94,64 @@ final class LLMCompiler(
     val allTypes = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
     val needsString = allTypes.contains(FormosaType.String) || structs.nonEmpty
     val isEffect = block.output.tpe == FormosaType.Unit
-    val stdioInclude = if isEffect then "#include <stdio.h>\n" else ""
+    val needsStdio = isEffect || needsString
+    val stdioInclude = if needsStdio then "#include <stdio.h>\n" else ""
     val stringInclude = if needsString then "#include <string.h>\n" else ""
-    val structTypedefs = SourceTemplateEngine.renderStructTypedefs(structs, allTypes)
+    val structTypedefs = blockScopedTypedefs(block, structs)
     SourceTemplateEngine.renderBlockPreamble(stdioInclude + stringInclude, structTypedefs)
 
   /** Strips markdown fences and reasoning tags from model output before C compilation. */
-  private def sanitizeC(s: String): String =
-    s.replaceAll("(?s)```c\\s*", "")
+  private def sanitizeC(block: BlockDef, structs: List[StructDef], s: String): String =
+    val typedefs = blockScopedTypedefs(block, structs)
+    val sanitized = s.replaceAll("(?s)```c\\s*", "")
       .replaceAll("(?s)```\\s*", "")
       .replaceAll("(?s)<think>.*?</think>", "")
       .trim
+    stripLeadingBoilerplate(sanitized, typedefs.trim, typedefAliases(typedefs))
+
+  private def blockScopedTypedefs(block: BlockDef, structs: List[StructDef]): String =
+    val allTypes = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
+    SourceTemplateEngine.renderStructTypedefs(structs, allTypes)
+
+  @tailrec
+  private def stripLeadingBoilerplate(code: String, knownTypedefs: String, knownTypedefAliases: List[String]): String =
+    val trimmed = code.dropWhile(_.isWhitespace)
+    if trimmed.startsWith("#include") then
+      val remaining = trimmed.linesIterator.dropWhile { line =>
+        val stripped = line.trim
+        stripped.isEmpty || stripped.startsWith("#include")
+      }.mkString("\n")
+      stripLeadingBoilerplate(remaining, knownTypedefs, knownTypedefAliases)
+    else if knownTypedefs.nonEmpty && trimmed.startsWith(knownTypedefs)
+    then stripLeadingBoilerplate(trimmed.drop(knownTypedefs.length), knownTypedefs, knownTypedefAliases)
+    else
+      leadingKnownTypedefLength(trimmed, knownTypedefAliases) match
+        case Some(length) =>
+          stripLeadingBoilerplate(trimmed.drop(length), knownTypedefs, knownTypedefAliases)
+        case None =>
+          trimmed
+
+  private def typedefAliases(typedefs: String): List[String] =
+    """(?m)^}\s*([A-Za-z_][A-Za-z0-9_]*)\s*;""".r.findAllMatchIn(typedefs).map(_.group(1)).toList
+
+  private def leadingKnownTypedefLength(code: String, aliases: List[String]): Option[Int] =
+    aliases.view.flatMap { alias =>
+      val pattern =
+        ("""(?s)^typedef\s+struct(?:\s+[A-Za-z_][A-Za-z0-9_]*)?\s*\{.*?\}\s*""" +
+          Pattern.quote(alias) +
+          """\s*;\s*""").r
+      pattern.findPrefixMatchOf(code).map(_.end)
+    }.headOption
+
+object LLMCompiler:
+  private[compiler] def renderValidationFailure(result: ClangCompiler.CompileResult): String =
+    val sections = List(
+      Option.when(result.stderr.nonEmpty)(s"stderr:\n${indent(result.stderr)}"),
+      Option.when(result.stdout.nonEmpty)(s"stdout:\n${indent(result.stdout)}")
+    ).flatten
+
+    if sections.nonEmpty then sections.mkString("\n")
+    else s"compiler exited with code ${result.exitCode}, but produced no stderr/stdout"
+
+  private def indent(text: String): String =
+    text.linesIterator.map("  " + _).mkString("\n")
