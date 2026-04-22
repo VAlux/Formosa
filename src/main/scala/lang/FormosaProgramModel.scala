@@ -174,6 +174,14 @@ object FlowExpr:
   /** Value-producing conditional expression. Both branches must type-check to the same value type. */
   final case class IfThenElse(cond: FlowExpr, thenBranch: FlowExpr, elseBranch: FlowExpr) extends FlowExpr
 
+  /** Scalar-literal `match` expression lowered later to structured conditionals. */
+  final case class Match(
+      scrutinee: FlowExpr,
+      cases: List[MatchArm],
+      defaultBranch: Option[FlowExpr],
+      requireUnitResult: Boolean = false
+  ) extends FlowExpr
+
   /** Ordered expression region that evaluates local statements before returning a result expression. */
   final case class Do(region: FlowRegion) extends FlowExpr
 
@@ -182,6 +190,9 @@ object FlowExpr:
 
 /** Source-level immutable binding inside a flow or expression region. */
 final case class FlowBinding(name: String, expr: FlowExpr)
+
+/** One `case <literal>:` arm in a source-level `match` expression. */
+final case class MatchArm(pattern: FlowLiteral, body: FlowExpr)
 
 /** Ordered source-level flow statement.
   *
@@ -279,6 +290,12 @@ object Flow:
       s"recur(${args.map(renderExpr).mkString(", ")})"
     case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
       s"if ${renderExpr(cond)} then ${renderExpr(thenBranch)} else ${renderExpr(elseBranch)}"
+    case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
+      val renderedCases = cases.map { arm =>
+        s"    case ${renderLiteral(arm.pattern)}:\n      ${renderExpr(arm.body)}"
+      }
+      val renderedDefault = defaultBranch.map(body => s"    default:\n      ${renderExpr(body)}").toList
+      (List(s"${renderExpr(scrutinee)} match") ++ renderedCases ++ renderedDefault).mkString("\n")
     case FlowExpr.Do(region) =>
       val statements = region.statements.map(renderStmt(_, "    "))
       (List("do:") ++ statements ++ List(s"    yield ${renderExpr(region.result)}")).mkString("\n")
@@ -315,6 +332,7 @@ sealed trait OrderedAtom derives CanEqual
 object OrderedAtom:
   final case class Var(name: String) extends OrderedAtom
   final case class Literal(value: FlowLiteral) extends OrderedAtom
+  final case class Equal(left: OrderedAtom, right: OrderedAtom) extends OrderedAtom
   final case class Struct(fields: List[(String, OrderedAtom)]) extends OrderedAtom
   final case class Field(target: OrderedAtom, name: String) extends OrderedAtom
 
@@ -336,7 +354,12 @@ object OrderedValue:
   final case class Call(callId: CallId, callee: String, args: List[OrderedAtom]) extends OrderedValue
   final case class Yield(value: OrderedValue) extends OrderedValue
   final case class Recur(args: List[OrderedAtom]) extends OrderedValue
-  final case class Condition(cond: OrderedAtom, thenBranch: OrderedRegion, elseBranch: OrderedRegion)
+  final case class Condition(
+      cond: OrderedAtom,
+      thenBranch: OrderedRegion,
+      elseBranch: OrderedRegion,
+      requireUnitResult: Boolean = false
+  )
       extends OrderedValue
   final case class Loop(bindings: List[OrderedLoopBinding], body: OrderedRegion) extends OrderedValue
 
@@ -374,6 +397,7 @@ object OrderedFlow:
   def getCalleeNames(flow: OrderedFlow): Set[String] =
     def atomCallees(atom: OrderedAtom): Set[String] = atom match
       case OrderedAtom.Var(_) | OrderedAtom.Literal(_) => Set.empty
+      case OrderedAtom.Equal(left, right)              => atomCallees(left) ++ atomCallees(right)
       case OrderedAtom.Struct(fields)                  => fields.flatMap { case (_, value) => atomCallees(value) }.toSet
       case OrderedAtom.Field(target, _)                => atomCallees(target)
       case OrderedAtom.Array(items)                    => items.flatMap(atomCallees).toSet
@@ -385,7 +409,7 @@ object OrderedFlow:
       case OrderedValue.Call(_, callee, args) => Set(callee) ++ args.flatMap(atomCallees).toSet
       case OrderedValue.Yield(value)          => valueCallees(value)
       case OrderedValue.Recur(args)           => args.flatMap(atomCallees).toSet
-      case OrderedValue.Condition(cond, thenBranch, elseBranch) =>
+      case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
         atomCallees(cond) ++ regionCallees(thenBranch) ++ regionCallees(elseBranch)
       case OrderedValue.Loop(bindings, body) =>
         bindings.flatMap(b => atomCallees(b.initialValue)).toSet ++ regionCallees(body)
@@ -411,6 +435,8 @@ object OrderedFlow:
   private def renderAtom(atom: OrderedAtom): String = atom match
     case OrderedAtom.Var(name)      => name
     case OrderedAtom.Literal(value) => renderLiteral(value)
+    case OrderedAtom.Equal(left, right) =>
+      s"${renderAtom(left)} == ${renderAtom(right)}"
     case OrderedAtom.Struct(fields) =>
       fields.map { case (name, value) => s"$name = ${renderAtom(value)}" }.mkString("{ ", ", ", " }")
     case OrderedAtom.Field(target, name) =>
@@ -428,7 +454,7 @@ object OrderedFlow:
       s"yield ${renderValue(value)}"
     case OrderedValue.Recur(args) =>
       s"recur(${args.map(renderAtom).mkString(", ")})"
-    case OrderedValue.Condition(cond, thenBranch, elseBranch) =>
+    case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
       s"if ${renderAtom(cond)} then ${renderRegion(thenBranch)} else ${renderRegion(elseBranch)}"
     case OrderedValue.Loop(bindings, body) =>
       val renderedBindings = bindings.map(b => s"${b.name} = ${renderAtom(b.initialValue)}").mkString(", ")

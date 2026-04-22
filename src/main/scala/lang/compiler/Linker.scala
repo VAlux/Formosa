@@ -6,7 +6,7 @@ import lang.compiler.ClangCompiler.CompileResult
 import lang.compiler.LinkerContextValidator.LinkerValidationError
 import lang.source.SourceTemplateEngine
 import prompt.CGenerationPrompt
-import runtime.ProviderManifest
+import runtime.{ProviderSelector, ProviderManifest}
 
 import java.nio.file.{Files, Path}
 import scala.collection.mutable
@@ -16,8 +16,8 @@ import scala.sys.process.*
 /** All inputs required to link one Formosa program into a native binary.
   *
   * The selected [[flow]] is emitted as the native `main` entrypoint. [[allFlows]] contains non-Main ordered flows that
-  * must be emitted as C functions, [[blockSources]] contains crystallized block C, and [[providerSelections]] maps each
-  * builtin provider family to the concrete runtime implementation chosen for the current target.
+  * must be emitted as C functions, [[blockSources]] contains crystallized block C, and bundled runtime providers are
+  * selected automatically from the host OS.
   */
 case class LinkerContext(
     flow: OrderedFlow,
@@ -25,7 +25,6 @@ case class LinkerContext(
     builtinDefs: Map[String, BuiltinDef],
     blockSources: Map[String, String],
     allFlows: Map[String, OrderedFlow],
-    providerSelections: Map[String, String],
     structs: List[StructDef] = Nil,
     outputDir: Path,
     binaryName: String
@@ -58,8 +57,6 @@ object LinkerContextValidator:
   * The legacy [[NormalizedFlow]] helpers below remain for compatibility with the original straight-line wire backend.
   */
 class Linker(clangPath: String = "clang"):
-  private val providerRoot = Path.of("runtime", "providers")
-
   def link(context: LinkerContext): CompileResult =
     Files.createDirectories(context.outputDir)
 
@@ -94,18 +91,15 @@ class Linker(clangPath: String = "clang"):
     val providerSources = requiredBuiltins
       .groupBy(_.provider)
       .flatMap { case (family, builtins) =>
-        val implementation = context.providerSelections.getOrElse(
-          family,
-          sys.error(s"No provider selection configured for builtin family '$family'")
-        )
-        val manifest = ProviderManifest.load(providerRoot, family, implementation)
+        val implementation = ProviderSelector.implementationFor(family)
+        val (manifest, sourcePaths) = ProviderManifest.materializeSources(family, implementation, context.outputDir)
         builtins.foreach { builtin =>
           if !manifest.builtins.exists(_.name == builtin.name) then
             sys.error(
               s"Provider '$family/$implementation' does not export builtin '${builtin.name}' required by the program"
             )
         }
-        manifest.sourcePaths(providerRoot.resolve(family).resolve(implementation))
+        sourcePaths
       }
       .toSeq
 

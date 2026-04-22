@@ -113,6 +113,31 @@ object FlowSourceGenerator:
         candidate = s"${sanitizedBase}_$idx"
       (candidate, env.copy(usedNames = env.usedNames + candidate))
 
+  private def isSupportedMatchScalarType(tpe: FormosaType): Boolean = tpe match
+    case FormosaType.Int32 | FormosaType.Int64 | FormosaType.Float64 | FormosaType.Bool | FormosaType.String => true
+    case _                                                                                                   => false
+
+  private def comparableMatchType(left: FormosaType, right: FormosaType): Option[FormosaType] =
+    (left, right) match
+      case (l, r) if l == r && isSupportedMatchScalarType(l) => Some(l)
+      case (FormosaType.Int32, FormosaType.Int64) | (FormosaType.Int64, FormosaType.Int32) =>
+        Some(FormosaType.Int64)
+      case (FormosaType.Int32, FormosaType.Float64) | (FormosaType.Float64, FormosaType.Int32) =>
+        Some(FormosaType.Float64)
+      case (FormosaType.Int64, FormosaType.Float64) | (FormosaType.Float64, FormosaType.Int64) =>
+        Some(FormosaType.Float64)
+      case _ =>
+        None
+
+  private def inferMatchComparableType(left: OrderedAtom, right: OrderedAtom, env: Env): FormosaType =
+    val leftType = inferAtomType(left, None, env)
+    val rightType = inferAtomType(right, None, env)
+    if !isSupportedMatchScalarType(leftType) then
+      sys.error(s"Match supports only int, long, double, bool, and string scrutinees, got '${leftType.render}'")
+    comparableMatchType(leftType, rightType).getOrElse {
+      sys.error(s"Match case type mismatch: cannot compare '${leftType.render}' with '${rightType.render}'")
+    }
+
   /** Infers the concrete struct type of an untyped struct literal from context or field shape. */
   private def inferStructLiteralType(
       fields: List[(String, OrderedAtom)],
@@ -184,6 +209,9 @@ object FlowSourceGenerator:
       env.types.getOrElse(name, sys.error(s"Unknown variable '$name' during structured codegen"))
     case OrderedAtom.Literal(value) =>
       literalType(value)
+    case OrderedAtom.Equal(left, right) =>
+      inferMatchComparableType(left, right, env)
+      FormosaType.Bool
     case OrderedAtom.Struct(fields) =>
       inferStructLiteralType(fields, expectedType, env)
     case OrderedAtom.Field(target, name) =>
@@ -219,7 +247,7 @@ object FlowSourceGenerator:
             sys.error(s"Loop recur argument type mismatch: expected '${expected.render}', got '${argType.render}'")
         }
         expectedType.getOrElse(LoopRecurTypePlaceholder)
-      case OrderedValue.Condition(cond, thenBranch, elseBranch) =>
+      case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
         val condType = inferAtomType(cond, Some(FormosaType.Bool), env)
         if condType != FormosaType.Bool then sys.error(s"If condition must be bool, got '${condType.render}'")
         val thenType = inferLoopControlRegionType(thenBranch, expectedType, env, loopBindingTypes)
@@ -277,13 +305,16 @@ object FlowSourceGenerator:
             loopCtx.resultType
           case None =>
             sys.error("'recur' is only valid inside loop code generation")
-      case OrderedValue.Condition(cond, thenBranch, elseBranch) =>
+      case OrderedValue.Condition(cond, thenBranch, elseBranch, requireUnitResult) =>
         val condType = inferAtomType(cond, Some(FormosaType.Bool), env)
         if condType != FormosaType.Bool then sys.error(s"If condition must be bool, got '${condType.render}'")
-        val thenType = inferRegionType(thenBranch, expectedType, env)
-        val elseType = inferRegionType(elseBranch, Some(thenType), env)
+        val branchExpected = if requireUnitResult then Some(FormosaType.Unit) else expectedType
+        val thenType = inferRegionType(thenBranch, branchExpected, env)
+        val elseType = inferRegionType(elseBranch, if requireUnitResult then Some(FormosaType.Unit) else Some(thenType), env)
         if thenType != elseType then
           sys.error(s"If branches must agree, got '${thenType.render}' and '${elseType.render}'")
+        if requireUnitResult && thenType != FormosaType.Unit then
+          sys.error(s"Statement-form match branches must be unit, got '${thenType.render}'")
         thenType
       case OrderedValue.Loop(bindings, body) =>
         val (loopEnv, bindingTypes) = bindings.foldLeft((env, List.empty[FormosaType])) {
@@ -317,6 +348,12 @@ object FlowSourceGenerator:
       env.names.getOrElse(name, sys.error(s"Unknown variable '$name' during structured codegen"))
     case OrderedAtom.Literal(value) =>
       literalToC(value)
+    case OrderedAtom.Equal(left, right) =>
+      inferMatchComparableType(left, right, env) match
+        case FormosaType.String =>
+          s"(strcmp(${renderAtom(left, Some(FormosaType.String), env)}, ${renderAtom(right, Some(FormosaType.String), env)}) == 0)"
+        case commonType =>
+          s"(${renderAtom(left, Some(commonType), env)} == ${renderAtom(right, Some(commonType), env)})"
     case OrderedAtom.Struct(fields) =>
       val structType = inferStructLiteralType(fields, expectedType, env)
       val fieldValues = fields.toMap
@@ -381,7 +418,7 @@ object FlowSourceGenerator:
               (decl, s"${loopCtx.bindingVars(idx)} = $tempName;")
             }
             renderedArgs.map(_._1) ++ renderedArgs.map(_._2) ++ List("continue;")
-          case OrderedValue.Condition(cond, thenBranch, elseBranch) =>
+          case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
             val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)
             List(s"if ($condExpr)") ++ emitControlBranch(thenBranch, env) ++ List("else") ++ emitControlBranch(
               elseBranch,
@@ -407,11 +444,11 @@ object FlowSourceGenerator:
       }.mkString(", ")
       if retType == FormosaType.Unit then List(s"$cName($argExprs);")
       else List(s"(void)$cName($argExprs);")
-    case OrderedValue.Condition(_, _, _) | OrderedValue.Loop(_, _) =>
+    case OrderedValue.Condition(_, _, _, _) | OrderedValue.Loop(_, _) =>
       val tmpType = inferValueType(value, None, env)
       if tmpType == FormosaType.Unit then
         value match
-          case OrderedValue.Condition(cond, thenBranch, elseBranch) =>
+          case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
             val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)
             List(s"if ($condExpr)") ++ emitRegionDiscard(thenBranch, env) ++ List("else") ++ emitRegionDiscard(
               elseBranch,
@@ -465,7 +502,7 @@ object FlowSourceGenerator:
           renderAtom(arg, Some(port.tpe), env)
         }.mkString(", ")
         assign(s"$cName($argExprs)")
-      case OrderedValue.Condition(cond, thenBranch, elseBranch) =>
+      case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
         val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)
         val decl = if declare then List(s"$cType $targetVar;") else Nil
         decl ++ List(s"if ($condExpr)") ++ emitRegionInto(thenBranch, targetVar, targetType, env) ++ List(

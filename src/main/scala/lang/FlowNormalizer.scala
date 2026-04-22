@@ -81,7 +81,7 @@ object FlowNormalizer:
         val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
         val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
         (targetPrefix ++ indexPrefix, OrderedAtom.Index(normalizedTarget, normalizedIndex))
-      case FlowExpr.Call(_, _, _) | FlowExpr.Do(_) | FlowExpr.IfThenElse(_, _, _) | FlowExpr.Loop(_, _) =>
+      case FlowExpr.Call(_, _, _) | FlowExpr.Do(_) | FlowExpr.IfThenElse(_, _, _) | FlowExpr.Match(_, _, _, _) | FlowExpr.Loop(_, _) =>
         val (prefix, value) = normalizeValue(expr, env)
         val tempName = freshTemp()
         (prefix :+ OrderedStmt.Let(OrderedBinding(tempName, value)), OrderedAtom.Var(tempName))
@@ -173,7 +173,29 @@ object FlowNormalizer:
         val (condPrefix, condAtom) = normalizeAtom(cond, env)
         val thenRegion = normalizeExprAsRegion(thenBranch, env)
         val elseRegion = normalizeExprAsRegion(elseBranch, env)
-        (condPrefix, OrderedValue.Condition(condAtom, thenRegion, elseRegion))
+        (condPrefix, OrderedValue.Condition(condAtom, thenRegion, elseRegion, requireUnitResult = false))
+      case FlowExpr.Match(scrutinee, cases, defaultBranch, requireUnitResult) =>
+        val (scrutineePrefix, scrutineeAtom) = normalizeAtom(scrutinee, env)
+
+        def normalizeMatchAsRegion(remainingCases: List[MatchArm]): OrderedRegion =
+          remainingCases match
+            case arm :: tail =>
+              OrderedRegion(
+                Nil,
+                OrderedValue.Condition(
+                  OrderedAtom.Equal(scrutineeAtom, OrderedAtom.Literal(arm.pattern)),
+                  normalizeExprAsRegion(arm.body, env),
+                  normalizeMatchAsRegion(tail),
+                  requireUnitResult = requireUnitResult
+                )
+              )
+            case Nil =>
+              defaultBranch match
+                case Some(body) => normalizeExprAsRegion(body, env)
+                case None       => sys.error("Value-producing match expressions must define a default branch")
+
+        val region = normalizeMatchAsRegion(cases)
+        (scrutineePrefix ++ region.statements, region.result)
       case FlowExpr.Loop(bindings, body) =>
         val (prefix, orderedBindings, loopEnv) =
           bindings.foldLeft((List.empty[OrderedStmt], List.empty[OrderedLoopBinding], env)) {
@@ -216,6 +238,8 @@ object FlowNormalizer:
         varToEndpoint.getOrElse(name, sys.error(s"Undefined variable '$name' in flow '${flow.name}'"))
       case OrderedAtom.Literal(value) =>
         Endpoint.Const(value)
+      case OrderedAtom.Equal(_, _) =>
+        sys.error(s"Flow '${flow.name}' uses match expressions which are not yet supported by compatibility lowering")
       case OrderedAtom.Struct(fields) =>
         Endpoint.Struct(fields.map { case (name, value) => name -> lowerAtom(value) })
       case OrderedAtom.Field(target, name) =>
@@ -252,7 +276,7 @@ object FlowNormalizer:
 
         if isUnitCallee then Endpoint.Const(FlowLiteral.Unit)
         else Endpoint.Block(calleeName, calleeOutputName, Some(callId))
-      case OrderedValue.Condition(_, _, _) =>
+      case OrderedValue.Condition(_, _, _, _) =>
         sys.error(s"Flow '${flow.name}' uses if expressions which are not yet supported by compatibility lowering")
       case OrderedValue.Yield(_) | OrderedValue.Recur(_) | OrderedValue.Loop(_, _) =>
         sys.error(s"Flow '${flow.name}' uses loop expressions which are not yet supported by compatibility lowering")

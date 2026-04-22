@@ -1,5 +1,5 @@
 import lang.parser.Parser
-import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InvocationRef, LoopBinding, LoopBody, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, StructDef, TestAssertion, TestCompareOp, TestStmt}
+import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InvocationRef, LoopBinding, LoopBody, MatchArm, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, StructDef, TestAssertion, TestCompareOp, TestStmt}
 import lang.{Endpoint, Flow, FlowExpr, FlowStmt, ProgramDef, Wire}
 import java.nio.file.{Files, Paths}
 
@@ -564,6 +564,56 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
+  test("parses multiline match expressions into source flow expressions"):
+    val src =
+      """### Flow: Main(method: string) -> result: int
+        |result =
+        |  method match
+        |    case "GET": 1
+        |    case "POST": 2
+        |    default: 3
+        |""".stripMargin
+
+    val flow = parse(src).flows.head
+    assertEquals(
+      flow.statements.head,
+      FlowStmt.Let(
+        lang.FlowBinding(
+          "result",
+          FlowExpr.Match(
+            FlowExpr.Var("method"),
+            List(
+              MatchArm(FlowLiteral.Str("GET"), FlowExpr.Literal(FlowLiteral.Int32(1))),
+              MatchArm(FlowLiteral.Str("POST"), FlowExpr.Literal(FlowLiteral.Int32(2)))
+            ),
+            Some(FlowExpr.Literal(FlowLiteral.Int32(3)))
+          )
+        )
+      )
+    )
+
+  test("parses statement-form match and synthesizes implicit unit default"):
+    val src =
+      """### Flow: Main(routeId: int) -> unit
+        |routeId match
+        |  case 1: unit
+        |""".stripMargin
+
+    val flow = parse(src).flows.head
+    assertEquals(
+      flow.statements,
+      List(
+        FlowStmt.Discard(
+          FlowExpr.Match(
+            FlowExpr.Var("routeId"),
+            List(MatchArm(FlowLiteral.Int32(1), FlowExpr.Literal(FlowLiteral.Unit))),
+            Some(FlowExpr.Literal(FlowLiteral.Unit)),
+            requireUnitResult = true
+          )
+        )
+      )
+    )
+
   test("parses boolean combinators with standard precedence into nested if expressions"):
     val src =
       """### Flow: Main(a: bool, b: bool, c: bool) -> result: bool
@@ -693,6 +743,49 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
+  test("ordered normalization lowers match expressions to nested equality conditions"):
+    val src =
+      """### Flow: Main(method: string) -> result: int
+        |result =
+        |  method match
+        |    case "GET": 1
+        |    case "POST": 2
+        |    default: 3
+        |""".stripMargin
+
+    val ordered = parse(src).orderedFlows.head
+    assertEquals(
+      ordered.statements,
+      List(
+        OrderedStmt.Let(
+          lang.OrderedBinding(
+            "result",
+            OrderedValue.Condition(
+              OrderedAtom.Equal(OrderedAtom.Var("method"), OrderedAtom.Literal(FlowLiteral.Str("GET"))),
+              OrderedRegion(
+                Nil,
+                OrderedValue.Atom(OrderedAtom.Literal(FlowLiteral.Int32(1)))
+              ),
+              OrderedRegion(
+                Nil,
+                OrderedValue.Condition(
+                  OrderedAtom.Equal(OrderedAtom.Var("method"), OrderedAtom.Literal(FlowLiteral.Str("POST"))),
+                  OrderedRegion(
+                    Nil,
+                    OrderedValue.Atom(OrderedAtom.Literal(FlowLiteral.Int32(2)))
+                  ),
+                  OrderedRegion(
+                    Nil,
+                    OrderedValue.Atom(OrderedAtom.Literal(FlowLiteral.Int32(3)))
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+
   test("ordered normalization preserves boolean short-circuiting as nested conditions"):
     val src =
       """### left(flag: bool) -> bool
@@ -746,6 +839,31 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(program.flows.length, 1)
     assertEquals(program.orderedFlows.length, 1)
     assertEquals(program.normalizedFlows.length, 0)
+
+  test("compatibility lowering skips flows that use match expressions"):
+    val src =
+      """### Flow: Main(method: string) -> result: int
+        |result =
+        |  method match
+        |    case "GET": 1
+        |    default: 0
+        |""".stripMargin
+
+    val program = parse(src)
+    assertEquals(program.flows.length, 1)
+    assertEquals(program.orderedFlows.length, 1)
+    assertEquals(program.normalizedFlows.length, 0)
+
+  test("rejects value-producing match without default"):
+    val src =
+      """### Flow: Main(method: string) -> result: int
+        |result =
+        |  method match
+        |    case "GET": 1
+        |""".stripMargin
+
+    val err = intercept[RuntimeException](parse(src))
+    assert(err.getMessage.contains("Value-producing match expressions must define a default branch"))
 
   test("parses loop expressions into source flow expressions"):
     val src =

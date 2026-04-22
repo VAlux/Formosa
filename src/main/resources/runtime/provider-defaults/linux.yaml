@@ -1,0 +1,5 @@
+providers:
+  time: posix
+  random: libc
+  terminal: posix
+  http: posix

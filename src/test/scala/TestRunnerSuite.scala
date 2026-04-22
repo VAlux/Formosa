@@ -15,8 +15,7 @@ class TestRunnerSuite extends munit.FunSuite:
     Core(
       client = stubClient,
       timeoutSeconds = 10,
-      buildArtifacts = false,
-      providerSelections = Map.empty
+      buildArtifacts = false
     )
 
   private def writeTempProgram(contents: String) =

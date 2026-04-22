@@ -41,6 +41,7 @@ final class OpenAIApiClient(config: OpenAIClientConfig) extends CompletionClient
       .POST(HttpRequest.BodyPublishers.ofString(payload.render()))
       .build()
 
+    Logger.debug("llm", s"sending llm request to: ${request.uri()}")
     val response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
 
     if response.statusCode() != 200

@@ -129,6 +129,10 @@ object CGenerationPrompt extends FormosaPrompt:
       s"recur(${args.map(renderExpr).mkString(", ")})"
     case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
       s"if ${renderExpr(cond)} then ${renderExpr(thenBranch)} else ${renderExpr(elseBranch)}"
+    case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
+      val renderedCases = cases.map(arm => s"case ${renderLiteral(arm.pattern)}: ${renderExpr(arm.body)}")
+      val renderedDefault = defaultBranch.map(body => s"default: ${renderExpr(body)}").toList
+      (List(s"${renderExpr(scrutinee)} match") ++ renderedCases ++ renderedDefault).mkString("\n")
     case FlowExpr.Do(region) =>
       val statements = region.statements.map(renderStmt(_, "    "))
       (List("do:") ++ statements ++ List(s"    yield ${renderExpr(region.result)}")).mkString("\n")

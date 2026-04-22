@@ -116,6 +116,10 @@ object TestRunner:
       region.statements.flatMap(collectStmtCallees).toSet ++ collectExprCallees(region.result)
     case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
       collectExprCallees(cond) ++ collectExprCallees(thenBranch) ++ collectExprCallees(elseBranch)
+    case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
+      collectExprCallees(scrutinee) ++
+        cases.flatMap(arm => collectExprCallees(arm.body)).toSet ++
+        defaultBranch.toSet.flatMap(collectExprCallees)
     case FlowExpr.Yield(value) =>
       collectExprCallees(value)
     case FlowExpr.Recur(args) =>

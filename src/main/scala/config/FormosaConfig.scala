@@ -7,8 +7,7 @@ import org.virtuslab.yaml.*
 import java.nio.file.{Files, Path}
 import scala.util.matching.Regex
 
-/** Reads the active completion client, debug options, logging, and target provider selections from
-  * `.formosa/config.yaml`.
+/** Reads the active completion client, debug options, and logging from `.formosa/config.yaml`.
   *
   * String values support `${VAR}` and `${VAR:-default}` placeholders resolved against environment variables at load
   * time. A placeholder with no default and no matching env var resolves to `null`.
@@ -38,12 +37,6 @@ object FormosaConfig:
        |debug:
        |  build-artifacts: false
        |
-       |target:
-       |  providers:
-       |    time: posix
-       |    random: libc
-       |    terminal: posix
-       |
        |logging:
        |  level: INFO
        |""".stripMargin
@@ -63,8 +56,6 @@ object FormosaConfig:
   private def buildSettings(yaml: FormosaConfigYaml): Settings =
     val buildArtifacts = yaml.debug.exists(_.`build-artifacts`)
     val logLevel = yaml.logging.flatMap(_.level).map(Logger.Level.parse).getOrElse(Logger.Level.Info)
-    val providerSelections =
-      yaml.target.flatMap(_.providers).getOrElse(Map("time" -> "posix", "random" -> "libc", "terminal" -> "posix"))
 
     val base = yaml.`azure-open-ai-client` match
       case Some(az) => settingsFromAzure(az)
@@ -75,7 +66,7 @@ object FormosaConfig:
             throw RuntimeException(
               "config.yaml must contain either 'open-ai-client' or 'azure-open-ai-client'"
             )
-    base.copy(buildArtifacts = buildArtifacts, logLevel = logLevel, providerSelections = providerSelections)
+    base.copy(buildArtifacts = buildArtifacts, logLevel = logLevel)
 
   private def settingsFromOpenAI(s: OpenAiClientSection): Settings =
     val config = OpenAIClientConfig(
@@ -89,8 +80,7 @@ object FormosaConfig:
       OpenAIApiClient(config),
       config.timeoutSeconds,
       buildArtifacts = false,
-      logLevel = Logger.Level.Info,
-      providerSelections = Map.empty
+      logLevel = Logger.Level.Info
     )
 
   /** Resolves `${VAR}` and `${VAR:-default}` expressions against [[sys.env]].
@@ -118,21 +108,16 @@ object FormosaConfig:
       AzureOpenAIApiClient(config),
       config.timeoutSeconds,
       buildArtifacts = false,
-      logLevel = Logger.Level.Info,
-      providerSelections = Map.empty
+      logLevel = Logger.Level.Info
     )
 
   /** Runtime settings derived from `.formosa/config.yaml`.
-    *
-    * @param providerSelections
-    *   mapping from builtin provider family to target implementation, for example `time -> posix` or `random -> libc`
     */
   final case class Settings(
       client: CompletionClient,
       timeoutSeconds: Int,
       buildArtifacts: Boolean,
-      logLevel: Logger.Level,
-      providerSelections: Map[String, String]
+      logLevel: Logger.Level
   )
 
   private case class OpenAiClientSection(
@@ -158,14 +143,9 @@ object FormosaConfig:
       level: Option[String]
   ) derives YamlDecoder
 
-  private case class TargetSection(
-      providers: Option[Map[String, String]]
-  ) derives YamlDecoder
-
   private case class FormosaConfigYaml(
       `open-ai-client`: Option[OpenAiClientSection],
       `azure-open-ai-client`: Option[AzureOpenAiClientSection],
       debug: Option[DebugSection],
-      target: Option[TargetSection],
       logging: Option[LoggingSection]
   ) derives YamlDecoder

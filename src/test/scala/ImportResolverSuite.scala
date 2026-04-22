@@ -213,3 +213,18 @@ class ImportResolverSuite extends munit.FunSuite:
     assert(pd.blocks.exists(_.name == "eqString"))
     assertEquals(pd.flows.map(_.name), List("Main"))
   }
+
+  tmp.test("bundled stdlib runtime import contributes builtins") { dir =>
+    val main = write(dir, "main.md",
+      """|@import std/runtime/time.md
+         |@import std/runtime/random.md
+         |### Flow: Main() -> result: int
+         |@effects random, time.sleep
+         |_ = sleepMs(1)
+         |result = randomInt()
+         |""".stripMargin)
+    val pd = ImportResolver.load(main)
+    assert(pd.builtins.exists(_.name == "sleepMs"))
+    assert(pd.builtins.exists(_.name == "randomInt"))
+    assertEquals(pd.flows.map(_.name), List("Main"))
+  }

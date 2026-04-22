@@ -1,0 +1,17 @@
+family: http
+implementation: posix
+sources:
+  - http_posix.c
+builtins:
+  - name: httpListen
+    symbol: httpListen
+  - name: httpAccept
+    symbol: httpAccept
+  - name: httpMethod
+    symbol: httpMethod
+  - name: httpPath
+    symbol: httpPath
+  - name: httpSend
+    symbol: httpSend
+  - name: httpClose
+    symbol: httpClose

@@ -1,3 +1,7 @@
+@import std/runtime/terminal.md
+@import std/runtime/time.md
+@import std/runtime/random.md
+
 # Console Snake
 
 Interactive console snake game.
@@ -12,26 +16,6 @@ Controls: use `w`, `a`, `s`, `d` to move and `q` to quit.
 - dir: int
 - food: int
 - segments: [int: 32]
-
-### Builtin: terminalEnableRaw() -> unit
-@effects terminal.raw
-Enters raw terminal mode when stdin is a terminal.
-
-### Builtin: terminalRestore() -> unit
-@effects terminal.raw
-Restores terminal mode when raw terminal mode was enabled.
-
-### Builtin: readKey(timeoutMs: int) -> result: int
-@effects terminal.read
-Reads one byte from stdin and returns its integer byte value. Returns -1 when no key is available before the timeout.
-
-### Builtin: sleepMs(ms: int) -> unit
-@effects time.sleep
-Sleeps for the requested number of milliseconds.
-
-### Builtin: randomInt() -> result: int
-@effects random
-Returns a pseudo-random integer.
 
 ### initGame(entropy: int) -> SnakeState
 Creates the initial snake game state.
@@ -66,20 +50,39 @@ Game field is finite, do not wrap around.
 
 #### Tests
 
-##### example 1
-expect updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=-1, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[88,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+##### keeps moving right when no key is pressed
+var straightRightSegments = [87, 86, 85, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var movedRightSegments = [88, 87, 86, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var state = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = straightRightSegments }
+var expected = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = movedRightSegments }
+expect updateGame(state=state, key=-1, entropy=7) == expected
 
-##### example 2
-expect updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=120, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[88,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+##### ignores an unrelated key and still advances
+var straightRightSegments = [87, 86, 85, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var movedRightSegments = [88, 87, 86, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var state = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = straightRightSegments }
+var expected = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = movedRightSegments }
+expect updateGame(state=state, key=120, entropy=7) == expected
 
-##### example 3
-expect updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=97, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[88,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+##### ignores a direct reverse turn
+var straightRightSegments = [87, 86, 85, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var movedRightSegments = [88, 87, 86, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var state = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = straightRightSegments }
+var expected = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = movedRightSegments }
+expect updateGame(state=state, key=97, entropy=7) == expected
 
-##### example 4
-expect updateGame(state={"running":1,"width":20,"height":10,"score":0,"length":4,"dir":1,"food":120,"segments":[87,86,85,84,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=119, entropy=7) == {"running":1,"width":20,"height":10,"score":0,"length":4,"dir":0,"food":120,"segments":[67,87,86,85,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+##### turns upward on w
+var straightRightSegments = [87, 86, 85, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var movedUpSegments = [67, 87, 86, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var state = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = straightRightSegments }
+var expected = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 0, food = 120, segments = movedUpSegments }
+expect updateGame(state=state, key=119, entropy=7) == expected
 
-##### example 5
-expect updateGame(state={"running":1,"width":20,"height":10,"score":3,"length":4,"dir":2,"food":55,"segments":[87,67,47,27,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}, key=113, entropy=99) == {"running":0,"width":20,"height":10,"score":3,"length":4,"dir":2,"food":55,"segments":[87,67,47,27,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+##### quits immediately on q
+var downwardSegments = [87, 67, 47, 27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var state = { running = 1, width = 20, height = 10, score = 3, length = 4, dir = 2, food = 55, segments = downwardSegments }
+var expected = { running = 0, width = 20, height = 10, score = 3, length = 4, dir = 2, food = 55, segments = downwardSegments }
+expect updateGame(state=state, key=113, entropy=99) == expected
 
 ### Effect: renderGame(state: SnakeState)
 @effects console.write, terminal.raw

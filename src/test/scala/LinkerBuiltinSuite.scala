@@ -1,12 +1,13 @@
 import lang.compiler.{Linker, LinkerContext}
 import lang.parser.Parser
+import runtime.ProviderSelector
 
 import java.nio.file.Files
 import scala.sys.process.Process
 
 class LinkerBuiltinSuite extends munit.FunSuite:
 
-  private def linkProgram(src: String, providerSelections: Map[String, String]) =
+  private def linkProgram(src: String) =
     val program = Parser.parseProgramDef(src)
     val outputDir = Files.createTempDirectory("formosa-linker-builtin-")
     val result = Linker().link(
@@ -16,7 +17,6 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         builtinDefs = program.builtins.map(b => b.name -> b).toMap,
         blockSources = Map.empty,
         allFlows = Map.empty,
-        providerSelections = providerSelections,
         structs = program.structs,
         outputDir = outputDir,
         binaryName = "main"
@@ -32,26 +32,24 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |
         |### Flow: Main() -> result: int
         |result = randomInt()
-        |""".stripMargin,
-      Map("random" -> "libc")
+        |""".stripMargin
     )
 
     assert(result.success, clues(result.stderr, result.stdout))
     assert(result.success)
 
-  test("fails linking when the selected provider implementation is missing"):
-    intercept[RuntimeException] {
-      linkProgram(
-        """### Builtin: randomInt() -> result: int
-          |@effects random
-            |Returns a pseudo-random integer.
-          |
-          |### Flow: Main() -> result: int
-          |result = randomInt()
-          |""".stripMargin,
-        Map("random" -> "missing")
-      )
+  test("resolves bundled defaults for POSIX hosts"):
+    assertEquals(ProviderSelector.implementationFor("time", "Linux"), "posix")
+    assertEquals(ProviderSelector.implementationFor("terminal", "Mac OS X"), "posix")
+    assertEquals(ProviderSelector.implementationFor("http", "Linux"), "posix")
+    assertEquals(ProviderSelector.implementationFor("random", "Mac OS X"), "libc")
+
+  test("fails provider resolution on unsupported host OS"):
+    val error = intercept[RuntimeException] {
+      ProviderSelector.implementationFor("http", "Windows 11")
     }
+
+    assert(error.getMessage.contains("No bundled provider available for host OS 'Windows'"))
 
   test("effect-driven unit Main runs without synthetic output"):
     val (outputDir, result) = linkProgram(
@@ -61,8 +59,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |
         |### Flow: Main() -> unit
         |_ = sleepMs(1)
-        |""".stripMargin,
-      Map("time" -> "posix")
+        |""".stripMargin
     )
 
     assert(result.success, clues(result.stderr, result.stdout))
@@ -78,8 +75,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |      yield unit
         |    else
         |      recur(i)
-        |""".stripMargin,
-      Map.empty
+        |""".stripMargin
     )
 
     assert(result.success, clues(result.stderr, result.stdout))
@@ -92,8 +88,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |var done = false
         |while done:
         |  done := false
-        |""".stripMargin,
-      Map.empty
+        |""".stripMargin
     )
 
     assert(result.success, clues(result.stderr, result.stdout))
@@ -118,8 +113,27 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |_ = terminalEnableRaw()
         |_ = readKey(0)
         |_ = terminalRestore()
-        |""".stripMargin,
-      Map("terminal" -> "posix")
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val output = Process(Seq(outputDir.resolve("main").toString)).!!
+    assertEquals(output, "")
+
+  test("links and runs a minimal http provider sketch"):
+    val (outputDir, result) = linkProgram(
+      """### Builtin: httpListen(port: int) -> server: int
+        |@effects http.listen
+        |Starts a blocking TCP listener on the given port and returns a server handle.
+        |
+        |### Builtin: httpClose(conn: int) -> unit
+        |@effects http.close
+        |Closes a connection or server handle.
+        |
+        |### Flow: Main() -> unit
+        |server = httpListen(0)
+        |_ = httpClose(server)
+        |""".stripMargin
     )
 
     assert(result.success, clues(result.stderr, result.stdout))
@@ -131,8 +145,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
       """### Flow: Main() -> result: int
         |values = [4, 5, 6]
         |result = values[1]
-        |""".stripMargin,
-      Map.empty
+        |""".stripMargin
     )
 
     assert(result.success, clues(result.stderr, result.stdout))

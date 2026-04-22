@@ -44,7 +44,6 @@ object Crystalliser:
         builtinDefs = builtinDefs,
         blockSources = blockSources,
         allFlows = subFlows,
-        providerSelections = core.providerSelections,
         structs = structs,
         outputDir = binaryDir,
         binaryName = "main"
@@ -99,7 +98,7 @@ object Crystalliser:
 
     Logger.info(
       "crystallise",
-      s"starting '${blockDef.name}' — [$signature]-> ${blockDef.output.tpe} (${blockDef.tests.size} test(s))"
+      s"starting '${blockDef.name}' [$signature] -> ${blockDef.output.tpe} (${blockDef.tests.size} test(s))"
     )
 
     compiler
@@ -118,7 +117,7 @@ object Crystalliser:
     if report.blocks.nonEmpty then
       report.blocks.foreach { block =>
         Logger.info(
-          "tokens",
+          "stats",
           s"block '${block.blockName}' [${block.origin.render}] attempts=${block.attempts} " +
             s"input=${block.usage.inputTokens} output=${block.usage.outputTokens} " +
             s"reasoning=${block.usage.reasoningTokens} total=${block.usage.totalTokens}"
@@ -126,7 +125,7 @@ object Crystalliser:
       }
 
       Logger.info(
-        "tokens",
+        "stats",
         s"run totals: generated=${report.generatedCount}, cached=${report.cachedCount}, bundled=${report.bundledCount}, " +
           s"input=${report.totals.inputTokens}, output=${report.totals.outputTokens}, " +
           s"reasoning=${report.totals.reasoningTokens}, total=${report.totals.totalTokens}"

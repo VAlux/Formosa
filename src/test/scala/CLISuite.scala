@@ -12,8 +12,7 @@ class CLISuite extends munit.FunSuite:
     Core(
       client = stubClient,
       timeoutSeconds = 10,
-      buildArtifacts = false,
-      providerSelections = Map.empty
+      buildArtifacts = false
     )
 
   test("bundle-stdlib command dispatches to the bundle action"):

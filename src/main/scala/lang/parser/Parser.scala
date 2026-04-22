@@ -15,6 +15,8 @@ private[lang] object RawFlowExpr:
   final case class Literal(value: FlowLiteral) extends RawFlowExpr
   final case class Call(callee: String, args: List[RawFlowExpr]) extends RawFlowExpr
   final case class Field(target: RawFlowExpr, name: String) extends RawFlowExpr
+  final case class Match(scrutinee: RawFlowExpr, cases: List[RawMatchArm], defaultBranch: Option[RawFlowExpr])
+      extends RawFlowExpr
   final case class StructLiteral(fields: List[(String, RawFlowExpr)]) extends RawFlowExpr
 
   /** Source array literal before contextual type inference has assigned a concrete fixed-size array type. */
@@ -35,6 +37,8 @@ private[lang] object RawFlowStmt:
   final case class Discard(expr: RawFlowExpr) extends RawFlowStmt
 
 private[lang] case class RawFlowRegion(statements: List[RawFlowStmt], result: RawFlowExpr)
+
+private[lang] case class RawMatchArm(pattern: FlowLiteral, body: RawFlowExpr)
 
 private[lang] sealed trait RawFlowSurfaceStmt
 
@@ -206,6 +210,10 @@ object Parser:
           validateExpr(cond, flowName, visibleFlows, insideLoop)
           validateExpr(thenBranch, flowName, visibleFlows, insideLoop)
           validateExpr(elseBranch, flowName, visibleFlows, insideLoop)
+        case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
+          validateExpr(scrutinee, flowName, visibleFlows, insideLoop)
+          cases.foreach(arm => validateExpr(arm.body, flowName, visibleFlows, insideLoop))
+          defaultBranch.foreach(validateExpr(_, flowName, visibleFlows, insideLoop))
         case FlowExpr.Yield(value) =>
           if !insideLoop then sys.error(s"'yield' may only appear inside loop bodies in flow '$flowName'")
           validateExpr(value, flowName, visibleFlows, insideLoop = true)
@@ -280,6 +288,10 @@ object Parser:
         inferExprEffects(cond, visibleFlowEffects) ++
           inferExprEffects(thenBranch, visibleFlowEffects) ++
           inferExprEffects(elseBranch, visibleFlowEffects)
+      case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
+        inferExprEffects(scrutinee, visibleFlowEffects) ++
+          cases.foldLeft(EffectSet.empty)((acc, arm) => acc ++ inferExprEffects(arm.body, visibleFlowEffects)) ++
+          defaultBranch.fold(EffectSet.empty)(inferExprEffects(_, visibleFlowEffects))
       case FlowExpr.Yield(value) =>
         inferExprEffects(value, visibleFlowEffects)
       case FlowExpr.Recur(args) =>
@@ -336,6 +348,10 @@ object Parser:
         region.statements.flatMap(collectStmtCallees).toSet ++ collectExprCallees(region.result)
       case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
         collectExprCallees(cond) ++ collectExprCallees(thenBranch) ++ collectExprCallees(elseBranch)
+      case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
+        collectExprCallees(scrutinee) ++
+          cases.flatMap(arm => collectExprCallees(arm.body)).toSet ++
+          defaultBranch.toSet.flatMap(collectExprCallees)
       case FlowExpr.Yield(value) =>
         collectExprCallees(value)
       case FlowExpr.Recur(args) =>

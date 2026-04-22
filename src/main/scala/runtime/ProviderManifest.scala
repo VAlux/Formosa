@@ -1,6 +1,7 @@
 package runtime
 
 import org.virtuslab.yaml.*
+import shared.Resources
 
 import java.nio.file.{Files, Path}
 
@@ -14,7 +15,7 @@ final case class ProviderBuiltinBinding(
     symbol: String
 ) derives YamlDecoder
 
-/** Runtime provider manifest loaded from `runtime/providers/<family>/<implementation>/provider.yaml`.
+/** Runtime provider manifest loaded from packaged `runtime/providers/<family>/<implementation>/provider.yaml`.
   *
   * A manifest declares which C source files must be linked and which Formosa builtins the provider implementation
   * exports for a target family such as `time`, `random`, or `terminal`.
@@ -29,21 +30,51 @@ final case class ProviderManifest(
   def sourcePaths(providerDir: Path): List[Path] = sources.map(providerDir.resolve)
 
 object ProviderManifest:
-  /** Loads and validates a provider manifest for the requested family and implementation. */
-  def load(root: Path, family: String, implementation: String): ProviderManifest =
-    val providerDir = root.resolve(family).resolve(implementation)
-    val manifestPath = providerDir.resolve("provider.yaml")
-    if !Files.exists(manifestPath) then throw RuntimeException(s"Missing provider manifest: $manifestPath")
-    Files.readString(manifestPath).as[ProviderManifest] match
+  private val providerRoot = "runtime/providers"
+
+  /** Loads and validates a provider manifest for the requested family and implementation from packaged resources. */
+  def load(family: String, implementation: String): ProviderManifest =
+    val manifestResource = providerManifestResource(family, implementation)
+    Resources
+      .load(manifestResource)
+      .getOrElse {
+        throw RuntimeException(s"Missing provider manifest resource: $manifestResource")
+      }
+      .as[ProviderManifest] match
       case Right(manifest) =>
         if manifest.family != family then
           throw RuntimeException(
-            s"Provider manifest '$manifestPath' declares family '${manifest.family}', expected '$family'"
+            s"Provider manifest resource '$manifestResource' declares family '${manifest.family}', expected '$family'"
           )
         if manifest.implementation != implementation then
           throw RuntimeException(
-            s"Provider manifest '$manifestPath' declares implementation '${manifest.implementation}', expected '$implementation'"
+            s"Provider manifest resource '$manifestResource' declares implementation '${manifest.implementation}', expected '$implementation'"
           )
         manifest
       case Left(error) =>
-        throw RuntimeException(s"Failed to parse provider manifest '$manifestPath': $error")
+        throw RuntimeException(s"Failed to parse provider manifest resource '$manifestResource': $error")
+
+  /** Extracts the provider's source files into the build directory so clang can compile them by filesystem path. */
+  def materializeSources(family: String, implementation: String, buildDir: Path): (ProviderManifest, List[Path]) =
+    val manifest = load(family, implementation)
+    val providerDir = buildDir.resolve("providers").resolve(family).resolve(implementation)
+    Files.createDirectories(providerDir)
+
+    val sourcePaths = manifest.sources.map { source =>
+      val resourcePath = providerSourceResource(family, implementation, source)
+      val content = Resources.load(resourcePath).getOrElse {
+        throw RuntimeException(s"Missing provider source resource: $resourcePath")
+      }
+      val target = providerDir.resolve(source)
+      Option(target.getParent).foreach(Files.createDirectories(_))
+      Files.writeString(target, content)
+      target
+    }
+
+    (manifest, sourcePaths)
+
+  private def providerManifestResource(family: String, implementation: String): String =
+    s"$providerRoot/$family/$implementation/provider.yaml"
+
+  private def providerSourceResource(family: String, implementation: String, source: String): String =
+    s"$providerRoot/$family/$implementation/$source"

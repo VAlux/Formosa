@@ -1,6 +1,7 @@
 package lang
 
 import logging.Logger
+import shared.Resources
 import versioning.cas.BlockDigests
 
 import java.nio.file.Paths
@@ -9,7 +10,7 @@ import scala.util.{Try, Using}
 
 object StdlibBundle:
   private lazy val bundledBlocks: Map[String, BundledBlockEntry] =
-    val manifestText = resourceText(bundledManifestResource).getOrElse("""{"abiVersion":1,"blocks":[]}""")
+    val manifestText = Resources.load(bundledManifestResource).getOrElse("""{"abiVersion":1,"blocks":[]}""")
     val manifestJson = ujson.read(manifestText)
     val abiVersion = manifestJson.obj.get("abiVersion").map(_.num.toInt).getOrElse(0)
     if abiVersion != CurrentAbiVersion then
@@ -56,13 +57,8 @@ object StdlibBundle:
 
   def loadSource(stdPath: String): String =
     val normalized = normalizeStdRelativePath(stdPath)
-    resourceText(s"$stdlibRoot/$normalized")
+    Resources.load(s"$stdlibRoot/$normalized")
       .getOrElse(throw RuntimeException(s"Missing bundled stdlib module: std/$normalized"))
-
-  private def resourceText(resourcePath: String): Option[String] =
-    Option(getClass.getClassLoader.getResourceAsStream(resourcePath)).map { input =>
-      Using.resource(input)(in => new String(in.readAllBytes(), "UTF-8"))
-    }
 
   def tryLoadBlock(blockDef: BlockDef, structs: List[StructDef] = Nil): Option[Block] =
     bundledBlocks.get(blockDef.name).flatMap { entry =>
@@ -70,7 +66,7 @@ object StdlibBundle:
       val bundledSignature = entry.module.flatMap(moduleSignature(_, blockDef.name)).orElse(entry.signature)
       if !bundledSignature.contains(runtimeSignature) then None
       else
-        resourceText(entry.cResource).map { cSource =>
+        Resources.load(entry.cResource).map { cSource =>
           Logger.info("stdlib", s"using bundled stdlib artifact for '${blockDef.name}'")
           Block(blockDef.copy(state = BlockState.Crystallized), cSource)
         }

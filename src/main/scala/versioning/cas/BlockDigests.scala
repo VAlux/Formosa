@@ -71,6 +71,10 @@ object BlockDigests:
       s"recur(${args.map(renderExpr).mkString(",")})"
     case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
       s"if ${renderExpr(cond)} then ${renderExpr(thenBranch)} else ${renderExpr(elseBranch)}"
+    case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
+      val renderedCases = cases.map(arm => s"case ${renderLiteral(arm.pattern)}:${renderExpr(arm.body)}")
+      val renderedDefault = defaultBranch.map(body => s"default:${renderExpr(body)}").toList
+      (List(s"${renderExpr(scrutinee)} match") ++ renderedCases ++ renderedDefault).mkString("|")
     case FlowExpr.Do(region) =>
       (region.statements.map(renderStmt) :+ s"yield ${renderExpr(region.result)}").mkString("do{", ";", "}")
     case FlowExpr.Loop(bindings, body) =>

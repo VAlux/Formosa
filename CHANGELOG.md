@@ -1,5 +1,75 @@
 # Changelog
 
+## 2026-04-22
+
+### Simplified `match` / `case` expressions and statement-form branching
+
+Flows now support a simplified Scala-style `match` / `case` construct for readable multi-branch selection. The new syntax works in both value-producing expression position and statement position, supports any number of literal cases, and lowers through the existing structured-flow pipeline into nested typed conditionals instead of introducing a separate backend.
+
+#### Added
+- source-level `scrutinee match` syntax with indented `case <literal>:` arms plus optional `default:`
+- statement-form `match` support for unit-typed side-effecting branches
+- parser and codegen coverage for string and numeric matches, case-type mismatches, unsupported scrutinee types, and statement-form unit enforcement
+
+#### Changed
+- `src/main/scala/lang/FormosaProgramModel.scala` — added source/ordered IR support for `match` branches and internal scalar equality atoms
+- `src/main/scala/lang/parser/FlowParser.scala`, `Parser.scala` — added multiline `match` parsing, `case` / `default` arm parsing, statement-form lowering, and validation traversal for the new expression form
+- `src/main/scala/lang/FlowNormalizer.scala` — lowers `match` into nested ordered structured conditions while evaluating the scrutinee only once
+- `src/main/scala/lang/compiler/FlowSourceGenerator.scala` — added typed scalar match comparison rules, including `strcmp(...) == 0` for strings and match-only numeric literal widening for `int` -> `long` / `double`
+- `src/main/scala/prompt/CGenerationPrompt.scala` and `src/main/scala/versioning/cas/BlockDigests.scala` — now render `match` expressions in prompt/debug/cache text paths
+- `examples/http-todo.md` — replaced the long route/body/content-type `if ... then ... else` chains with `match`-based selection
+- `src/test/scala/ParserSuite.scala`, `StructuredFlowCGeneratorSuite.scala` — added source-AST, ordered-IR, typing, and C-generation regression coverage for `match`
+
+#### Fixed
+- route and response selection code in `examples/http-todo.md` is now substantially more readable than the previous nested conditional chains
+- statement-form `match` without an explicit `default` now lowers to a no-op unit fallback instead of requiring users to spell it out
+- invalid match arms such as comparing a `string` scrutinee against an `int` case now fail with explicit typing errors during structured codegen
+
+#### Verification
+```bash
+sbt "testOnly StructuredFlowCGeneratorSuite"
+# Passed: Total 10, Failed 0, Errors 0, Passed 10
+
+sbt "run parse examples/http-todo.md"
+# Passed
+```
+
+## 2026-04-21
+
+### Runtime stdlib modules, minimal HTTP provider sketch, and packaged provider resources
+
+Formosa now exposes host-backed capabilities through importable stdlib runtime modules instead of requiring user
+programs to inline builtin declarations. A minimal blocking `http/posix` provider sketch has been added together with
+an `examples/http-hello.md` server example, and runtime provider manifests/C sources are now packaged under
+`src/main/resources/runtime/providers/...` and materialized into the build directory at link time so provider-backed
+programs no longer depend on repo-root runtime files.
+
+#### Added
+- `src/main/resources/stdlib/runtime/time.md`, `random.md`, `terminal.md`, and `http.md` as importable stdlib runtime modules that declare host-backed builtins
+- `src/main/resources/runtime/providers/http/posix/` with a minimal blocking HTTP server provider implementation and manifest
+- `examples/http-hello.md` as a minimal HTTP hello-world server using `@import std/runtime/http.md`
+- import-resolution coverage in `src/test/scala/ImportResolverSuite.scala` proving stdlib runtime imports contribute builtins
+
+#### Changed
+- `examples/runtime-random.md` now imports `std/runtime/time.md` and `std/runtime/random.md` instead of declaring builtins inline
+- `examples/console-snake.md` now imports `std/runtime/terminal.md`, `std/runtime/time.md`, and `std/runtime/random.md` instead of declaring builtins inline
+- `src/main/scala/runtime/ProviderManifest.scala` now loads provider manifests and C sources from packaged classpath resources and can materialize selected provider sources into a build directory for compilation
+- `src/main/scala/lang/compiler/Linker.scala` now extracts selected provider sources into the output directory before invoking `clang`
+- `src/test/scala/ProviderManifestSuite.scala` now verifies packaged provider loading plus source materialization
+- `README.md` now documents provider families as packaged runtime resources under `src/main/resources/runtime/providers/...`
+- `build.sbt` and `src/main/resources/META-INF/native-image/resource-config.json` now include `runtime/providers/.*` in packaged resource inclusion
+
+#### Fixed
+- provider-backed builds no longer rely on checked-out repo-root `runtime/providers/...` paths at link time
+- packaged runtime assets are now aligned with the stdlib packaging model, making jar/native-image distribution more self-contained
+- the new HTTP provider surface is link-tested through `src/test/scala/LinkerBuiltinSuite.scala`
+
+#### Verification
+```bash
+sbt "testOnly ProviderManifestSuite ImportResolverSuite LinkerBuiltinSuite"
+# Passed: Total 23, Failed 0, Errors 0, Passed 23
+```
+
 ## 2026-04-20
 
 ### Foundation standard-library layer
@@ -274,8 +344,8 @@ Returns a pseudo-random integer.
 - `lang/FlowNormalizer.scala` — added ANF-style ordered normalization for expression flows, deterministic temp binding, branch regions, loop-carried values, and compatibility lowering only for the older simple subset
 - `lang/compiler/Linker.scala` — switched the production link path from `NormalizedFlow` to `OrderedFlow`; added builtin resolution, provider manifest loading, provider source inclusion, and structured main/sub-flow C generation
 - `lang/ir/IRTemplateEngine.scala` — added ordered-flow overloads, builtin extern declarations, and support functions needed by structured codegen
-- `config/FormosaConfig.scala` — added target provider selections under `target.providers` with defaults for `time`, `random`, and `terminal`
-- `Core.scala`, `Main.scala` — threaded provider selections into the linker; `parse` output now reports builtins and surfaces structured-flow/effect information
+- `config/FormosaConfig.scala` — added runtime/config loading for crystallization and CLI execution
+- `Core.scala`, `Main.scala` — wired the CLI/runtime configuration into the linker; `parse` output now reports builtins and surfaces structured-flow/effect information
 - `lang/ImportResolver.scala` — extended raw-program merging/conflict detection to include builtins
 - `README.md` — embedded and streamlined the language guide for structured flows, effects, builtins/providers, example programs, and links to the deeper design spec/plan/board
 - `test/ParserSuite.scala` — expanded coverage to 100+ parser/model tests, including structured control flow, mutable sugar, exact effects, builtin parsing, provider-backed examples, and compatibility-IR retention

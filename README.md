@@ -27,12 +27,6 @@ open-ai-client:
 debug:
   build-artifacts: false
 
-target:
-  providers:
-    time: posix
-    random: libc
-    terminal: posix
-
 logging:
   level: INFO
 ```
@@ -137,8 +131,8 @@ Rules:
 - Builtin headings use `### Builtin:`.
 - `@effects` is required.
 - `@provider` is required.
-- The provider family must exist under `runtime/providers/<family>/...`.
-- The selected implementation is resolved from `.formosa/config.yaml`.
+- The provider family must exist under packaged `src/main/resources/runtime/providers/<family>/...`.
+- The implementation is selected automatically from bundled host-OS defaults.
 
 ### Flows
 
@@ -478,12 +472,6 @@ open-ai-client:
 debug:
   build-artifacts: true
 
-target:
-  providers:
-    time: posix
-    random: libc
-    terminal: posix
-
 logging:
   level: INFO
 ```
@@ -493,7 +481,7 @@ Notes:
 - String values support `${VAR}` and `${VAR:-default}` placeholders.
 - If `.formosa/config.yaml` does not exist, Formosa creates it with defaults on first run.
 - `debug.build-artifacts: true` preserves generated harness files in `.formosa/build/`.
-- Provider selections default to `time -> posix`, `random -> libc`, and `terminal -> posix`.
+- Bundled runtime providers are selected automatically from the current host OS.
 
 ## Runtime Providers
 
@@ -502,8 +490,13 @@ Current builtin provider families used in the repository are:
 - `time`
 - `random`
 - `terminal`
+- `http`
 
-The linker validates that the selected provider implementation actually exports the builtins referenced by the program.
+Linux and macOS currently use the bundled defaults `time -> posix`, `random -> libc`, `terminal -> posix`, and
+`http -> posix`. These mappings live in `src/main/resources/runtime/provider-defaults/*.yaml`. Windows is not supported
+yet because there are no bundled Windows runtime providers.
+
+The linker validates that the selected bundled implementation actually exports the builtins referenced by the program.
 
 ## Build Commands
 

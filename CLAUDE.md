@@ -219,7 +219,7 @@ Built-in provider families:
 - `random` / `libc` — `randomInt`
 - `terminal` / `posix` — `terminalEnableRaw`, `terminalRestore`, `readKey`
 
-Active provider selections are configured in `.formosa/config.yaml` under `target.providers`.
+Provider implementations are selected automatically from bundled host-OS defaults.
 
 ### LLM Configuration
 
@@ -239,12 +239,6 @@ open-ai-client:
 
 debug:
   build-artifacts: false    # when true, writes .c and _harness.c to .formosa/build/
-
-target:
-  providers:
-    time: posix
-    random: libc
-    terminal: posix
 ```
 
 String values accept `${VAR}` and `${VAR:-default}` environment variable placeholders.

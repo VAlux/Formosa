@@ -67,6 +67,76 @@ class StructuredFlowCGeneratorSuite extends munit.FunSuite:
     assert(c.contains("result = false;"))
     assert(c.contains("return result;"))
 
+  test("renders string match expressions through strcmp comparisons"):
+    val src =
+      """### Flow: Helper(method: string) -> result: int
+        |result =
+        |  method match
+        |    case "GET": 1
+        |    case "POST": 2
+        |    default: 0
+        |""".stripMargin
+
+    val c = renderFlow(src, "Helper")
+    assert(c.contains("strcmp(in_method, \"GET\")"))
+    assert(c.contains("strcmp(in_method, \"POST\")"))
+    assert(c.contains("result = 1;"))
+    assert(c.contains("result = 2;"))
+    assert(c.contains("result = 0;"))
+    assert(c.contains("return result;"))
+
+  test("accepts numeric widening for long match scrutinees"):
+    val src =
+      """### Flow: Helper(n: long) -> result: int
+        |result =
+        |  n match
+        |    case 1: 10
+        |    default: 0
+        |""".stripMargin
+
+    val c = renderFlow(src, "Helper")
+    assert(c.contains("if ((in_n == 1))"))
+    assert(c.contains("result = 10;"))
+    assert(c.contains("result = 0;"))
+
+  test("rejects mismatched match case types during structured codegen"):
+    val src =
+      """### Flow: Helper(method: string) -> result: int
+        |result =
+        |  method match
+        |    case 1: 10
+        |    default: 0
+        |""".stripMargin
+
+    val err = intercept[RuntimeException](renderFlow(src, "Helper"))
+    assert(err.getMessage.contains("Match case type mismatch"))
+
+  test("rejects unsupported match scrutinee types during structured codegen"):
+    val src =
+      """## Struct: Route
+        |- id: int
+        |
+        |### Flow: Helper(route: Route) -> result: int
+        |result =
+        |  route match
+        |    case 1: 10
+        |    default: 0
+        |""".stripMargin
+
+    val err = intercept[RuntimeException](renderFlow(src, "Helper"))
+    assert(err.getMessage.contains("Match supports only int, long, double, bool, and string scrutinees"))
+
+  test("rejects non-unit branches in statement-form match"):
+    val src =
+      """### Flow: Helper(routeId: int) -> unit
+        |routeId match
+        |  case 1: 10
+        |  default: 20
+        |""".stripMargin
+
+    val err = intercept[RuntimeException](renderFlow(src, "Helper"))
+    assert(err.getMessage.contains("Statement-form match branches must be unit"))
+
   test("rejects non-bool operands for boolean combinators during structured codegen"):
     val andSrc =
       """### Flow: Helper(n: int, flag: bool) -> result: bool

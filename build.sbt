@@ -30,6 +30,7 @@ lazy val root = project
       "-H:+ReportExceptionStackTraces",
       // Include bundled resources used by the packaged runtime.
       "-H:IncludeResources=wabt/.*",
+      "-H:IncludeResources=runtime/providers/.*",
       "-H:IncludeResources=stdlib/.*",
     ),
 

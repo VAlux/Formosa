@@ -13,19 +13,27 @@ import scala.sys.process.*
 
 object Main:
 
+  private[entrypoint] def validateProgramPath(path: Path): Either[String, Path] =
+    val normalized = path.toAbsolutePath.normalize()
+    if Files.isRegularFile(normalized) then Right(normalized)
+    else Left(s"Program file not found: $normalized")
+
   def main(args: Array[String]): Unit =
     val settings = FormosaConfig.load(Paths.get(".formosa"))
     Logger.setLevel(settings.logLevel)
     val core = Core(
       client = settings.client,
       timeoutSeconds = settings.timeoutSeconds,
-      buildArtifacts = settings.buildArtifacts,
-      providerSelections = settings.providerSelections
+      buildArtifacts = settings.buildArtifacts
     )
 
     val context = CliContext(
       runFile = RunFileCliContext(runFile(core)),
-      crystallize = CrystallizeCliContext(path => Crystalliser.crystallize(core)(Parser.parseProgramDef(path))),
+      crystallize = CrystallizeCliContext(path =>
+        validateProgramPath(path) match
+          case Right(programPath) => Crystalliser.crystallize(core)(Parser.parseProgramDef(programPath))
+          case Left(message)      => Logger.error("crystallize", message)
+      ),
       parse = ParseCliContext(Parser.parseProgramDef),
       test = TestCliContext(path => TestRunner.run(core)(Parser.parseProgramDef(path))),
       bundleStdlib = BundleStdlibCliContext(bundleStdlib(core))
