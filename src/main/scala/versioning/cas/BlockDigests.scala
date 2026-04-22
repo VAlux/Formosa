@@ -28,7 +28,7 @@ object BlockDigests:
       "name" -> block.name,
       "inputs" -> Arr.from(block.inputs.map(p => Obj("n" -> p.name, "t" -> p.tpe.render))),
       "output" -> Obj("n" -> block.output.name, "t" -> block.output.tpe.render),
-      "desc" -> block.description.trim,
+      "promptTemplate" -> block.effectivePromptTemplate.canonical,
       "tests" -> Arr.from(
         block.tests.map(test =>
           Obj(

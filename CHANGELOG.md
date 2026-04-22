@@ -2,6 +2,45 @@
 
 ## 2026-04-22
 
+### Prompt interpolation in block descriptions and shared-id stabilization for `http-todo`
+
+Blocks and effect blocks can now interpolate typed input references directly into their prompt descriptions using
+`${...}` syntax. Interpolation is compile-time only and is rendered into the LLM prompt during crystallization, with
+validation against block input types and in-scope structs. The `examples/http-todo.md` example now uses this feature to
+thread a shared DOM-id structure through both HTML and JavaScript generation blocks so the generated ids stay aligned.
+
+#### Added
+- compile-time prompt interpolation syntax for block and effect-block descriptions using `${input}`, `${struct.field}`, `${array[0]}`, and nested combinations such as `${users[0].name}`
+- escaped literal `${` support via `\${` inside descriptions
+- `src/main/scala/lang/PromptInterpolation.scala` for interpolation validation and prompt rendering
+- `src/test/scala/CGenerationPromptSuite.scala` and `src/test/scala/BlockDigestsSuite.scala` for interpolation-specific rendering and cache-digest coverage
+- `TodoDomIds` plus `todoDomIds()` in `examples/http-todo.md` so shared DOM ids are defined once and passed into both rendering blocks
+
+#### Changed
+- `src/main/scala/lang/FormosaProgramModel.scala` — added prompt-template and interpolation path model types plus block-level prompt-template support
+- `src/main/scala/lang/parser/BlockParser.scala` — now parses description interpolation syntax for blocks and effect blocks
+- `src/main/scala/lang/parser/Parser.scala` — now validates interpolated paths against block inputs, structs, and fixed-size array bounds
+- `src/main/scala/prompt/CGenerationPrompt.scala` — now renders interpolated descriptions into the user prompt sent to the model
+- `src/main/scala/versioning/cas/BlockDigests.scala` — now hashes canonical prompt-template semantics instead of raw description text
+- `src/test/scala/ParserSuite.scala` — added interpolation parsing and validation regression coverage
+- `examples/http-todo.md` — changed `renderTodoShell` and `renderTodoAppEntry` to take `ids: TodoDomIds` and use `${ids...}` interpolation for HTML id attributes and JS DOM lookups
+
+#### Fixed
+- block prompts can now refer to typed input structure directly instead of repeating fragile prose-only naming conventions
+- equivalent escaped and non-interpolated literal `${...}` text now stabilizes to the same canonical digest shape
+- the `http-todo` example now has one explicit source of truth for task DOM ids across both generated blocks, reducing id drift in generated HTML/JS output
+
+#### Verification
+```bash
+sbt "testOnly CGenerationPromptSuite BlockDigestsSuite"
+# Passed: Total 5, Failed 0, Errors 0, Passed 5
+
+sbt "run parse examples/http-todo.md"
+# Passed
+```
+
+## 2026-04-22
+
 ### Simplified `match` / `case` expressions and statement-form branching
 
 Flows now support a simplified Scala-style `match` / `case` construct for readable multi-branch selection. The new syntax works in both value-producing expression position and statement position, supports any number of literal cases, and lowers through the existing structured-flow pipeline into nested typed conditionals instead of introducing a separate backend.

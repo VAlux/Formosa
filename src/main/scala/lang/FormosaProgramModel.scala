@@ -57,6 +57,103 @@ object FormosaType:
   def collectArrayTypes(types: Iterable[FormosaType]): Set[FormosaType.Array] =
     types.flatMap(collectArrayTypes).toSet
 
+enum InterpPathSegment derives CanEqual:
+  case Field(name: String)
+  case Index(value: Int)
+
+final case class InterpPath(rootInput: String, segments: List[InterpPathSegment] = Nil) derives CanEqual:
+  def render: String =
+    segments.foldLeft(rootInput) {
+      case (acc, InterpPathSegment.Field(name)) => s"$acc.$name"
+      case (acc, InterpPathSegment.Index(value)) => s"$acc[$value]"
+    }
+
+  def canonical: String = render
+
+enum PromptPart derives CanEqual:
+  case Text(value: String)
+  case Interpolation(path: InterpPath)
+
+final case class PromptTemplate(parts: List[PromptPart]) derives CanEqual:
+  def canonical: String =
+    parts
+      .map {
+        case PromptPart.Text(value) =>
+          "text:" + value
+            .replace("\\", "\\\\")
+            .replace("|", "\\|")
+        case PromptPart.Interpolation(path) => s"interp:${path.canonical}"
+      }
+      .mkString("|")
+
+object PromptTemplate:
+  val empty: PromptTemplate = PromptTemplate(Nil)
+
+  def parse(text: String): PromptTemplate =
+    val parts = collection.mutable.ListBuffer.empty[PromptPart]
+    val current = new StringBuilder
+    var idx = 0
+
+    def flushText(): Unit =
+      if current.nonEmpty then
+        parts += PromptPart.Text(current.result())
+        current.clear()
+
+    while idx < text.length do
+      if text.startsWith("\\${", idx) then
+        current.append("${")
+        idx += 3
+      else if text.startsWith("${", idx) then
+        flushText()
+        val end = text.indexOf('}', idx + 2)
+        if end < 0 then sys.error("Unclosed prompt interpolation")
+        val body = text.substring(idx + 2, end)
+        if body.isBlank then sys.error("Empty prompt interpolation")
+        parts += PromptPart.Interpolation(parsePath(body))
+        idx = end + 1
+      else
+        current.append(text.charAt(idx))
+        idx += 1
+
+    flushText()
+    PromptTemplate(parts.toList)
+
+  private def parsePath(raw: String): InterpPath =
+    val text = raw.trim
+    if text.isEmpty then sys.error("Empty prompt interpolation")
+    if text.exists(_.isWhitespace) then sys.error(s"Whitespace is not allowed inside prompt interpolation '$raw'")
+
+    var idx = 0
+
+    def parseIdent(): String =
+      if idx >= text.length || !(text.charAt(idx).isLetter || text.charAt(idx) == '_') then
+        sys.error(s"Invalid prompt interpolation path '$raw'")
+      val start = idx
+      idx += 1
+      while idx < text.length && (text.charAt(idx).isLetterOrDigit || text.charAt(idx) == '_') do idx += 1
+      text.substring(start, idx)
+
+    val root = parseIdent()
+    val segments = collection.mutable.ListBuffer.empty[InterpPathSegment]
+
+    while idx < text.length do
+      text.charAt(idx) match
+        case '.' =>
+          idx += 1
+          segments += InterpPathSegment.Field(parseIdent())
+        case '[' =>
+          idx += 1
+          val start = idx
+          while idx < text.length && text.charAt(idx).isDigit do idx += 1
+          if start == idx || idx >= text.length || text.charAt(idx) != ']' then
+            sys.error(s"Invalid prompt interpolation index in '$raw'")
+          segments += InterpPathSegment.Index(text.substring(start, idx).toInt)
+          idx += 1
+        case _ =>
+          sys.error(s"Invalid prompt interpolation path '$raw'")
+
+    InterpPath(root, segments.toList)
+
 /** Named, typed input or output slot on a block, builtin, or flow. */
 final case class Port(name: String, tpe: FormosaType)
 
@@ -92,6 +189,7 @@ final case class BlockDef(
     output: Port,
     description: String,
     tests: List[CallableTest],
+    promptTemplate: PromptTemplate = PromptTemplate.empty,
     state: BlockState = BlockState.Fluid,
     isEffect: Boolean = false,
     declaredEffects: Option[EffectSet] = None,
@@ -99,6 +197,9 @@ final case class BlockDef(
 ):
   /** Effective effect contract used by validation and rendering. */
   def effectiveEffects: EffectSet = declaredEffects.getOrElse(inferredEffects)
+
+  def effectivePromptTemplate: PromptTemplate =
+    if promptTemplate == PromptTemplate.empty then PromptTemplate.parse(description) else promptTemplate
 
 object BlockDef:
   given Show[BlockDef] with

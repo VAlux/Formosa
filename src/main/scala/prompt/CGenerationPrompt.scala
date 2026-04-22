@@ -45,10 +45,11 @@ object CGenerationPrompt extends FormosaPrompt:
     val typedefsSection =
       SourceTemplateEngine.renderStructTypedefs(structs, block.inputs.map(_.tpe) :+ block.output.tpe)
     val isEffect = block.output.tpe == FormosaType.Unit
+    val renderedDescription = PromptInterpolation.renderBlockDescription(block, structs)
 
     if isEffect then s"""|${typedefsSection}Effect block specification:
           |- Name: ${block.name}
-          |- Description: ${block.description}
+          |- Description: ${renderedDescription}
           |- This function must produce its result as a side effect (e.g. print to stdout). It returns void.
           |
           |Required function signature:
@@ -62,7 +63,7 @@ object CGenerationPrompt extends FormosaPrompt:
         .mkString("\n")
       s"""|${typedefsSection}Block specification:
           |- Name: ${block.name}
-          |- Description: ${block.description}
+          |- Description: ${renderedDescription}
           |- Tests:
           |$tests
           |

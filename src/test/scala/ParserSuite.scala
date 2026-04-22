@@ -1,5 +1,5 @@
 import lang.parser.Parser
-import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InvocationRef, LoopBinding, LoopBody, MatchArm, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, StructDef, TestAssertion, TestCompareOp, TestStmt}
+import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InterpPath, InterpPathSegment, InvocationRef, LoopBinding, LoopBody, MatchArm, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, PromptPart, StructDef, TestAssertion, TestCompareOp, TestStmt}
 import lang.{Endpoint, Flow, FlowExpr, FlowStmt, ProgramDef, Wire}
 import java.nio.file.{Files, Paths}
 
@@ -140,6 +140,62 @@ class ParserSuite extends munit.FunSuite:
   test("description is empty when omitted"):
     val p = parse("### f(x: int) -> int\n")
     assertEquals(p.blocks.head.description, "")
+
+  test("parses scalar prompt interpolation in block description"):
+    val p = parse("### f(name: string) -> string\nGreets ${name}.\n")
+    assertEquals(
+      p.blocks.head.promptTemplate.parts,
+      List(
+        PromptPart.Text("Greets "),
+        PromptPart.Interpolation(InterpPath("name")),
+        PromptPart.Text(".")
+      )
+    )
+
+  test("parses nested prompt interpolation paths"):
+    val p =
+      parse(
+        """## Struct: User
+          |- name: string
+          |
+          |### greet(user: User, tags: [string: 2]) -> string
+          |Uses ${user.name} with ${tags[0]}.
+          |""".stripMargin
+      )
+    assertEquals(
+      p.blocks.head.promptTemplate.parts,
+      List(
+        PromptPart.Text("Uses "),
+        PromptPart.Interpolation(InterpPath("user", List(InterpPathSegment.Field("name")))),
+        PromptPart.Text(" with "),
+        PromptPart.Interpolation(InterpPath("tags", List(InterpPathSegment.Index(0)))),
+        PromptPart.Text(".")
+      )
+    )
+
+  test("supports escaped prompt interpolation markers in description text"):
+    val p = parse("### f(name: string) -> string\nWrites \\${name} literally.\n")
+    assertEquals(p.blocks.head.promptTemplate.parts, List(PromptPart.Text("Writes ${name} literally.")))
+
+  test("rejects unknown prompt interpolation inputs"):
+    intercept[RuntimeException](
+      parse("### f(name: string) -> string\nGreets ${missing}.\n")
+    )
+
+  test("rejects invalid prompt interpolation field access on scalar inputs"):
+    intercept[RuntimeException](
+      parse("### f(count: int) -> int\nUses ${count.value}.\n")
+    )
+
+  test("rejects out of bounds prompt interpolation array access"):
+    intercept[RuntimeException](
+      parse("### f(items: [int: 2]) -> int\nUses ${items[2]}.\n")
+    )
+
+  test("rejects malformed prompt interpolation syntax"):
+    intercept[RuntimeException](
+      parse("### f(name: string) -> string\nGreets ${name.\n")
+    )
 
   // ─── Tests ────────────────────────────────────────────────────────────────
 

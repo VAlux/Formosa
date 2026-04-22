@@ -146,6 +146,7 @@ object Parser:
       }
       if !FormosaType.isKnownType(block.output.tpe, structNames) then
         sys.error(s"Unknown type '${block.output.tpe}' in block '${block.name}'")
+      PromptInterpolation.validateBlock(block, structs)
     }
 
     builtins.foreach { builtin =>
