@@ -1,6 +1,10 @@
 package versioning.cas
 
 import lang.*
+import lang.model.flow.Flow.{FlowBinding, StructDef}
+import lang.model.flow.{FlowExpr, FlowLiteral, FlowStmt}
+import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
+import lang.model.{BlockDef, FormosaType}
 import prompt.CGenerationPrompt
 import ujson.{Arr, Obj}
 

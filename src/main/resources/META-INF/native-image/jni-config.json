@@ -1,6 +1,6 @@
 [
 {
-  "name":"Main",
+  "name":"entrypoint.Main",
   "methods":[{"name":"main","parameterTypes":["java.lang.String[]"] }]
 },
 {

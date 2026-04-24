@@ -1,6 +1,7 @@
 import http.TokenUsage
-import lang.{Block, BlockDef, EffectSet, FormosaType, Port}
+import lang.Port
 import lang.compiler.{CrystallizationBlockOrigin, CrystallizationBlockReport, CrystallizationLlmStats}
+import lang.model.{Block, BlockDef, EffectSet, FormosaType}
 import versioning.cas.{BlockStorage, CasRepository}
 
 import java.nio.file.Files

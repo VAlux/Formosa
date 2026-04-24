@@ -2,6 +2,9 @@ package lang.compiler
 
 import lang.*
 import lang.FormosaTypeMapping.{arrayTypeName, literalToC, literalType, mapType}
+import lang.model.*
+import lang.model.flow.Flow.{OrderedBinding, OrderedRegion, StructDef}
+import lang.model.flow.OrderedFlow
 import lang.source.SourceTemplateEngine
 import prompt.CGenerationPrompt
 
@@ -103,8 +106,7 @@ object FlowSourceGenerator:
 
   private def freshName(base: String, env: Env): (String, Env) =
     val sanitizedBase = CGenerationPrompt.sanitizeName(base)
-    if !env.usedNames.contains(sanitizedBase) then
-      (sanitizedBase, env.copy(usedNames = env.usedNames + sanitizedBase))
+    if !env.usedNames.contains(sanitizedBase) then (sanitizedBase, env.copy(usedNames = env.usedNames + sanitizedBase))
     else
       var idx = 1
       var candidate = s"${sanitizedBase}_$idx"
@@ -179,7 +181,7 @@ object FlowSourceGenerator:
       env: Env
   ): FormosaType =
     expectedType match
-      case Some(arrayType @ FormosaType.Array(elementType, size)) if expectedType != Some(LoopRecurTypePlaceholder) =>
+      case Some(arrayType @ FormosaType.Array(elementType, size)) if !expectedType.contains(LoopRecurTypePlaceholder) =>
         if items.length != size then
           sys.error(
             s"Array literal does not match expected type '${arrayType.render}': expected $size item(s), got ${items.length}"
@@ -288,7 +290,9 @@ object FlowSourceGenerator:
           case Some(loopCtx) =>
             val resultType = inferValueType(inner, Some(loopCtx.resultType), env)
             if resultType != loopCtx.resultType then
-              sys.error(s"Loop yield type mismatch: expected '${loopCtx.resultType.render}', got '${resultType.render}'")
+              sys.error(
+                s"Loop yield type mismatch: expected '${loopCtx.resultType.render}', got '${resultType.render}'"
+              )
             loopCtx.resultType
           case None =>
             sys.error("'yield' is only valid inside loop code generation")
@@ -310,7 +314,8 @@ object FlowSourceGenerator:
         if condType != FormosaType.Bool then sys.error(s"If condition must be bool, got '${condType.render}'")
         val branchExpected = if requireUnitResult then Some(FormosaType.Unit) else expectedType
         val thenType = inferRegionType(thenBranch, branchExpected, env)
-        val elseType = inferRegionType(elseBranch, if requireUnitResult then Some(FormosaType.Unit) else Some(thenType), env)
+        val elseType =
+          inferRegionType(elseBranch, if requireUnitResult then Some(FormosaType.Unit) else Some(thenType), env)
         if thenType != elseType then
           sys.error(s"If branches must agree, got '${thenType.render}' and '${elseType.render}'")
         if requireUnitResult && thenType != FormosaType.Unit then
@@ -360,14 +365,18 @@ object FlowSourceGenerator:
       val structName = structType match
         case FormosaType.Named(name) => name
         case other                   => sys.error(s"Expected struct type, got '${other.render}'")
-      val initializers = env.structMap(structName).fields.map { field =>
-        val rendered = renderAtom(
-          fieldValues.getOrElse(field.name, sys.error(s"Missing field '${field.name}'")),
-          Some(field.tpe),
-          env
-        )
-        s".${field.name} = $rendered"
-      }.mkString(", ")
+      val initializers = env
+        .structMap(structName)
+        .fields
+        .map { field =>
+          val rendered = renderAtom(
+            fieldValues.getOrElse(field.name, sys.error(s"Missing field '${field.name}'")),
+            Some(field.tpe),
+            env
+          )
+          s".${field.name} = $rendered"
+        }
+        .mkString(", ")
       s"(($structName){ $initializers })"
     case OrderedAtom.Field(target, name) =>
       val targetType = inferAtomType(target, None, env)
@@ -439,9 +448,12 @@ object FlowSourceGenerator:
     case OrderedValue.Call(_, callee, args) =>
       val retType = callableOutputType(callee, env)
       val cName = CGenerationPrompt.sanitizeName(callee)
-      val argExprs = callableInputPorts(callee, env).zip(args).map { case (port, arg) =>
-        renderAtom(arg, Some(port.tpe), env)
-      }.mkString(", ")
+      val argExprs = callableInputPorts(callee, env)
+        .zip(args)
+        .map { case (port, arg) =>
+          renderAtom(arg, Some(port.tpe), env)
+        }
+        .mkString(", ")
       if retType == FormosaType.Unit then List(s"$cName($argExprs);")
       else List(s"(void)$cName($argExprs);")
     case OrderedValue.Condition(_, _, _, _) | OrderedValue.Loop(_, _) =>
@@ -498,9 +510,12 @@ object FlowSourceGenerator:
         assign(renderAtom(atom, Some(targetType), env))
       case OrderedValue.Call(_, callee, args) =>
         val cName = CGenerationPrompt.sanitizeName(callee)
-        val argExprs = callableInputPorts(callee, env).zip(args).map { case (port, arg) =>
-          renderAtom(arg, Some(port.tpe), env)
-        }.mkString(", ")
+        val argExprs = callableInputPorts(callee, env)
+          .zip(args)
+          .map { case (port, arg) =>
+            renderAtom(arg, Some(port.tpe), env)
+          }
+          .mkString(", ")
         assign(s"$cName($argExprs)")
       case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
         val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)

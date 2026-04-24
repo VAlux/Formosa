@@ -1,5 +1,8 @@
 package lang
 
+import lang.model.flow.OrderedFlow
+import lang.model.{BlockDef, BuiltinDef}
+
 import scala.collection.mutable
 
 final case class ProgramTrace(

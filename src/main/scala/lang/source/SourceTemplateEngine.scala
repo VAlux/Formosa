@@ -2,6 +2,9 @@ package lang.source
 
 import lang.*
 import lang.FormosaTypeMapping.{arrayTypeName, getFormat, mapType, parseArgument}
+import lang.model.flow.Flow.StructDef
+import lang.model.flow.OrderedFlow
+import lang.model.{BlockDef, BuiltinDef, FormosaType, Port}
 import prompt.CGenerationPrompt
 
 import scala.annotation.targetName

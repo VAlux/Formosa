@@ -1,0 +1,125 @@
+package lang.model.flow
+
+import lang.*
+import lang.model.*
+import lang.model.flow.Flow.CallableTest
+import lang.model.test.TestStmt
+import shared.Show
+
+/** Source-flow AST boundary.
+  *
+  * This is the primary expression-oriented representation parsed from user code. It preserves source order and
+  * call-site identity.
+  */
+final case class Flow(
+    name: String,
+    inputs: List[Port],
+    output: Port,
+    statements: List[FlowStmt],
+    tests: List[CallableTest] = Nil,
+    declaredEffects: Option[EffectSet] = None,
+    inferredEffects: EffectSet = EffectSet.empty
+):
+  /** Effective effect contract used by validation and developer-facing rendering. */
+  def effectiveEffects: EffectSet = declaredEffects.getOrElse(inferredEffects)
+
+object Flow:
+  /** Source-level call-site identity. Unlike the current wire IR, multiple calls to the same callee in one flow must be
+    * distinguishable.
+    */
+  final case class CallId(value: String) extends AnyVal
+
+  /** Source-level immutable binding inside a flow or expression region. */
+  final case class FlowBinding(name: String, expr: FlowExpr)
+
+  /** One `case <literal>:` arm in a source-level `match` expression. */
+  final case class MatchArm(pattern: FlowLiteral, body: FlowExpr)
+
+  /** Ordered expression region used by `do`, `if` branches, and loop bodies. */
+  final case class FlowRegion(statements: List[FlowStmt], result: FlowExpr)
+
+  /** Initial value for a loop-carried binding in a source-level `loop` expression. */
+  final case class LoopBinding(name: String, initialValue: FlowExpr)
+
+  /** Source-level loop body whose result expression must validate as `yield`, `recur`, or a conditional over them. */
+  final case class LoopBody(statements: List[FlowStmt], result: FlowExpr)
+
+  /** Named test case attached to a pure block or pure flow. */
+  final case class CallableTest(name: String, statements: List[TestStmt])
+
+  /** Named value binding in the ordered IR. */
+  final case class OrderedBinding(name: String, value: OrderedValue)
+
+  /** Loop-carried binding after its initializer has been normalized to an atom. */
+  final case class OrderedLoopBinding(name: String, initialValue: OrderedAtom)
+
+  /** Ordered IR region used by expression-producing structured control flow. */
+  final case class OrderedRegion(statements: List[OrderedStmt], result: OrderedValue)
+
+  /** Named field in a Formosa struct declaration. */
+  final case class FieldDef(name: String, tpe: FormosaType)
+
+  /** Source-level struct declaration shared by generated block, flow, and runtime C files. */
+  final case class StructDef(name: String, fields: List[FieldDef])
+
+  private def renderLiteral(literal: FlowLiteral): String = literal match
+    case FlowLiteral.Int32(value)   => value.toString
+    case FlowLiteral.Int64(value)   => value.toString
+    case FlowLiteral.Float32(value) => value.toString
+    case FlowLiteral.Float64(value) => value.toString
+    case FlowLiteral.Str(value)     => s""""$value""""
+    case FlowLiteral.Bool(value)    => value.toString
+    case FlowLiteral.Unit           => "unit"
+
+  private def renderExpr(expr: FlowExpr): String = expr match
+    case FlowExpr.Var(name)      => name
+    case FlowExpr.Literal(value) => renderLiteral(value)
+    case FlowExpr.Call(callId, callee, args) =>
+      val renderedArgs = args.map(renderExpr).mkString(", ")
+      s"$callee($renderedArgs) @${callId.value}"
+    case FlowExpr.Field(target, name) =>
+      s"${renderExpr(target)}.$name"
+    case FlowExpr.StructLiteral(fields) =>
+      fields.map { case (name, value) => s"$name = ${renderExpr(value)}" }.mkString("{ ", ", ", " }")
+    case FlowExpr.ArrayLiteral(items) =>
+      items.map(renderExpr).mkString("[", ", ", "]")
+    case FlowExpr.Index(target, index) =>
+      s"${renderExpr(target)}[${renderExpr(index)}]"
+    case FlowExpr.Yield(expr) =>
+      s"yield ${renderExpr(expr)}"
+    case FlowExpr.Recur(args) =>
+      s"recur(${args.map(renderExpr).mkString(", ")})"
+    case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
+      s"if ${renderExpr(cond)} then ${renderExpr(thenBranch)} else ${renderExpr(elseBranch)}"
+    case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
+      val renderedCases = cases.map { arm =>
+        s"    case ${renderLiteral(arm.pattern)}:\n      ${renderExpr(arm.body)}"
+      }
+      val renderedDefault = defaultBranch.map(body => s"    default:\n      ${renderExpr(body)}").toList
+      (List(s"${renderExpr(scrutinee)} match") ++ renderedCases ++ renderedDefault).mkString("\n")
+    case FlowExpr.Do(region) =>
+      val statements = region.statements.map(renderStmt(_, "    "))
+      (List("do:") ++ statements ++ List(s"    yield ${renderExpr(region.result)}")).mkString("\n")
+    case FlowExpr.Loop(bindings, body) =>
+      val renderedBindings = bindings.map(b => s"${b.name} = ${renderExpr(b.initialValue)}").mkString(", ")
+      val renderedBody = body.statements.map(renderStmt(_, "    ")) :+ s"    ${renderExpr(body.result)}"
+      (List(s"loop ($renderedBindings):") ++ renderedBody).mkString("\n")
+
+  private def renderStmt(stmt: FlowStmt, indent: String): String = stmt match
+    case FlowStmt.Let(FlowBinding(name, expr)) => s"$indent$name = ${renderExpr(expr)}"
+    case FlowStmt.Discard(expr)                => s"${indent}_ = ${renderExpr(expr)}"
+
+  given Show[Flow] with
+    extension (flow: Flow)
+      override def show(): String =
+        val body = flow.statements.map(renderStmt(_, "    ")).mkString("\n")
+        s"""FlowSource(
+           |  name=${flow.name},
+           |  inputs=${flow.inputs},
+           |  output=${flow.output},
+           |  tests=${flow.tests},
+           |  declaredEffects=${flow.declaredEffects.map(EffectSet.render)},
+           |  inferredEffects=${EffectSet.render(flow.inferredEffects)},
+           |  body=
+           |$body
+           |)""".stripMargin

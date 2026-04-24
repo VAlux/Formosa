@@ -1,8 +1,14 @@
 package lang.compiler
 
 import lang.*
+import lang.model.flow.Flow.{CallableTest, FlowBinding, StructDef}
+import lang.model.flow.{Flow, FlowStmt, OrderedFlow}
+import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
+import lang.model.{BlockDef, BuiltinDef, FormosaType, Port}
 import lang.source.SourceTemplateEngine
 import prompt.CGenerationPrompt
+
+import scala.collection.mutable.ListBuffer
 
 /** Emits C test harnesses for callable-local tests. */
 object TestHarnessGenerator:
@@ -20,7 +26,7 @@ object TestHarnessGenerator:
     }
     val localTypes = renderedTests.flatMap(_.env.types.values)
     val typedefs = SourceTemplateEngine.renderStructTypedefs(structs, localTypes)
-    val externCallees = renderedTests.flatMap(_.callees).toSet.toList.sorted
+    val externCallees = renderedTests.flatMap(_.callees).distinct.sorted
     val externs = SourceTemplateEngine.externDecls(externCallees, blockDefs, allFlows, structMap.keySet, builtinDefs)
     val testFns = renderedTests.zipWithIndex
       .map { case (rendered, idx) =>
@@ -54,10 +60,12 @@ object TestHarnessGenerator:
         |}""".stripMargin
 
   private def syntheticFlow(name: String, statements: List[FlowStmt]): OrderedFlow =
-    FlowNormalizer.normalize(Flow(name, Nil, Port("_", FormosaType.Unit), statements)).fold(
-      report => sys.error(report.diagnostics.map(_.message).mkString("\n")),
-      identity
-    )
+    FlowNormalizer
+      .normalize(Flow(name, Nil, Port("_", FormosaType.Unit), statements))
+      .fold(
+        report => sys.error(report.diagnostics.map(_.message).mkString("\n")),
+        identity
+      )
 
   private def renderEquality(
       lhsSrc: String,
@@ -117,7 +125,7 @@ object TestHarnessGenerator:
       allFlows: Map[String, OrderedFlow]
   ): RenderedTest =
     var env = FlowSourceGenerator.initialEnv(Nil, structMap, blockDefs, builtinDefs, allFlows)
-    val lines = collection.mutable.ListBuffer.empty[String]
+    val lines = ListBuffer.empty[String]
     var callees = Set.empty[String]
     var assertionIdx = 0
 

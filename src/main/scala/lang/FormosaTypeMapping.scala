@@ -1,6 +1,9 @@
 package lang
 
-import lang.FlowLiteral.*
+import lang.model.flow.FlowLiteral.*
+import lang.model.FormosaType
+import lang.model.flow.Flow.StructDef
+import lang.model.flow.FlowLiteral
 
 /** Shared mapping utilities for translating Formosa types and literals to C-facing representations. */
 object FormosaTypeMapping:

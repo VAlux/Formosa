@@ -1,6 +1,7 @@
 package lang
 
 import lang.compiler.{Compiler, Crystalliser}
+import lang.model.Block
 import lang.parser.Parser
 import logging.Logger
 import versioning.cas.{BlockDigests, BlockStorage}

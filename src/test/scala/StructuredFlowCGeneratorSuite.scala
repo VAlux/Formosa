@@ -1,5 +1,7 @@
-import lang.{BlockDef, OrderedFlow, Port, ProgramDef}
+import lang.{Port, ProgramDef}
 import lang.compiler.StructuredFlowCGenerator
+import lang.model.BlockDef
+import lang.model.flow.OrderedFlow
 import lang.parser.Parser
 import testsupport.TestSupport.*
 

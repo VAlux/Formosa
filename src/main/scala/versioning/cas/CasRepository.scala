@@ -1,6 +1,7 @@
 package versioning.cas
 
-import lang.{Block, BlockDef, StructDef}
+import lang.model.flow.Flow.StructDef
+import lang.model.{Block, BlockDef}
 import logging.Logger
 import ujson.Obj
 
@@ -92,7 +93,7 @@ class CasRepository(private val root: Path):
 
   /** Normalizes the parsed block definition into the stable JSON payload used for digesting.
     *
-    * Description text is taken directly from the parsed [[BlockDef]], so parser changes that affect which instruction
+    * Description text is taken directly from the parsed [[model.BlockDef]], so parser changes that affect which instruction
     * lines are captured also affect cache invalidation behavior.
     */
   private def normalizeBlock(b: BlockDef): String =

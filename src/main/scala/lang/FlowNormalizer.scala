@@ -1,5 +1,9 @@
 package lang
 
+import lang.model.flow.Flow.{FlowBinding, FlowRegion, MatchArm, OrderedBinding, OrderedLoopBinding, OrderedRegion, LoopBinding}
+import lang.model.flow.{Flow, FlowExpr, FlowStmt, OrderedFlow}
+import lang.model.{OrderedAtom, OrderedStmt, OrderedValue}
+
 import scala.collection.mutable
 
 /** Normalizes source-level flows into the compiler's ordered IR.
@@ -90,7 +94,8 @@ object FlowNormalizer:
         val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
         val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
         (targetPrefix ++ indexPrefix, OrderedAtom.Index(normalizedTarget, normalizedIndex))
-      case FlowExpr.Call(_, _, _) | FlowExpr.Do(_) | FlowExpr.IfThenElse(_, _, _) | FlowExpr.Match(_, _, _, _) | FlowExpr.Loop(_, _) =>
+      case FlowExpr.Call(_, _, _) | FlowExpr.Do(_) | FlowExpr.IfThenElse(_, _, _) | FlowExpr.Match(_, _, _, _) |
+          FlowExpr.Loop(_, _) =>
         val (prefix, value) = normalizeValue(expr, env)
         val tempName = freshTemp()
         (prefix :+ OrderedStmt.Let(OrderedBinding(tempName, value)), OrderedAtom.Var(tempName))

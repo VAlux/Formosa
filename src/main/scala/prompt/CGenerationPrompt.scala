@@ -3,6 +3,10 @@ package prompt
 import lang.FormosaTypeMapping.mapType
 import lang.source.SourceTemplateEngine
 import lang.*
+import lang.model.flow.Flow.{CallableTest, FlowBinding, StructDef}
+import lang.model.flow.{FlowExpr, FlowLiteral, FlowStmt}
+import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
+import lang.model.{BlockDef, FormosaType}
 
 object CGenerationPrompt extends FormosaPrompt:
   private val reservedCSymbols = Set("abs", "div")

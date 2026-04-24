@@ -1,6 +1,8 @@
 package lang.compiler
 
-import lang.{BlockDef, Result, StructDef}
+import lang.Result
+import lang.model.BlockDef
+import lang.model.flow.Flow.StructDef
 
 import java.nio.file.Path
 import scala.concurrent.{ExecutionContext, Future}

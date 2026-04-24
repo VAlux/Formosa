@@ -2,9 +2,9 @@ package lang.parser
 
 import fastparse.*
 import fastparse.NoWhitespace.*
+import lang.model.{BuiltinDef, Port}
 import lang.parser.CallableParserSupport.*
 import lang.parser.ParserShared.*
-import lang.{BuiltinDef, Port}
 
 private[lang] object BuiltinParser:
 

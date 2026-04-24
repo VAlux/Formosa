@@ -1,6 +1,9 @@
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt}
+import lang.model.{BlockDef, FormosaType, OrderedAtom, OrderedStmt, OrderedValue}
 import lang.parser.Parser
-import lang.{BlockDef, CallId, DiagnosticDomain, FieldDef, FlowLiteral, FormosaType, InterpPath, InterpPathSegment, LoopBinding, LoopBody, MatchArm, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, PromptPart, StructDef, TestAssertion, TestCompareOp, TestStmt}
-import lang.{Flow, FlowExpr, FlowStmt, ProgramDef}
+import lang.{CallId, DiagnosticDomain, FieldDef, InterpPath, InterpPathSegment, LoopBinding, LoopBody, MatchArm, OrderedLoopBinding, OrderedRegion, Port, PromptPart, StructDef}
+import lang.ProgramDef
+import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
 import java.nio.file.{Files, Paths}
 import testsupport.TestSupport.*
 

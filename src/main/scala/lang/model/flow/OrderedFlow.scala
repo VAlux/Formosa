@@ -1,0 +1,113 @@
+package lang.model.flow
+
+import lang.*
+import lang.model.flow.Flow.{OrderedBinding, OrderedRegion}
+import lang.model.{OrderedAtom, OrderedStmt, OrderedValue, Port}
+import shared.Show
+
+import scala.annotation.tailrec
+
+/** Ordered ANF-style flow IR used as the semantic/codegen boundary.
+  *
+  * This representation is the primary compiler input for structured C generation. It makes evaluation order explicit,
+  * keeps only atoms in nested positions, and retains structured `if`/`loop` regions directly.
+  */
+final case class OrderedFlow(
+    name: String,
+    inputs: List[Port],
+    output: Port,
+    statements: List[OrderedStmt]
+)
+
+object OrderedFlow:
+  /** Returns all block, builtin, and sub-flow callees referenced anywhere in the ordered flow body. */
+  def getCalleeNames(flow: OrderedFlow): Set[String] =
+    def atomCallees(atom: OrderedAtom): Set[String] = atom match
+      case OrderedAtom.Var(_) | OrderedAtom.Literal(_) => Set.empty
+      case OrderedAtom.Equal(left, right)              => atomCallees(left) ++ atomCallees(right)
+      case OrderedAtom.Struct(fields)                  => fields.flatMap { case (_, value) => atomCallees(value) }.toSet
+      case OrderedAtom.Field(target, _)                => atomCallees(target)
+      case OrderedAtom.Array(items)                    => items.flatMap(atomCallees).toSet
+      case OrderedAtom.Index(target, index)            => atomCallees(target) ++ atomCallees(index)
+
+    @tailrec
+    def valueCallees(value: OrderedValue): Set[String] = value match
+      case OrderedValue.Atom(atom)            => atomCallees(atom)
+      case OrderedValue.Call(_, callee, args) => Set(callee) ++ args.flatMap(atomCallees).toSet
+      case OrderedValue.Yield(value)          => valueCallees(value)
+      case OrderedValue.Recur(args)           => args.flatMap(atomCallees).toSet
+      case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
+        atomCallees(cond) ++ regionCallees(thenBranch) ++ regionCallees(elseBranch)
+      case OrderedValue.Loop(bindings, body) =>
+        bindings.flatMap(b => atomCallees(b.initialValue)).toSet ++ regionCallees(body)
+
+    def stmtCallees(stmt: OrderedStmt): Set[String] = stmt match
+      case OrderedStmt.Let(OrderedBinding(_, value)) => valueCallees(value)
+      case OrderedStmt.Discard(value)                => valueCallees(value)
+
+    def regionCallees(region: OrderedRegion): Set[String] =
+      region.statements.flatMap(stmtCallees).toSet ++ valueCallees(region.result)
+
+    flow.statements.flatMap(stmtCallees).toSet
+
+  private def renderLiteral(literal: FlowLiteral): String = literal match
+    case FlowLiteral.Int32(value)   => value.toString
+    case FlowLiteral.Int64(value)   => value.toString
+    case FlowLiteral.Float32(value) => value.toString
+    case FlowLiteral.Float64(value) => value.toString
+    case FlowLiteral.Str(value)     => s""""$value""""
+    case FlowLiteral.Bool(value)    => value.toString
+    case FlowLiteral.Unit           => "unit"
+
+  private def renderAtom(atom: OrderedAtom): String = atom match
+    case OrderedAtom.Var(name)      => name
+    case OrderedAtom.Literal(value) => renderLiteral(value)
+    case OrderedAtom.Equal(left, right) =>
+      s"${renderAtom(left)} == ${renderAtom(right)}"
+    case OrderedAtom.Struct(fields) =>
+      fields.map { case (name, value) => s"$name = ${renderAtom(value)}" }.mkString("{ ", ", ", " }")
+    case OrderedAtom.Field(target, name) =>
+      s"${renderAtom(target)}.$name"
+    case OrderedAtom.Array(items) =>
+      items.map(renderAtom).mkString("[", ", ", "]")
+    case OrderedAtom.Index(target, index) =>
+      s"${renderAtom(target)}[${renderAtom(index)}]"
+
+  private def renderValue(value: OrderedValue): String = value match
+    case OrderedValue.Atom(atom) => renderAtom(atom)
+    case OrderedValue.Call(callId, callee, args) =>
+      s"$callee(${args.map(renderAtom).mkString(", ")}) @${callId.value}"
+    case OrderedValue.Yield(value) =>
+      s"yield ${renderValue(value)}"
+    case OrderedValue.Recur(args) =>
+      s"recur(${args.map(renderAtom).mkString(", ")})"
+    case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
+      s"if ${renderAtom(cond)} then ${renderRegion(thenBranch)} else ${renderRegion(elseBranch)}"
+    case OrderedValue.Loop(bindings, body) =>
+      val renderedBindings = bindings.map(b => s"${b.name} = ${renderAtom(b.initialValue)}").mkString(", ")
+      s"loop ($renderedBindings):\n${renderRegionBody(body)}"
+
+  private def renderRegion(region: OrderedRegion): String =
+    (List("do:") ++ renderRegionLines(region)).mkString("\n")
+
+  private def renderRegionBody(region: OrderedRegion): String =
+    renderRegionLines(region).mkString("\n")
+
+  private def renderRegionLines(region: OrderedRegion): List[String] =
+    region.statements.map(renderStmt(_, "    ")) ++ List(s"    yield ${renderValue(region.result)}")
+
+  private def renderStmt(stmt: OrderedStmt, indent: String): String = stmt match
+    case OrderedStmt.Let(OrderedBinding(name, value)) => s"$indent$name = ${renderValue(value)}"
+    case OrderedStmt.Discard(value)                   => s"${indent}_ = ${renderValue(value)}"
+
+  given Show[OrderedFlow] with
+    extension (flow: OrderedFlow)
+      override def show(): String =
+        val body = flow.statements.map(renderStmt(_, "    ")).mkString("\n")
+        s"""OrderedFlow(
+           |  name=${flow.name},
+           |  inputs=${flow.inputs},
+           |  output=${flow.output},
+           |  body=
+           |$body
+           |)""".stripMargin

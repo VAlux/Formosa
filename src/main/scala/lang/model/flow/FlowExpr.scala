@@ -1,0 +1,56 @@
+package lang.model.flow
+
+import lang.*
+import lang.model.flow.Flow.{CallId, FlowRegion, LoopBinding, LoopBody, MatchArm}
+
+/** Source-level expression language for expression-oriented flows.
+  *
+  * This tree preserves the constructs users wrote: nested calls, field access, indexing, struct/array literals, `do`,
+  * `if`, and loop-carried `loop` expressions. It is normalized into [[OrderedValue]] before C generation.
+  */
+sealed trait FlowExpr derives CanEqual
+
+object FlowExpr:
+  /** Reference to a flow input or a value bound earlier in the current lexical scope. */
+  final case class Var(name: String) extends FlowExpr
+
+  /** Literal scalar, string, boolean, or unit value. */
+  final case class Literal(value: FlowLiteral) extends FlowExpr
+
+  /** Call to a block, builtin, or flow, tagged with a source-level call-site identity. */
+  final case class Call(callId: CallId, callee: String, args: List[FlowExpr]) extends FlowExpr
+
+  /** Field projection from a struct-typed expression. */
+  final case class Field(target: FlowExpr, name: String) extends FlowExpr
+
+  /** Untyped struct literal whose concrete struct type is inferred from context or field shape. */
+  final case class StructLiteral(fields: List[(String, FlowExpr)]) extends FlowExpr
+
+  /** Homogeneous array literal whose concrete fixed-size type is inferred from context or element values. */
+  final case class ArrayLiteral(items: List[FlowExpr]) extends FlowExpr
+
+  /** Zero-based indexing into a fixed-size array value. */
+  final case class Index(target: FlowExpr, index: FlowExpr) extends FlowExpr
+
+  /** Produces the final value of a loop expression. Only valid as loop control. */
+  final case class Yield(expr: FlowExpr) extends FlowExpr
+
+  /** Continues the enclosing loop with replacement values for all loop-carried bindings. */
+  final case class Recur(args: List[FlowExpr]) extends FlowExpr
+
+  /** Value-producing conditional expression. Both branches must type-check to the same value type. */
+  final case class IfThenElse(cond: FlowExpr, thenBranch: FlowExpr, elseBranch: FlowExpr) extends FlowExpr
+
+  /** Scalar-literal `match` expression lowered later to structured conditionals. */
+  final case class Match(
+      scrutinee: FlowExpr,
+      cases: List[MatchArm],
+      defaultBranch: Option[FlowExpr],
+      requireUnitResult: Boolean = false
+  ) extends FlowExpr
+
+  /** Ordered expression region that evaluates local statements before returning a result expression. */
+  final case class Do(region: FlowRegion) extends FlowExpr
+
+  /** Loop expression with explicit loop-carried bindings and a `yield`/`recur` body result. */
+  final case class Loop(bindings: List[LoopBinding], body: LoopBody) extends FlowExpr

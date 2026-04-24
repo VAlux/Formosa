@@ -1,7 +1,7 @@
 package lang.compiler
 
 import http.{CompletionResult, TokenUsage}
-import lang.BlockDef
+import lang.model.BlockDef
 
 import scala.collection.mutable
 

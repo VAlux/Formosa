@@ -2,6 +2,9 @@ package lang.compiler
 
 import entrypoint.Core
 import lang.*
+import lang.model.flow.Flow.StructDef
+import lang.model.flow.OrderedFlow
+import lang.model.{Block, BlockDef, BlockState, BuiltinDef}
 import logging.Logger
 
 import java.nio.file.{Files, Path}
@@ -9,7 +12,6 @@ import scala.concurrent.duration.DurationInt
 import scala.concurrent.{Await, ExecutionContext, Future}
 
 object Crystalliser:
-
   def crystallize(core: Core)(programDef: ProgramDef): Result[CrystallizationRunReport] =
     given ExecutionContext = ExecutionContext.global
 
@@ -143,26 +145,32 @@ object Crystalliser:
       }
 
   private def logRunSummary(report: CrystallizationRunReport): Unit =
-    if report.blocks.nonEmpty then
-      report.blocks.foreach { block =>
-        Logger.info(
-          "stats",
-          s"""block '${block.blockName}' [${block.origin.render}] 
-             |attempts=${block.attempts} 
-             |input=${block.usage.inputTokens} 
-             |output=${block.usage.outputTokens} 
-             |reasoning=${block.usage.reasoningTokens} 
-             |total=${block.usage.totalTokens}""".stripMargin
-        )
-      }
-
+    report.blocks.foreach { block =>
       Logger.info(
-        "stats",
-        s"""run totals: generated=${report.generatedCount},
-           |cached=${report.cachedCount}
-           |bundled=${report.bundledCount}
-           |input=${report.totals.inputTokens}
-           |output=${report.totals.outputTokens}
-           |reasoning=${report.totals.reasoningTokens}
-           |total=${report.totals.totalTokens}""".stripMargin
+        "usage",
+        "block '%s' [%s], attempts=%d, input=%d, output=%d, reasoning=%d, total=%d, "
+          .format(
+            block.blockName,
+            block.origin.render,
+            block.attempts,
+            block.usage.inputTokens,
+            block.usage.outputTokens,
+            block.usage.reasoningTokens,
+            block.usage.totalTokens
+          )
       )
+    }
+
+    Logger.info(
+      "usage",
+      "run totals: generated=%d, cached=%d, bundled=%d, input=%d, output=%d, reasoning=%d,  total=%d"
+        .format(
+          report.generatedCount,
+          report.cachedCount,
+          report.bundledCount,
+          report.totals.inputTokens,
+          report.totals.outputTokens,
+          report.totals.reasoningTokens,
+          report.totals.totalTokens
+        )
+    )

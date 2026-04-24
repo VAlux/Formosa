@@ -1,8 +1,10 @@
 package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
+import lang.model.flow.Flow.StructDef
+import lang.model.{BlockDef, FormosaType}
 import lang.source.SourceTemplateEngine
-import lang.{BlockDef, Diagnostic, DiagnosticDomain, DiagnosticReport, FormosaType, Result, StructDef}
+import lang.{Diagnostic, DiagnosticDomain, DiagnosticReport, Result}
 import logging.Logger
 import prompt.CGenerationPrompt
 
@@ -116,7 +118,8 @@ final class LLMCompiler(
   /** Strips markdown fences and reasoning tags from model output before C compilation. */
   private def sanitizeC(block: BlockDef, structs: List[StructDef], s: String): String =
     val typedefs = blockScopedTypedefs(block, structs)
-    val sanitized = s.replaceAll("(?s)```c\\s*", "")
+    val sanitized = s
+      .replaceAll("(?s)```c\\s*", "")
       .replaceAll("(?s)```\\s*", "")
       .replaceAll("(?s)<think>.*?</think>", "")
       .trim
@@ -130,10 +133,12 @@ final class LLMCompiler(
   private def stripLeadingBoilerplate(code: String, knownTypedefs: String, knownTypedefAliases: List[String]): String =
     val trimmed = code.dropWhile(_.isWhitespace)
     if trimmed.startsWith("#include") then
-      val remaining = trimmed.linesIterator.dropWhile { line =>
-        val stripped = line.trim
-        stripped.isEmpty || stripped.startsWith("#include")
-      }.mkString("\n")
+      val remaining = trimmed.linesIterator
+        .dropWhile { line =>
+          val stripped = line.trim
+          stripped.isEmpty || stripped.startsWith("#include")
+        }
+        .mkString("\n")
       stripLeadingBoilerplate(remaining, knownTypedefs, knownTypedefAliases)
     else if knownTypedefs.nonEmpty && trimmed.startsWith(knownTypedefs)
     then stripLeadingBoilerplate(trimmed.drop(knownTypedefs.length), knownTypedefs, knownTypedefAliases)

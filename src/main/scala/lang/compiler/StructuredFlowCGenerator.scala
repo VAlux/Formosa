@@ -2,6 +2,9 @@ package lang.compiler
 
 import lang.*
 import lang.FormosaTypeMapping.mapType
+import lang.model.flow.Flow.StructDef
+import lang.model.flow.OrderedFlow
+import lang.model.{BlockDef, BuiltinDef, FormosaType}
 import lang.source.SourceTemplateEngine
 import prompt.CGenerationPrompt
 

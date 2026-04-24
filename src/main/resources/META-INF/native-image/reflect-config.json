@@ -1,12 +1,6 @@
 [
 {
-  "name":"[Ljava.lang.String;"
-},
-{
   "name":"[Lscala.Tuple2;"
-},
-{
-  "name":"[Lujson.Value;"
 },
 {
   "name":"apple.security.AppleProvider",
@@ -115,6 +109,30 @@
 },
 {
   "name":"lang.BlockState$",
+  "fields":[{"name":"derived$CanEqual$lzy1"}]
+},
+{
+  "name":"lang.DiagnosticDomain$",
+  "fields":[{"name":"derived$CanEqual$lzy1"}]
+},
+{
+  "name":"lang.FlowLiteral$",
+  "fields":[{"name":"derived$CanEqual$lzy5"}]
+},
+{
+  "name":"lang.PromptPart$",
+  "fields":[{"name":"derived$CanEqual$lzy4"}]
+},
+{
+  "name":"lang.TestCompareOp$",
+  "fields":[{"name":"derived$CanEqual$lzy7"}]
+},
+{
+  "name":"lang.model.FormosaType$",
+  "fields":[{"name":"derived$CanEqual$lzy1"}]
+},
+{
+  "name":"lang.model.PromptTemplate$",
   "fields":[{"name":"derived$CanEqual$lzy1"}]
 },
 {

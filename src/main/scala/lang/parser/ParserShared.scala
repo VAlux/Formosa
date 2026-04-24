@@ -2,7 +2,8 @@ package lang.parser
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.{FlowLiteral, FormosaType, Port}
+import lang.model.flow.FlowLiteral
+import lang.model.{FormosaType, Port}
 
 private[lang] object ParserShared:
 

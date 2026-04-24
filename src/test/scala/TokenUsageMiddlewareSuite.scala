@@ -1,6 +1,7 @@
 import http.{CompletionResult, TokenUsage}
-import lang.{BlockDef, EffectSet, FormosaType, Port}
+import lang.Port
 import lang.compiler.{CrystallizationBlockOrigin, CrystallizationMiddlewareChain, TokenUsageMiddleware}
+import lang.model.{BlockDef, EffectSet, FormosaType}
 import scala.concurrent.ExecutionContext
 import testsupport.TestSupport.*
 

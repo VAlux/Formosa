@@ -1,7 +1,8 @@
 package versioning.cas
 
-import lang.{Block, BlockDef, BlockState, StructDef}
 import lang.compiler.CrystallizationBlockReport
+import lang.model.flow.Flow.StructDef
+import lang.model.{Block, BlockDef, BlockState}
 
 import scala.util.Try
 
@@ -13,15 +14,17 @@ class BlockStorage(private val repository: CasRepository):
   ): StoredBlock =
     val metadata = BlockVersionMetadata(
       toolchain = ToolchainMetadata.System,
-      llm = report.flatMap(_.llm).map(stats =>
-        LlmUsageMetadata(
-          provider = stats.provider,
-          model = stats.model,
-          temperature = stats.temperature,
-          attempts = stats.attempts,
-          usage = stats.usage
+      llm = report
+        .flatMap(_.llm)
+        .map(stats =>
+          LlmUsageMetadata(
+            provider = stats.provider,
+            model = stats.model,
+            temperature = stats.temperature,
+            attempts = stats.attempts,
+            usage = stats.usage
+          )
         )
-      )
     )
     val defHash = BlockDigests.defDigest(block.definition, structs)
     val snapshot = Snapshot(block, metadata, defHash)

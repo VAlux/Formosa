@@ -1,14 +1,20 @@
 package lang
 
+import lang.model.flow.Flow.StructDef
+import lang.model.{Block, BlockDef, BlockState}
 import logging.Logger
 import shared.Resources
 import versioning.cas.BlockDigests
 
 import java.nio.file.Paths
 import scala.jdk.CollectionConverters.*
-import scala.util.{Try, Using}
+import scala.util.Try
 
 object StdlibBundle:
+  val CurrentAbiVersion = 1
+  private val stdlibRoot = "stdlib"
+  private val bundledManifestResource = s"$stdlibRoot/bundled/manifest.json"
+
   private lazy val bundledBlocks: Map[String, BundledBlockEntry] =
     val manifestText = Resources.load(bundledManifestResource).getOrElse("""{"abiVersion":1,"blocks":[]}""")
     val manifestJson = ujson.read(manifestText)
@@ -17,6 +23,7 @@ object StdlibBundle:
       throw RuntimeException(
         s"Bundled stdlib artifact ABI version $abiVersion does not match runtime version $CurrentAbiVersion"
       )
+
     manifestJson("blocks").arr.map { block =>
       val entry = BundledBlockEntry(
         name = block("name").str,
@@ -26,9 +33,6 @@ object StdlibBundle:
       )
       entry.name -> entry
     }.toMap
-  val CurrentAbiVersion = 1
-  private val stdlibRoot = "stdlib"
-  private val bundledManifestResource = s"$stdlibRoot/bundled/manifest.json"
 
   def resolveImport(currentStdPath: String, rawImport: String): String =
     if isStdImport(rawImport) then normalizeStdImport(rawImport)
@@ -57,13 +61,15 @@ object StdlibBundle:
 
   def loadSource(stdPath: String): String =
     val normalized = normalizeStdRelativePath(stdPath)
-    Resources.load(s"$stdlibRoot/$normalized")
+    Resources
+      .load(s"$stdlibRoot/$normalized")
       .getOrElse(throw RuntimeException(s"Missing bundled stdlib module: std/$normalized"))
 
   def tryLoadBlock(blockDef: BlockDef, structs: List[StructDef] = Nil): Option[Block] =
     bundledBlocks.get(blockDef.name).flatMap { entry =>
       val runtimeSignature = BlockDigests.signaturePayload(blockDef, structs)
       val bundledSignature = entry.module.flatMap(moduleSignature(_, blockDef.name)).orElse(entry.signature)
+
       if !bundledSignature.contains(runtimeSignature) then None
       else
         Resources.load(entry.cResource).map { cSource =>

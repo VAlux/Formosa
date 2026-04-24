@@ -3,6 +3,10 @@ package lang.parser
 import fastparse.*
 import fastparse.NoWhitespace.*
 import lang.*
+import lang.model.*
+import lang.model.flow.Flow.{CallableTest, FlowBinding, FlowRegion, LoopBody, StructDef}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt}
+import lang.model.test.{TestAssertion, TestStmt}
 import lang.parser.ParserShared.*
 
 import java.nio.file.Path
@@ -81,7 +85,10 @@ object Parser:
   /** Parses `src` into a [[RawProgramDef]] (no desugaring or type-validation) and also returns any `@import` paths
     * declared at the top of the file.
     */
-  private[lang] def parseRaw(src: String, sourcePath: String = "<input>"): Result[(List[ImportDirective], RawProgramDef)] =
+  private[lang] def parseRaw(
+      src: String,
+      sourcePath: String = "<input>"
+  ): Result[(List[ImportDirective], RawProgramDef)] =
     val normalised = if src.endsWith("\n") then src else src + "\n"
     val layout = scanSourceLayout(src, sourcePath)
 
@@ -144,8 +151,9 @@ object Parser:
     val imports = lines.zipWithIndex
       .dropWhile { case (line, _) => line.isBlank }
       .takeWhile { case (line, _) => line.isBlank || line.trim.startsWith("@import") }
-      .collect { case (line, idx) if line.trim.startsWith("@import") =>
-        ImportDirective(line.trim.stripPrefix("@import").trim, sourceAt(idx))
+      .collect {
+        case (line, idx) if line.trim.startsWith("@import") =>
+          ImportDirective(line.trim.stripPrefix("@import").trim, sourceAt(idx))
       }
       .toList
 
@@ -263,7 +271,11 @@ object Parser:
       case ownerPattern(ownerKind, ownerName) =>
         Diagnostic(DiagnosticDomain.parsing, message, layout.sources.callable(ownerKind, ownerName))
       case _ =>
-        Diagnostic(DiagnosticDomain.parsing, message, Some(SourceRef(path = sourcePath, line = 1, snippet = src.linesIterator.toVector.headOption)))
+        Diagnostic(
+          DiagnosticDomain.parsing,
+          message,
+          Some(SourceRef(path = sourcePath, line = 1, snippet = src.linesIterator.toVector.headOption))
+        )
 
   def collectExprCallees(expr: FlowExpr): Set[String] = expr match
     case FlowExpr.Var(_) | FlowExpr.Literal(_) => Set.empty
@@ -296,7 +308,7 @@ object Parser:
 
   def collectStmtCallees(stmt: FlowStmt): Set[String] = stmt match
     case FlowStmt.Let(FlowBinding(_, expr)) => collectExprCallees(expr)
-    case FlowStmt.Discard(expr) => collectExprCallees(expr)
+    case FlowStmt.Discard(expr)             => collectExprCallees(expr)
 
   def collectTestCallees(test: CallableTest): Set[String] =
     test.statements.flatMap {
@@ -381,7 +393,11 @@ object Parser:
       try PromptInterpolation.validateBlock(block, structs)
       catch
         case NonFatal(error) =>
-          add(DiagnosticDomain.parsing, Option(error.getMessage).getOrElse("Invalid prompt interpolation"), blockSource(block.name))
+          add(
+            DiagnosticDomain.parsing,
+            Option(error.getMessage).getOrElse("Invalid prompt interpolation"),
+            blockSource(block.name)
+          )
     }
 
     builtins.foreach { builtin =>
@@ -406,7 +422,11 @@ object Parser:
           builtinSource(builtin.name)
         )
       if builtin.declaredEffects.isEmpty then
-        add(DiagnosticDomain.parsing, s"Builtin '${builtin.name}' must declare non-empty @effects", builtinSource(builtin.name))
+        add(
+          DiagnosticDomain.parsing,
+          s"Builtin '${builtin.name}' must declare non-empty @effects",
+          builtinSource(builtin.name)
+        )
     }
 
     val blocksWithEffects = blocks.map { block =>
@@ -424,7 +444,8 @@ object Parser:
       if block.declaredEffects.exists(_ != inferredEffects) then
         add(
           DiagnosticDomain.parsing,
-          s"Block '${block.name}' declared @effects {${block.declaredEffects.map(EffectSet.render).getOrElse("")}} do not match inferred effects {${EffectSet.render(inferredEffects)}}",
+          s"Block '${block.name}' declared @effects {${block.declaredEffects.map(EffectSet.render).getOrElse("")}} do not match inferred effects {${EffectSet
+              .render(inferredEffects)}}",
           blockSource(block.name)
         )
       block.copy(inferredEffects = inferredEffects)
@@ -465,8 +486,16 @@ object Parser:
           val callErrors =
             if calleeName.equalsIgnoreCase("Main") then
               Vector(flowDiagnostic(flowName, s"Flow 'Main' cannot be called from flow '$flowName'"))
-            else if !blockMap.contains(calleeName) && !builtinMap.contains(calleeName) && !visibleFlows.contains(calleeName) then
-              Vector(flowDiagnostic(flowName, s"Unknown block, builtin, or flow '$calleeName' referenced in flow '$flowName'"))
+            else if !blockMap.contains(calleeName) && !builtinMap.contains(calleeName) && !visibleFlows.contains(
+                calleeName
+              )
+            then
+              Vector(
+                flowDiagnostic(
+                  flowName,
+                  s"Unknown block, builtin, or flow '$calleeName' referenced in flow '$flowName'"
+                )
+              )
             else Vector.empty
           callErrors ++ args.toVector.flatMap(validateExpr(_, flowName, visibleFlows, insideLoop))
         case FlowExpr.Do(region) =>
@@ -484,12 +513,14 @@ object Parser:
             defaultBranch.toVector.flatMap(validateExpr(_, flowName, visibleFlows, insideLoop))
         case FlowExpr.Yield(value) =>
           val yieldErrors =
-            if !insideLoop then Vector(flowDiagnostic(flowName, s"'yield' may only appear inside loop bodies in flow '$flowName'"))
+            if !insideLoop then
+              Vector(flowDiagnostic(flowName, s"'yield' may only appear inside loop bodies in flow '$flowName'"))
             else Vector.empty
           yieldErrors ++ validateExpr(value, flowName, visibleFlows, insideLoop = true)
         case FlowExpr.Recur(args) =>
           val recurErrors =
-            if !insideLoop then Vector(flowDiagnostic(flowName, s"'recur' may only appear inside loop bodies in flow '$flowName'"))
+            if !insideLoop then
+              Vector(flowDiagnostic(flowName, s"'recur' may only appear inside loop bodies in flow '$flowName'"))
             else Vector.empty
           recurErrors ++ args.toVector.flatMap(validateExpr(_, flowName, visibleFlows, insideLoop = true))
         case FlowExpr.Loop(bindings, body) =>
@@ -513,8 +544,9 @@ object Parser:
                 validateLoopControl(elseBranch)
             case FlowExpr.Do(region) =>
               region.statements.toVector.flatMap {
-                case FlowStmt.Let(FlowBinding(_, value)) => validateExpr(value, flowName, visibleFlows, insideLoop = true)
-                case FlowStmt.Discard(value)             => validateExpr(value, flowName, visibleFlows, insideLoop = true)
+                case FlowStmt.Let(FlowBinding(_, value)) =>
+                  validateExpr(value, flowName, visibleFlows, insideLoop = true)
+                case FlowStmt.Discard(value) => validateExpr(value, flowName, visibleFlows, insideLoop = true)
               } ++ validateLoopControl(region.result)
             case other =>
               Vector(
@@ -601,7 +633,8 @@ object Parser:
           if inferredEffects != declared then
             add(
               DiagnosticDomain.parsing,
-              s"Flow '${flow.name}' declared @effects {${EffectSet.render(declared)}} do not match inferred effects {${EffectSet.render(inferredEffects)}}",
+              s"Flow '${flow.name}' declared @effects {${EffectSet
+                  .render(declared)}} do not match inferred effects {${EffectSet.render(inferredEffects)}}",
               flowSource(flow.name)
             )
         }
@@ -617,16 +650,24 @@ object Parser:
           s"Block '${block.name}' is effectful and cannot define #### Tests in V1",
           blockSource(block.name)
         )
-      if block.tests.nonEmpty && (block.inputs.exists(port => FormosaType.containsBytes(port.tpe, structMap)) || FormosaType
+      if block.tests.nonEmpty && (block.inputs.exists(port =>
+          FormosaType.containsBytes(port.tpe, structMap)
+        ) || FormosaType
           .containsBytes(block.output.tpe, structMap))
-      then add(DiagnosticDomain.parsing, s"Block '${block.name}' tests do not support 'bytes' in V1", blockSource(block.name))
+      then
+        add(
+          DiagnosticDomain.parsing,
+          s"Block '${block.name}' tests do not support 'bytes' in V1",
+          blockSource(block.name)
+        )
       block.tests.foreach { test =>
         val callees = collectTestCallees(test)
         val invalid = callees.filter(_ != block.name)
         if invalid.nonEmpty then
           add(
             DiagnosticDomain.parsing,
-            s"Block test '${test.name}' may only call the enclosing block '${block.name}', found: ${invalid.toList.sorted.mkString(", ")}",
+            s"Block test '${test.name}' may only call the enclosing block '${block.name}', found: ${invalid.toList.sorted
+                .mkString(", ")}",
             sources.tests.get(block.name -> test.name).orElse(blockSource(block.name))
           )
       }

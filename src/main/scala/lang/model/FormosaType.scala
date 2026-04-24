@@ -1,0 +1,63 @@
+package lang.model
+
+import lang.model.flow.Flow.StructDef
+
+import scala.annotation.tailrec
+
+/** Semantic type understood by the parser, flow IR, linker, and code generators.
+  *
+  * Arrays are fixed-size and homogeneous. They render as `[element: size]` in source and are lowered to generated C
+  * wrapper typedefs so they remain assignable and returnable by value.
+  */
+enum FormosaType(name: String) derives CanEqual:
+  case Int32 extends FormosaType("int")
+  case Int64 extends FormosaType("long")
+  case Float32 extends FormosaType("float")
+  case Float64 extends FormosaType("double")
+  case String extends FormosaType("string")
+  case Bytes extends FormosaType("bytes")
+  case Bool extends FormosaType("bool")
+  case Unit extends FormosaType("unit")
+  case Named(name: String) extends FormosaType(name)
+  case Array(elementType: FormosaType, size: Int) extends FormosaType(s"[${elementType.render}: $size]")
+
+  def render: String = this.name
+
+  override def toString: String = render
+
+object FormosaType:
+  /** Builtin scalar types that can pass directly through CLI parsing and C signatures without helper typedefs. */
+  val scalarTypes: Set[FormosaType] = Set(Int32, Int64, Float32, Float64, String, Bool, Unit)
+
+  /** Returns true when a type tree only references builtin scalars or named types known in the current program. */
+  @tailrec
+  def isKnownType(tpe: FormosaType, knownNamedTypes: Set[String]): Boolean = tpe match
+    case Bytes                    => true
+    case Named(name)              => knownNamedTypes.contains(name)
+    case Array(elementType, size) => size >= 0 && isKnownType(elementType, knownNamedTypes)
+    case scalar                   => scalarTypes.contains(scalar)
+
+  /** Returns true when the type tree or any reachable named struct field uses the builtin `bytes` type. */
+  def containsBytes(
+      tpe: FormosaType,
+      structMap: Map[String, StructDef],
+      visited: Set[String] = Set.empty
+  ): Boolean = tpe match
+    case Bytes                 => true
+    case Array(elementType, _) => containsBytes(elementType, structMap, visited)
+    case Named(name) if !visited.contains(name) =>
+      structMap.get(name).exists(_.fields.exists(field => containsBytes(field.tpe, structMap, visited + name)))
+    case _ => false
+
+  /** Returns true when any of the provided types references `bytes` directly or through named structs. */
+  def containsBytes(types: Iterable[FormosaType], structMap: Map[String, StructDef]): Boolean =
+    types.exists(containsBytes(_, structMap))
+
+  /** Collects every array type nested inside a type tree, including the outer array itself. */
+  def collectArrayTypes(tpe: FormosaType): Set[FormosaType.Array] = tpe match
+    case arr @ Array(elementType, _) => collectArrayTypes(elementType) + arr
+    case _                           => Set.empty
+
+  /** Collects distinct array types referenced by a set of ports, struct fields, or inferred temporaries. */
+  def collectArrayTypes(types: Iterable[FormosaType]): Set[FormosaType.Array] =
+    types.flatMap(collectArrayTypes).toSet

@@ -1,4 +1,5 @@
-import lang.{DiagnosticDomain, FormosaType, ImportResolver, Port}
+import lang.model.FormosaType
+import lang.{DiagnosticDomain, ImportResolver, Port}
 import testsupport.TestSupport.*
 
 import java.nio.file.{Files, Path}

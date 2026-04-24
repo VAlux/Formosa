@@ -1,18 +1,13 @@
+import lang.model.flow.{FlowExpr, FlowLiteral, FlowStmt}
+import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
+import lang.model.{BlockDef, FormosaType}
 import lang.{
-  BlockDef,
   CallId,
   CallableTest,
   FieldDef,
   FlowBinding,
-  FlowExpr,
-  FlowLiteral,
-  FlowStmt,
-  FormosaType,
   Port,
-  StructDef,
-  TestAssertion,
-  TestCompareOp,
-  TestStmt
+  StructDef
 }
 import prompt.CGenerationPrompt
 

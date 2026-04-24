@@ -1,4 +1,5 @@
-import lang.{BlockDef, FormosaType, Port}
+import lang.model.{BlockDef, FormosaType, PromptTemplate}
+import lang.Port
 import versioning.cas.BlockDigests
 
 class BlockDigestsSuite extends munit.FunSuite:
@@ -28,7 +29,7 @@ class BlockDigestsSuite extends munit.FunSuite:
       inputs = List(Port("name", FormosaType.String)),
       output = Port("result", FormosaType.String),
       description = "Keep ${name} literal.",
-      promptTemplate = lang.PromptTemplate(List(lang.PromptPart.Text("Keep ${name} literal."))),
+      promptTemplate = PromptTemplate(List(lang.PromptPart.Text("Keep ${name} literal."))),
       tests = Nil
     )
 

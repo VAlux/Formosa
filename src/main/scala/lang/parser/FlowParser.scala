@@ -3,6 +3,9 @@ package lang.parser
 import fastparse.*
 import fastparse.NoWhitespace.*
 import lang.*
+import lang.model.{EffectSet, FormosaType, Port}
+import lang.model.flow.Flow.{CallId, FlowBinding, FlowRegion, LoopBinding, LoopBody, MatchArm}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt}
 import lang.parser.ParserShared.*
 
 private[lang] object FlowParser:
@@ -451,8 +454,7 @@ private[lang] object FlowParser:
           val (bodyExpr, afterBody) = parseBranchExpr(bodyHeader, line.indent, idx + 1)
           defaultBranch = Some(bodyExpr)
           idx = afterBody
-        else
-          syntaxError(line, s"Expected case/default arm in match body, found '${line.content}'")
+        else syntaxError(line, s"Expected case/default arm in match body, found '${line.content}'")
       if cases.isEmpty then sys.error(s"Flow '$name' match expression requires at least one case")
       (RawFlowExpr.Match(scrutineeExpr, cases, defaultBranch), idx)
 

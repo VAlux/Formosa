@@ -2,9 +2,9 @@ package lang.parser
 
 import fastparse.*
 import fastparse.NoWhitespace.*
+import lang.model.{BlockDef, FormosaType, Port, PromptTemplate}
 import lang.parser.CallableParserSupport.*
 import lang.parser.ParserShared.*
-import lang.{BlockDef, FormosaType, Port, PromptTemplate}
 
 private[lang] object BlockParser:
 
@@ -19,7 +19,8 @@ private[lang] object BlockParser:
         val (desc, tests) = TestParser.parseCallableSection("Block", name, section, allowTests = true)
         val promptTemplate =
           try PromptTemplate.parse(desc)
-          catch case e: RuntimeException => sys.error(s"Block '$name' has invalid prompt interpolation: ${e.getMessage}")
+          catch
+            case e: RuntimeException => sys.error(s"Block '$name' has invalid prompt interpolation: ${e.getMessage}")
         BlockDef(
           name = name,
           inputs = inputs,
@@ -52,7 +53,9 @@ private[lang] object BlockParser:
         val (desc, _) = TestParser.parseCallableSection("Effect block", name, section, allowTests = false)
         val promptTemplate =
           try PromptTemplate.parse(desc)
-          catch case e: RuntimeException => sys.error(s"Effect block '$name' has invalid prompt interpolation: ${e.getMessage}")
+          catch
+            case e: RuntimeException =>
+              sys.error(s"Effect block '$name' has invalid prompt interpolation: ${e.getMessage}")
         BlockDef(
           name = name,
           inputs = inputs,

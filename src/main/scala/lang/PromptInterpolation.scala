@@ -1,7 +1,30 @@
 package lang
 
-object PromptInterpolation:
+import lang.model.flow.Flow.{CallableTest, FlowBinding, StructDef}
+import lang.model.flow.{FlowExpr, FlowLiteral, FlowStmt}
+import lang.model.test.{TestAssertion, TestStmt}
+import lang.model.{BlockDef, FormosaType}
 
+import scala.collection.mutable
+
+enum InterpPathSegment derives CanEqual:
+  case Field(name: String)
+  case Index(value: Int)
+
+enum PromptPart derives CanEqual:
+  case Text(value: String)
+  case Interpolation(path: InterpPath)
+
+final case class InterpPath(rootInput: String, segments: List[InterpPathSegment] = Nil) derives CanEqual:
+  def render: String =
+    segments.foldLeft(rootInput) {
+      case (acc, InterpPathSegment.Field(name))  => s"$acc.$name"
+      case (acc, InterpPathSegment.Index(value)) => s"$acc[$value]"
+    }
+
+  def canonical: String = render
+
+object PromptInterpolation:
   def validateBlock(block: BlockDef, structs: List[StructDef] = Nil): Unit =
     val inputTypes = block.inputs.map(port => port.name -> port.tpe).toMap
     val structMap = structs.map(struct => struct.name -> struct).toMap
@@ -16,18 +39,16 @@ object PromptInterpolation:
     val inputTypes = block.inputs.map(port => port.name -> port.tpe).toMap
     val structMap = structs.map(struct => struct.name -> struct).toMap
     val exampleInputs = findExampleInputs(block)
-    block.effectivePromptTemplate.parts
-      .map {
-        case PromptPart.Text(value) => value
-        case PromptPart.Interpolation(path) =>
-          val resolvedType = resolvePathType(path, inputTypes, structMap, Some(block.name))
-          exampleInputs
-            .get(path.rootInput)
-            .flatMap(resolveConcretePath(_, path.segments))
-            .map(renderConcreteValue(_, resolvedType, structMap))
-            .getOrElse(renderValue(resolvedType, path.render, structMap))
-      }
-      .mkString
+    block.effectivePromptTemplate.parts.map {
+      case PromptPart.Text(value) => value
+      case PromptPart.Interpolation(path) =>
+        val resolvedType = resolvePathType(path, inputTypes, structMap, Some(block.name))
+        exampleInputs
+          .get(path.rootInput)
+          .flatMap(resolveConcretePath(_, path.segments))
+          .map(renderConcreteValue(_, resolvedType, structMap))
+          .getOrElse(renderValue(resolvedType, path.render, structMap))
+    }.mkString
 
   private def resolvePathType(
       path: InterpPath,
@@ -60,7 +81,8 @@ object PromptInterpolation:
 
   private def renderValue(tpe: FormosaType, path: String, structMap: Map[String, StructDef]): String = tpe match
     case FormosaType.Named(structName) =>
-      val structDef = structMap.getOrElse(structName, sys.error(s"Unknown struct '$structName' in prompt interpolation"))
+      val structDef =
+        structMap.getOrElse(structName, sys.error(s"Unknown struct '$structName' in prompt interpolation"))
       structDef.fields
         .map(field => s""""${field.name}": ${renderValue(field.tpe, s"$path.${field.name}", structMap)}""")
         .mkString("{", ", ", "}")
@@ -76,7 +98,7 @@ object PromptInterpolation:
       .getOrElse(Map.empty)
 
   private def extractExampleInputs(block: BlockDef, test: CallableTest): Option[Map[String, FlowExpr]] =
-    val env = collection.mutable.Map.empty[String, FlowExpr]
+    val env = mutable.Map.empty[String, FlowExpr]
 
     test.statements.iterator.collectFirst(Function.unlift {
       case TestStmt.Flow(FlowStmt.Let(FlowBinding(name, expr))) =>
@@ -95,7 +117,7 @@ object PromptInterpolation:
     })
 
   private def findInvocationArgs(name: String, assertion: TestAssertion): Option[List[FlowExpr]] = assertion match
-    case TestAssertion.Bool(expr)             => findInvocationArgs(name, expr)
+    case TestAssertion.Bool(expr)           => findInvocationArgs(name, expr)
     case TestAssertion.Compare(lhs, _, rhs) => findInvocationArgs(name, lhs).orElse(findInvocationArgs(name, rhs))
 
   private def findInvocationArgs(name: String, expr: FlowExpr): Option[List[FlowExpr]] = expr match
@@ -106,7 +128,9 @@ object PromptInterpolation:
     case FlowExpr.Field(target, _) =>
       findInvocationArgs(name, target)
     case FlowExpr.StructLiteral(fields) =>
-      fields.iterator.map { case (_, value) => findInvocationArgs(name, value) }.collectFirst { case Some(found) => found }
+      fields.iterator.map { case (_, value) => findInvocationArgs(name, value) }.collectFirst { case Some(found) =>
+        found
+      }
     case FlowExpr.ArrayLiteral(items) =>
       items.iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
     case FlowExpr.Index(target, index) =>
@@ -121,7 +145,9 @@ object PromptInterpolation:
         .orElse(findInvocationArgs(name, elseBranch))
     case FlowExpr.Match(scrutinee, cases, defaultBranch, _) =>
       findInvocationArgs(name, scrutinee)
-        .orElse(cases.iterator.map(arm => findInvocationArgs(name, arm.body)).collectFirst { case Some(found) => found })
+        .orElse(cases.iterator.map(arm => findInvocationArgs(name, arm.body)).collectFirst { case Some(found) =>
+          found
+        })
         .orElse(defaultBranch.flatMap(findInvocationArgs(name, _)))
     case FlowExpr.Do(region) =>
       region.statements.iterator
@@ -198,11 +224,12 @@ object PromptInterpolation:
       case (FlowExpr.Literal(FlowLiteral.Int64(value)), FormosaType.Int64)     => value.toString
       case (FlowExpr.Literal(FlowLiteral.Float32(value)), FormosaType.Float32) => value.toString
       case (FlowExpr.Literal(FlowLiteral.Float64(value)), FormosaType.Float64) => value.toString
-      case (FlowExpr.Literal(FlowLiteral.Str(value)), FormosaType.String)       => s""""${escapePromptString(value)}""""
-      case (FlowExpr.Literal(FlowLiteral.Bool(value)), FormosaType.Bool)        => value.toString
-      case (FlowExpr.Literal(FlowLiteral.Unit), FormosaType.Unit)               => "unit"
+      case (FlowExpr.Literal(FlowLiteral.Str(value)), FormosaType.String)      => s""""${escapePromptString(value)}""""
+      case (FlowExpr.Literal(FlowLiteral.Bool(value)), FormosaType.Bool)       => value.toString
+      case (FlowExpr.Literal(FlowLiteral.Unit), FormosaType.Unit)              => "unit"
       case (FlowExpr.StructLiteral(fields), FormosaType.Named(structName)) =>
-        val structDef = structMap.getOrElse(structName, sys.error(s"Unknown struct '$structName' in prompt interpolation"))
+        val structDef =
+          structMap.getOrElse(structName, sys.error(s"Unknown struct '$structName' in prompt interpolation"))
         structDef.fields
           .map { field =>
             val value = fields.find(_._1 == field.name).map(_._2).getOrElse(sys.error(s"Missing field '${field.name}'"))

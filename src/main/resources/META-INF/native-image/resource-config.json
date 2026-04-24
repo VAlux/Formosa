@@ -10,10 +10,6 @@
     "pattern":"\\QMETA-INF/services/java.time.zone.ZoneRulesProvider\\E"
   }, {
     "pattern":"java.base:\\Qjdk/internal/icu/impl/data/icudt72b/nfc.nrm\\E"
-  }, {
-    "pattern":"runtime/providers/.*"
-  }, {
-    "pattern":"stdlib/.*"
   }]},
   "bundles":[]
 }

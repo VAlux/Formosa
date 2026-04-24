@@ -1,6 +1,7 @@
 package prompt
 
-import lang.{BlockDef, StructDef}
+import lang.model.BlockDef
+import lang.model.flow.Flow.StructDef
 
 trait FormosaPrompt:
   def renderSystem: String

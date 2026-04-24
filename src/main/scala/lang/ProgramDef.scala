@@ -1,0 +1,19 @@
+package lang
+
+import lang.model.*
+import lang.model.flow.*
+import lang.model.flow.Flow.StructDef
+
+/** Complete parsed and normalized program model.
+  *
+  * `flows` is the source-facing structured AST and is the default representation for developer-facing inspection.
+  * `orderedFlows` is the ANF-like semantic/codegen IR used by code generation.
+  */
+final case class ProgramDef(
+    structs: List[StructDef] = Nil,
+    blocks: List[BlockDef],
+    builtins: List[BuiltinDef] = Nil,
+    flows: List[Flow] = Nil,
+    orderedFlows: List[OrderedFlow] = Nil,
+    sources: ProgramSources = ProgramSources.empty
+)

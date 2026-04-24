@@ -2,10 +2,14 @@ package lang.compiler
 
 import entrypoint.Core
 import lang.*
+import lang.model.Block
+import lang.model.flow.OrderedFlow
 import lang.parser.Parser
 import lang.source.SourceTemplateEngine
 import logging.Logger
 import prompt.CGenerationPrompt
+
+import scala.collection.mutable
 
 object TestRunner:
   def run(core: Core)(program: ProgramDef): Result[Unit] =
@@ -27,8 +31,8 @@ object TestRunner:
         if rootFlow.effectiveEffects.nonEmpty then
           sys.error(s"Flow '${rootFlow.name}' is effectful and cannot define #### Tests in V1")
 
-        val reachableFlows = collection.mutable.LinkedHashMap.empty[String, OrderedFlow]
-        val crystallizedBlocks = collection.mutable.LinkedHashMap.empty[String, Block]
+        val reachableFlows = mutable.LinkedHashMap.empty[String, OrderedFlow]
+        val crystallizedBlocks = mutable.LinkedHashMap.empty[String, Block]
 
         def loadBlock(blockName: String): Unit =
           crystallizedBlocks
