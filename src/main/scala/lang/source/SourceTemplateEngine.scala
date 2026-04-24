@@ -274,21 +274,21 @@ object SourceTemplateEngine:
         Nil
       case FormosaType.Bytes =>
         List(
-          "{",
-          s"""  printf("{\\"len\\": %lld, \\"data\\": [", (long long)($src).len);""",
-          s"  for (int64_t __fm_bytes_idx = 0; __fm_bytes_idx < ($src).len; ++__fm_bytes_idx) {",
-          """    if (__fm_bytes_idx > 0) printf(", ");""",
-          s"""    printf("%u", (unsigned int)(unsigned char)($src).data[__fm_bytes_idx]);""",
-          "  }",
-          """  printf("]}");""",
-          "}"
+          s"""|{
+              |  printf("{\"len\": %lld, \"data\": [", (long long)($src).len);
+              |  for (int64_t __fm_bytes_idx = 0; __fm_bytes_idx < ($src).len; ++__fm_bytes_idx) {
+              |    if (__fm_bytes_idx > 0) printf(", ");
+              |    printf("%u", (unsigned int)(unsigned char)($src).data[__fm_bytes_idx]);
+              |  }
+              |  printf("]}");
+              |}""".stripMargin
         )
       case named @ FormosaType.Named(name) if structMap.contains(name) =>
         val sd = structMap(name)
         val prefix = List("""printf("{");""")
         val fieldLines = sd.fields.zipWithIndex.flatMap { case (field, idx) =>
           val sep = if idx == 0 then "" else ", "
-          List(s"""printf("$sep\\"${field.name}\\": ");""") ++ renderValue(field.tpe, s"$src.${field.name}")
+          List(s"""printf("$sep\"${field.name}\": ");""") ++ renderValue(field.tpe, s"$src.${field.name}")
         }
         prefix ++ fieldLines ++ List("""printf("}");""")
       case arrayType: FormosaType.Array =>
