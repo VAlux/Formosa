@@ -649,16 +649,6 @@ object Parser:
           None
     }
 
-    val normalizedFlows = orderedFlows
-      .foldLeft((List.empty[NormalizedFlow], Map.empty[String, OrderedFlow])) { case ((acc, seen), orderedFlow) =>
-        FlowNormalizer.lower(orderedFlow, blockMap, seen, flowSource(orderedFlow.name)) match
-          case Right(lowered) =>
-            (acc :+ lowered, seen + (orderedFlow.name -> orderedFlow))
-          case Left(_) =>
-            (acc, seen)
-      }
-      ._1
-
     flowsWithEffects.foreach { f =>
       f.inputs.foreach { p =>
         if p.tpe == FormosaType.Unit then
@@ -678,7 +668,7 @@ object Parser:
 
     Result.fromDiagnostics(
       diagnostics.toList,
-      ProgramDef(structs, blocksWithEffects, builtins, flowsWithEffects, orderedFlows, normalizedFlows, sources)
+      ProgramDef(structs, blocksWithEffects, builtins, flowsWithEffects, orderedFlows, sources)
     )
 
   def parseProgramDef(file: Path): Result[ProgramDef] =

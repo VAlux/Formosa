@@ -502,8 +502,7 @@ final case class OrderedRegion(statements: List[OrderedStmt], result: OrderedVal
 /** Ordered ANF-style flow IR used as the semantic/codegen boundary.
   *
   * This representation is the primary compiler input for structured C generation. It makes evaluation order explicit,
-  * keeps only atoms in nested positions, and retains structured `if`/`loop` regions instead of flattening them into the
-  * legacy wire graph.
+  * keeps only atoms in nested positions, and retains structured `if`/`loop` regions directly.
   */
 final case class OrderedFlow(
     name: String,
@@ -605,117 +604,6 @@ object OrderedFlow:
            |$body
            |)""".stripMargin
 
-/** Identity of one concrete callee invocation in the compatibility wire IR.
-  *
-  * The optional [[CallId]] prevents repeated calls to the same block/flow from collapsing into one wire variable.
-  */
-final case class InvocationRef(callee: String, callId: Option[CallId] = None)
-
-/** Endpoint in the legacy wire compatibility representation. */
-sealed trait Endpoint:
-  val owner: String
-  val port: String
-
-object Endpoint:
-  /** External flow input endpoint. */
-  final case class In(port: String) extends Endpoint { override val owner = "IN" }
-
-  /** External flow output endpoint. */
-  final case class Out(port: String) extends Endpoint { override val owner = "OUT" }
-
-  /** Literal value endpoint used when lowering expression literals to the wire subset. */
-  final case class Const(value: FlowLiteral) extends Endpoint {
-    override val owner = "CONST"
-    override val port = value.toString
-  }
-
-  /** Struct literal endpoint used by the compatibility path for straight-line struct construction. */
-  final case class Struct(fields: List[(String, Endpoint)]) extends Endpoint {
-    override val owner = "STRUCT"
-    override val port: String = fields.map(_._1).mkString("{", ",", "}")
-  }
-
-  /** Array literal endpoint used by the compatibility path for straight-line array construction. */
-  final case class Array(items: List[Endpoint]) extends Endpoint {
-    override val owner: String = "ARRAY"
-    override val port: String = items.length.toString
-  }
-
-  /** Field projection endpoint used by the compatibility path for straight-line struct access. */
-  final case class Field(target: Endpoint, name: String) extends Endpoint {
-    override val owner = "FIELD"
-    override val port: String = name
-  }
-
-  /** Zero-based array indexing endpoint used by the compatibility path for straight-line array access. */
-  final case class Index(target: Endpoint, index: Endpoint) extends Endpoint {
-    override val owner = "INDEX"
-    override val port = "[]"
-  }
-
-  /** Block or sub-flow port endpoint for one concrete invocation. */
-  final case class Block(owner: String, port: String, callId: Option[CallId] = None) extends Endpoint
-
-/** Directed connection in the legacy wire compatibility representation. */
-final case class Wire(from: Endpoint, to: Endpoint)
-
-/** Legacy wire compatibility IR used for simple straight-line flows and debug output.
-  *
-  * Structured C generation now consumes [[OrderedFlow]]. This wire form remains useful as a compatibility artifact for
-  * the original DAG subset, deterministic invocation-order tests, and inspection of how simple expression flows flatten
-  * to wires.
-  */
-final case class NormalizedFlow(
-    name: String,
-    inputs: List[Port], // external flow inputs (IN.*)
-    output: Port, // external flow output (OUT.*)
-    wires: List[Wire]
-)
-
-object NormalizedFlow:
-  /** Returns the names of all blocks and sub-flows referenced as callees in the flow's wires. */
-  def getCalleeNames(flow: NormalizedFlow): Set[String] =
-    flow.wires.flatMap { case Wire(from, to) =>
-      endpointInvocations(from).map(_.callee) ++ endpointInvocations(to).map(_.callee)
-    }.toSet
-
-  /** Returns invocation identities in first-seen order.
-    *
-    * Multiple calls to the same callee must remain distinct once the normalized IR carries call-site identity.
-    */
-  def getInvocations(flow: NormalizedFlow): List[InvocationRef] =
-    flow.wires.flatMap { case Wire(from, to) => endpointInvocations(from) ++ endpointInvocations(to) }.distinct
-
-  private def endpointInvocations(endpoint: Endpoint): List[InvocationRef] = endpoint match
-    case Endpoint.Block(name, _, callId) => List(InvocationRef(name, callId))
-    case Endpoint.Struct(fields)         => fields.flatMap { case (_, value) => endpointInvocations(value) }
-    case Endpoint.Field(target, _)       => endpointInvocations(target)
-    case Endpoint.Array(items)           => items.flatMap(endpointInvocations)
-    case Endpoint.Index(target, index)   => endpointInvocations(target) ++ endpointInvocations(index)
-    case _                               => Nil
-
-  private def showEndpoint(endpoint: Endpoint): String = endpoint match
-    case Endpoint.In(port)     => s"IN.$port"
-    case Endpoint.Out(port)    => s"OUT.$port"
-    case Endpoint.Const(value) => s"CONST.$value"
-    case Endpoint.Struct(fields) =>
-      fields.map { case (name, value) => s"$name = ${showEndpoint(value)}" }.mkString("{ ", ", ", " }")
-    case Endpoint.Block(owner, port, _) => s"$owner.$port"
-    case Endpoint.Field(target, name)   => s"${showEndpoint(target)}.$name"
-    case Endpoint.Array(items)          => items.map(showEndpoint).mkString("[", ", ", "]")
-    case Endpoint.Index(target, index)  => s"${showEndpoint(target)}[${showEndpoint(index)}]"
-
-  given Show[NormalizedFlow] with
-    extension (flow: NormalizedFlow)
-      override def show(): String =
-        s"""FlowDef(
-           |  name=${flow.name},
-           |  inputs=${flow.inputs},
-           |  output=${flow.output},
-           |  wires=
-           |${flow.wires.map(w => s"\t\t${showEndpoint(w.from)} -> ${showEndpoint(w.to)}").mkString("\n")}
-           |)""".stripMargin
-
 /** Named field in a Formosa struct declaration. */
 final case class FieldDef(name: String, tpe: FormosaType)
 
@@ -760,8 +648,7 @@ object BuiltinDef:
 /** Complete parsed and normalized program model.
   *
   * `flows` is the source-facing structured AST and is the default representation for developer-facing inspection.
-  * `orderedFlows` is the ANF-like semantic/codegen IR. `normalizedFlows` is the legacy wire compatibility artifact for
-  * simple straight-line flows and debugging.
+  * `orderedFlows` is the ANF-like semantic/codegen IR used by code generation.
   */
 final case class ProgramDef(
     structs: List[StructDef] = Nil,
@@ -769,6 +656,5 @@ final case class ProgramDef(
     builtins: List[BuiltinDef] = Nil,
     flows: List[Flow] = Nil,
     orderedFlows: List[OrderedFlow] = Nil,
-    normalizedFlows: List[NormalizedFlow] = Nil,
     sources: ProgramSources = ProgramSources.empty
 )

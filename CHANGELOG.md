@@ -2,6 +2,35 @@
 
 ## 2026-04-24
 
+### Removed legacy normalized-wire compatibility IR in favor of ordered flows only
+
+Formosa no longer carries the pre-launch compatibility layer that lowered ordered flows into the older normalized wire
+representation. Parsing and code generation now keep `OrderedFlow` as the single flow IR boundary, and parser
+regression coverage has been rewritten to assert ordered-flow semantics directly instead of the removed compatibility
+artifact.
+
+#### Changed
+- `src/main/scala/lang/FlowNormalizer.scala` — removed the ordered-flow to normalized-wire lowering path entirely
+- `src/main/scala/lang/FormosaProgramModel.scala` — removed `NormalizedFlow`, `Endpoint`, `Wire`, and `ProgramDef.normalizedFlows`
+- `src/main/scala/lang/parser/Parser.scala` and `src/main/scala/entrypoint/Main.scala` — stopped producing and logging the removed compatibility IR
+- `src/main/scala/lang/source/SourceTemplateEngine.scala` and `src/main/scala/lang/compiler/Linker.scala` — removed dead normalized-flow backend helpers that were no longer on the production path
+- `src/test/scala/ParserSuite.scala` — rewrote parser regressions to assert `OrderedFlow` structure and call identity directly
+
+#### Fixed
+- legacy compatibility-only code paths no longer mask the actual structured-flow pipeline used for parsing and code generation
+- newer structured constructs such as `if`, `match`, and `loop` are no longer described or tested through a removed fallback IR
+
+#### Verification
+```bash
+sbt compile
+# Passed
+
+sbt "testOnly ParserSuite"
+# Blocked by unrelated test-compile errors in src/test/scala/entrypoint/MainSuite.scala
+```
+
+## 2026-04-24
+
 ### Unified diagnostic reporting across parse, import, compile, link, test, and CLI execution
 
 Formosa now routes source-pipeline failures through a shared diagnostic model instead of relying on uncaught runtime

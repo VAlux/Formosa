@@ -160,8 +160,6 @@ object Main:
       if program.flows.nonEmpty then
         program.flows.foreach(flow => Logger.info("parse", flow.show()))
         program.orderedFlows.foreach(flow => Logger.debug("parse-anf", flow.show()))
-        program.normalizedFlows.foreach(flow => Logger.debug("parse-ir", flow.show()))
-      else program.normalizedFlows.foreach(flow => Logger.info("parse", flow.show()))
     }
 
   private def bundleStdlib(core: Core)(): Result[Unit] =

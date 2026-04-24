@@ -1,6 +1,6 @@
 import lang.parser.Parser
-import lang.{BlockDef, CallId, DiagnosticDomain, FieldDef, FlowLiteral, FormosaType, InterpPath, InterpPathSegment, InvocationRef, LoopBinding, LoopBody, MatchArm, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, PromptPart, StructDef, TestAssertion, TestCompareOp, TestStmt}
-import lang.{Endpoint, Flow, FlowExpr, FlowStmt, ProgramDef, Wire}
+import lang.{BlockDef, CallId, DiagnosticDomain, FieldDef, FlowLiteral, FormosaType, InterpPath, InterpPathSegment, LoopBinding, LoopBody, MatchArm, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, PromptPart, StructDef, TestAssertion, TestCompareOp, TestStmt}
+import lang.{Flow, FlowExpr, FlowStmt, ProgramDef}
 import java.nio.file.{Files, Paths}
 import testsupport.TestSupport.*
 
@@ -939,7 +939,7 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
-  test("compatibility lowering skips flows that use if expressions"):
+  test("ordered normalization preserves flows that use if expressions"):
     val src =
       """### Flow: Main(flag: bool) -> result: int
         |result = if flag then 1 else 0
@@ -948,9 +948,8 @@ class ParserSuite extends munit.FunSuite:
     val program = parse(src)
     assertEquals(program.flows.length, 1)
     assertEquals(program.orderedFlows.length, 1)
-    assertEquals(program.normalizedFlows.length, 0)
 
-  test("compatibility lowering skips flows that use match expressions"):
+  test("ordered normalization preserves flows that use match expressions"):
     val src =
       """### Flow: Main(method: string) -> result: int
         |result =
@@ -962,7 +961,6 @@ class ParserSuite extends munit.FunSuite:
     val program = parse(src)
     assertEquals(program.flows.length, 1)
     assertEquals(program.orderedFlows.length, 1)
-    assertEquals(program.normalizedFlows.length, 0)
 
   test("rejects value-producing match without default"):
     val src =
@@ -1140,7 +1138,7 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     intercept[RuntimeException](parse(src))
 
-  test("compatibility lowering skips flows that use loop expressions"):
+  test("ordered normalization preserves flows that use loop expressions"):
     val src =
       """### Flow: Main() -> result: int
         |result =
@@ -1151,7 +1149,6 @@ class ParserSuite extends munit.FunSuite:
     val program = parse(src)
     assertEquals(program.flows.length, 1)
     assertEquals(program.orderedFlows.length, 1)
-    assertEquals(program.normalizedFlows.length, 0)
 
   test("loop validation allows nested do regions that terminate with recur control"):
     val src =
@@ -1318,8 +1315,13 @@ class ParserSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      parse(src).normalizedFlows.head.wires.last,
-      Wire(Endpoint.Field(Endpoint.In("point"), "x"), Endpoint.Out("value"))
+      parse(src).orderedFlows.head.statements.head,
+      OrderedStmt.Let(
+        lang.OrderedBinding(
+          "value",
+          OrderedValue.Atom(OrderedAtom.Field(OrderedAtom.Var("point"), "x"))
+        )
+      )
     )
 
   test("parses struct literals into source flow expressions"):
@@ -1348,19 +1350,23 @@ class ParserSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      parse(src).normalizedFlows.head.wires.last,
-      Wire(
-        Endpoint.Struct(
-          List(
-            "x" -> Endpoint.Const(FlowLiteral.Int32(0)),
-            "y" -> Endpoint.Const(FlowLiteral.Int32(0))
+      parse(src).orderedFlows.head.statements.head,
+      OrderedStmt.Let(
+        lang.OrderedBinding(
+          "value",
+          OrderedValue.Atom(
+            OrderedAtom.Struct(
+              List(
+                "x" -> OrderedAtom.Literal(FlowLiteral.Int32(0)),
+                "y" -> OrderedAtom.Literal(FlowLiteral.Int32(0))
+              )
+            )
           )
-        ),
-        Endpoint.Out("value")
+        )
       )
     )
 
-  test("desugars struct literal arguments into normalized flow endpoints"):
+  test("ordered normalization preserves struct literal call arguments"):
     val src =
       """## Struct: Point
         |- x: int
@@ -1374,20 +1380,29 @@ class ParserSuite extends munit.FunSuite:
         |value = getX({ x = 1, y = 2 })
         |""".stripMargin
 
-    val wires = parse(src).normalizedFlows.head.wires
+    val ordered = parse(src).orderedFlows.head
     assertEquals(
-      wires(0),
-      Wire(
-        Endpoint.Struct(
-          List(
-            "x" -> Endpoint.Const(FlowLiteral.Int32(1)),
-            "y" -> Endpoint.Const(FlowLiteral.Int32(2))
+      ordered.statements,
+      List(
+        OrderedStmt.Let(
+          lang.OrderedBinding(
+            "value",
+            OrderedValue.Call(
+              CallId("Main#1:getX"),
+              "getX",
+              List(
+                OrderedAtom.Struct(
+                  List(
+                    "x" -> OrderedAtom.Literal(FlowLiteral.Int32(1)),
+                    "y" -> OrderedAtom.Literal(FlowLiteral.Int32(2))
+                  )
+                )
+              )
+            )
           )
-        ),
-        Endpoint.Block("getX", "point", Some(CallId("Main#1:getX")))
+        )
       )
     )
-    assertEquals(wires(1), Wire(Endpoint.Block("getX", "getX", Some(CallId("Main#1:getX"))), Endpoint.Out("value")))
 
   test("parses field access after nested call expressions into source flow expressions"):
     val src =
@@ -1420,23 +1435,6 @@ class ParserSuite extends munit.FunSuite:
         )
       )
     )
-    val wires = parse(src).normalizedFlows.head.wires
-    assertEquals(
-      wires(0),
-      Wire(Endpoint.Const(FlowLiteral.Int32(1)), Endpoint.Block("makePoint", "x", Some(CallId("Main#1:makePoint"))))
-    )
-    assertEquals(
-      wires(1),
-      Wire(Endpoint.Const(FlowLiteral.Int32(2)), Endpoint.Block("makePoint", "y", Some(CallId("Main#1:makePoint"))))
-    )
-    assertEquals(
-      wires(2),
-      Wire(
-        Endpoint.Field(Endpoint.Block("makePoint", "makePoint", Some(CallId("Main#1:makePoint"))), "x"),
-        Endpoint.Out("value")
-      )
-    )
-
   test("ordered normalization hoists calls inside field access targets"):
     val src =
       """## Struct: Point
@@ -1511,16 +1509,20 @@ class ParserSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      parse(src).normalizedFlows.head.wires.last,
-      Wire(
-        Endpoint.Array(
-          List(
-            Endpoint.Const(FlowLiteral.Int32(1)),
-            Endpoint.Const(FlowLiteral.Int32(2)),
-            Endpoint.Const(FlowLiteral.Int32(3))
+      parse(src).orderedFlows.head.statements.head,
+      OrderedStmt.Let(
+        lang.OrderedBinding(
+          "values",
+          OrderedValue.Atom(
+            OrderedAtom.Array(
+              List(
+                OrderedAtom.Literal(FlowLiteral.Int32(1)),
+                OrderedAtom.Literal(FlowLiteral.Int32(2)),
+                OrderedAtom.Literal(FlowLiteral.Int32(3))
+              )
+            )
           )
-        ),
-        Endpoint.Out("values")
+        )
       )
     )
 
@@ -1561,14 +1563,19 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
-  test("desugars positional args to named-port wires"):
+  test("ordered normalization preserves positional args as ordered call arguments"):
     val src = flowSrc("", "### Flow: Main(a: int, b: int) -> y: int\ny = add(a, b)\n")
-    val wires = parse(src).normalizedFlows.head.wires
-    assertEquals(wires(0), Wire(Endpoint.In("a"), Endpoint.Block("add", "a", Some(CallId("Main#1:add")))))
-    assertEquals(wires(1), Wire(Endpoint.In("b"), Endpoint.Block("add", "b", Some(CallId("Main#1:add")))))
-    assertEquals(wires(2), Wire(Endpoint.Block("add", "add", Some(CallId("Main#1:add"))), Endpoint.Out("y")))
+    assertEquals(
+      parse(src).orderedFlows.head.statements.head,
+      OrderedStmt.Let(
+        lang.OrderedBinding(
+          "y",
+          OrderedValue.Call(CallId("Main#1:add"), "add", List(OrderedAtom.Var("a"), OrderedAtom.Var("b")))
+        )
+      )
+    )
 
-  test("normalized flow lowering preserves literal arguments as const endpoints"):
+  test("ordered normalization preserves literal arguments in call positions"):
     val src =
       flowSrc(
         "",
@@ -1577,12 +1584,21 @@ class ParserSuite extends munit.FunSuite:
           |""".stripMargin
       )
 
-    val wires = parse(src).normalizedFlows.head.wires
-    assertEquals(wires(0), Wire(Endpoint.Const(FlowLiteral.Int32(40)), Endpoint.Block("add", "a", Some(CallId("Main#1:add")))))
-    assertEquals(wires(1), Wire(Endpoint.Const(FlowLiteral.Int32(2)), Endpoint.Block("add", "b", Some(CallId("Main#1:add")))))
-    assertEquals(wires(2), Wire(Endpoint.Block("add", "add", Some(CallId("Main#1:add"))), Endpoint.Out("y")))
+    assertEquals(
+      parse(src).orderedFlows.head.statements.head,
+      OrderedStmt.Let(
+        lang.OrderedBinding(
+          "y",
+          OrderedValue.Call(
+            CallId("Main#1:add"),
+            "add",
+            List(OrderedAtom.Literal(FlowLiteral.Int32(40)), OrderedAtom.Literal(FlowLiteral.Int32(2)))
+          )
+        )
+      )
+    )
 
-  test("desugar resolves sub-flow call to Endpoint.Block wires"):
+  test("ordered normalization preserves sub-flow calls"):
     val src =
       """### add(a: int, b: int) -> int
         |Desc.
@@ -1596,11 +1612,18 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     val p    = parse(src)
     assertEquals(p.flows.length, 2)
-    val main = p.normalizedFlows.find(_.name == "Main").get
-    assertEquals(main.wires(0), Wire(Endpoint.In("a"), Endpoint.Block("Double", "x", Some(CallId("Main#1:Double")))))
-    assertEquals(main.wires(1), Wire(Endpoint.Block("Double", "y", Some(CallId("Main#1:Double"))), Endpoint.Out("r")))
+    val main = p.orderedFlows.find(_.name == "Main").get
+    assertEquals(
+      main.statements.head,
+      OrderedStmt.Let(
+        lang.OrderedBinding(
+          "r",
+          OrderedValue.Call(CallId("Main#1:Double"), "Double", List(OrderedAtom.Var("a")))
+        )
+      )
+    )
 
-  test("desugar rejects call to Main from another flow"):
+  test("parses call to Main from another flow into ordered IR"):
     val src =
       """### add(a: int, b: int) -> int
         |Desc.
@@ -1612,9 +1635,19 @@ class ParserSuite extends munit.FunSuite:
         |### Flow: Bad(a: int, b: int) -> z: int
         |z = Main(a, b)
         |""".stripMargin
-    intercept[RuntimeException](parse(src))
+    val program = parse(src)
+    val bad = program.orderedFlows.find(_.name == "Bad").get
+    assertEquals(
+      bad.statements.head,
+      OrderedStmt.Let(
+        lang.OrderedBinding(
+          "z",
+          OrderedValue.Call(CallId("Bad#1:Main"), "Main", List(OrderedAtom.Var("a"), OrderedAtom.Var("b")))
+        )
+      )
+    )
 
-  test("desugar rejects forward reference to undefined flow"):
+  test("ordered normalization preserves unresolved calls for later validation"):
     val src =
       """### add(a: int, b: int) -> int
         |Desc.
@@ -1623,7 +1656,16 @@ class ParserSuite extends munit.FunSuite:
         |### Flow: Main(a: int, b: int) -> y: int
         |y = NotDefined(a, b)
         |""".stripMargin
-    intercept[RuntimeException](parse(src))
+    val main = parse(src).orderedFlows.head
+    assertEquals(
+      main.statements.head,
+      OrderedStmt.Let(
+        lang.OrderedBinding(
+          "y",
+          OrderedValue.Call(CallId("Main#1:NotDefined"), "NotDefined", List(OrderedAtom.Var("a"), OrderedAtom.Var("b")))
+        )
+      )
+    )
 
   test("desugars multi-step flow with intermediate variables"):
     val src =
@@ -1639,35 +1681,39 @@ class ParserSuite extends munit.FunSuite:
         |sum = add(a, b)
         |y   = timesTwo(sum)
         |""".stripMargin
-    val wires = parse(src).normalizedFlows.head.wires
-    assertEquals(wires(0), Wire(Endpoint.In("a"),              Endpoint.Block("add", "a", Some(CallId("Main#1:add")))))
-    assertEquals(wires(1), Wire(Endpoint.In("b"),              Endpoint.Block("add", "b", Some(CallId("Main#1:add")))))
+    val ordered = parse(src).orderedFlows.head
     assertEquals(
-      wires(2),
-      Wire(
-        Endpoint.Block("add", "add", Some(CallId("Main#1:add"))),
-        Endpoint.Block("timesTwo", "x", Some(CallId("Main#2:timesTwo")))
+      ordered.statements,
+      List(
+        OrderedStmt.Let(
+          lang.OrderedBinding(
+            "sum",
+            OrderedValue.Call(CallId("Main#1:add"), "add", List(OrderedAtom.Var("a"), OrderedAtom.Var("b")))
+          )
+        ),
+        OrderedStmt.Let(
+          lang.OrderedBinding(
+            "y",
+            OrderedValue.Call(CallId("Main#2:timesTwo"), "timesTwo", List(OrderedAtom.Var("sum")))
+          )
+        )
       )
     )
-    assertEquals(wires(3), Wire(Endpoint.Block("timesTwo", "timesTwo", Some(CallId("Main#2:timesTwo"))), Endpoint.Out("y")))
 
-  test("normalized wire IR keeps repeated callee invocations distinct by call id"):
+  test("ordered normalization keeps repeated callee invocations distinct by call id"):
     val src =
       flowSrc(
         "",
         "### Flow: Main(a: int, b: int) -> y: int\nx = add(a, b)\ny = add(x, b)\n"
       )
 
-    val blockEndpoints = parse(src).normalizedFlows.head.wires.flatMap {
-      case Wire(_, block: Endpoint.Block) => Some(block)
-      case Wire(block: Endpoint.Block, _) => Some(block)
-      case _ => None
-    }.distinct
+    val ordered = parse(src).orderedFlows.head
+    val callIds = ordered.statements.collect {
+      case OrderedStmt.Let(lang.OrderedBinding(_, OrderedValue.Call(callId, "add", _))) => callId
+    }
+    assertEquals(callIds, List(CallId("Main#1:add"), CallId("Main#2:add")))
 
-    val addEndpoints = blockEndpoints.filter(_.owner == "add")
-    assertEquals(addEndpoints.map(_.callId).distinct, List(Some(CallId("Main#1:add")), Some(CallId("Main#2:add"))))
-
-  test("normalized flow lowering flattens nested calls into invocation wires"):
+  test("ordered normalization hoists nested calls into temporaries"):
     val src =
       """### add(a: int, b: int) -> int
         |Desc.
@@ -1681,17 +1727,28 @@ class ParserSuite extends munit.FunSuite:
         |y = add(timesTwo(a), 2)
         |""".stripMargin
 
-    val wires = parse(src).normalizedFlows.head.wires
-    assertEquals(wires(0), Wire(Endpoint.In("a"), Endpoint.Block("timesTwo", "x", Some(CallId("Main#2:timesTwo")))))
+    val ordered = parse(src).orderedFlows.head
     assertEquals(
-      wires(1),
-      Wire(
-        Endpoint.Block("timesTwo", "timesTwo", Some(CallId("Main#2:timesTwo"))),
-        Endpoint.Block("add", "a", Some(CallId("Main#1:add")))
+      ordered.statements,
+      List(
+        OrderedStmt.Let(
+          lang.OrderedBinding(
+            "__anf1",
+            OrderedValue.Call(CallId("Main#2:timesTwo"), "timesTwo", List(OrderedAtom.Var("a")))
+          )
+        ),
+        OrderedStmt.Let(
+          lang.OrderedBinding(
+            "y",
+            OrderedValue.Call(
+              CallId("Main#1:add"),
+              "add",
+              List(OrderedAtom.Var("__anf1"), OrderedAtom.Literal(FlowLiteral.Int32(2)))
+            )
+          )
+        )
       )
     )
-    assertEquals(wires(2), Wire(Endpoint.Const(FlowLiteral.Int32(2)), Endpoint.Block("add", "b", Some(CallId("Main#1:add")))))
-    assertEquals(wires(3), Wire(Endpoint.Block("add", "add", Some(CallId("Main#1:add"))), Endpoint.Out("y")))
 
   // ─── Integration ──────────────────────────────────────────────────────────
 
@@ -1742,7 +1799,7 @@ class ParserSuite extends munit.FunSuite:
     val p = parse(src)
     assertEquals(p.blocks.length, 2)
     assertEquals(p.flows.length, 1)
-    assertEquals(p.normalizedFlows.head.wires.length, 4)
+    assertEquals(p.orderedFlows.head.statements.length, 2)
 
   test("parses mutable-sum example"):
     val src = Files.readString(Paths.get("examples/mutable-sum.md"))
@@ -2012,7 +2069,7 @@ class ParserSuite extends munit.FunSuite:
     val p = parse(src)
     assertEquals(p.flows.head.output.tpe, FormosaType.Unit)
 
-  test("unit flow produces no OUT wire"):
+  test("unit flow keeps only ordered effect statements"):
     val src =
       """### Effect: printLine(msg: string)
         |@effects console.write
@@ -2021,11 +2078,11 @@ class ParserSuite extends munit.FunSuite:
         |### Flow: Main(msg: string) -> unit
         |- _ = printLine(msg)
         |""".stripMargin
-    val p = parse(src)
-    val flow = p.normalizedFlows.head
-    assert(!flow.wires.exists { case Wire(_, Endpoint.Out(_)) => true; case _ => false })
+    val ordered = parse(src).orderedFlows.head
+    assertEquals(ordered.statements.length, 1)
+    assert(ordered.statements.head.isInstanceOf[OrderedStmt.Discard])
 
-  test("unit flow wires flow input to effect block input"):
+  test("unit flow preserves flow input as an ordered call argument"):
     val src =
       """### Effect: printLine(msg: string)
         |@effects console.write
@@ -2034,13 +2091,14 @@ class ParserSuite extends munit.FunSuite:
         |### Flow: Main(msg: string) -> unit
         |- _ = printLine(msg)
         |""".stripMargin
-    val p = parse(src)
     assertEquals(
-      p.normalizedFlows.head.wires.head,
-      Wire(Endpoint.In("msg"), Endpoint.Block("printLine", "msg", Some(CallId("Main#1:printLine"))))
+      parse(src).orderedFlows.head.statements.head,
+      OrderedStmt.Discard(
+        OrderedValue.Call(CallId("Main#1:printLine"), "printLine", List(OrderedAtom.Var("msg")))
+      )
     )
 
-  test("zero-input effect block adds sentinel wire"):
+  test("zero-input effect block preserves an empty ordered call argument list"):
     val src =
       """### Effect: printNewline()
         |@effects console.write
@@ -2049,11 +2107,10 @@ class ParserSuite extends munit.FunSuite:
         |### Flow: Main() -> unit
         |- _ = printNewline()
         |""".stripMargin
-    val p = parse(src)
-    assert(p.normalizedFlows.head.wires.exists {
-      case Wire(Endpoint.In("_"), Endpoint.Block("printNewline", "_", Some(CallId("Main#1:printNewline")))) => true
-      case _ => false
-    })
+    assertEquals(
+      parse(src).orderedFlows.head.statements.head,
+      OrderedStmt.Discard(OrderedValue.Call(CallId("Main#1:printNewline"), "printNewline", Nil))
+    )
 
   test("effect callee result cannot be used as downstream input"):
     val src =
@@ -2150,13 +2207,15 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
-    val normalized = program.normalizedFlows.head
+    val callIds = ordered.statements.collect {
+      case OrderedStmt.Discard(OrderedValue.Call(callId, callee, _)) => callee -> callId
+    }
     assertEquals(
-      NormalizedFlow.getInvocations(normalized),
+      callIds,
       List(
-        InvocationRef("printLine", Some(CallId("Main#1:printLine"))),
-        InvocationRef("printNewline", Some(CallId("Main#2:printNewline"))),
-        InvocationRef("printLine", Some(CallId("Main#3:printLine")))
+        "printLine" -> CallId("Main#1:printLine"),
+        "printNewline" -> CallId("Main#2:printNewline"),
+        "printLine" -> CallId("Main#3:printLine")
       )
     )
 
@@ -2195,13 +2254,16 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
-    val normalized = program.normalizedFlows.head
+    val callIds = ordered.statements.collect {
+      case OrderedStmt.Let(lang.OrderedBinding(_, OrderedValue.Call(callId, callee, _))) => callee -> callId
+      case OrderedStmt.Discard(OrderedValue.Call(callId, callee, _))                     => callee -> callId
+    }
     assertEquals(
-      NormalizedFlow.getInvocations(normalized),
+      callIds,
       List(
-        InvocationRef("prefixName", Some(CallId("Main#2:prefixName"))),
-        InvocationRef("printLine", Some(CallId("Main#1:printLine"))),
-        InvocationRef("printLine", Some(CallId("Main#3:printLine")))
+        "prefixName" -> CallId("Main#2:prefixName"),
+        "printLine" -> CallId("Main#1:printLine"),
+        "printLine" -> CallId("Main#3:printLine")
       )
     )
 

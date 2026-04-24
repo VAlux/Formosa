@@ -114,21 +114,9 @@ object SourceTemplateEngine:
         |  $body
         |}""".stripMargin
 
-  /** Renders CLI usage placeholders for a legacy normalized flow. */
-  def renderUsageArgs(flow: NormalizedFlow, structNames: Set[String]): String =
-    flow.inputs.map(p => s"<${p.name}:${p.tpe.render}>").mkString(" ")
-
   /** Renders CLI usage placeholders for an ordered structured flow. */
   def renderUsageArgs(flow: OrderedFlow, structNames: Set[String]): String =
     flow.inputs.map(p => s"<${p.name}:${p.tpe.render}>").mkString(" ")
-
-  /** Renders argv parsing declarations for a legacy normalized flow's inputs. */
-  def renderInputDeclarations(flow: NormalizedFlow, structNames: Set[String]): String =
-    flow.inputs.zipWithIndex
-      .map { case (port, i) =>
-        s"${mapType(port.tpe)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
-      }
-      .mkString("\n")
 
   /** Renders argv parsing declarations for an ordered structured flow's inputs. */
   def renderInputDeclarations(flow: OrderedFlow, structNames: Set[String]): String =
@@ -137,36 +125,6 @@ object SourceTemplateEngine:
         s"${mapType(port.tpe)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
       }
       .mkString("\n")
-
-  /** Produces `extern` forward declarations for callees in the legacy normalized flow backend. */
-  @targetName("externDeclsNormalized")
-  def externDecls(
-      calleeNames: List[String],
-      blockDefs: Map[String, BlockDef],
-      allFlows: Map[String, NormalizedFlow],
-      structNames: Set[String] = Set.empty,
-      builtinDefs: Map[String, BuiltinDef] = Map.empty
-  ): String =
-    calleeNames
-      .flatMap { name =>
-        blockDefs
-          .get(name)
-          .map(block => renderExternDeclaration(structNames, name, block))
-          .orElse(builtinDefs.get(name).map(builtin => renderExternDeclaration(structNames, name, builtin)))
-          .orElse(allFlows.get(name).map(subFlow => renderExternDeclaration(structNames, name, subFlow)))
-      }
-      .mkString("\n")
-
-  /** Renders an `extern` declaration for a legacy normalized sub-flow. */
-  def renderExternDeclaration(structNames: Set[String], name: String, flow: NormalizedFlow): String =
-    val params: String = getFlowParams(structNames, flow)
-    val retType = mapType(flow.output.tpe)
-    val sanitizedName = CGenerationPrompt.sanitizeName(name)
-    s"extern $retType $sanitizedName($params);"
-
-  /** Renders C parameters for a legacy normalized sub-flow. */
-  def getFlowParams(structNames: Set[String], subFlow: NormalizedFlow): String =
-    subFlow.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
 
   /** Produces `extern` forward declarations for blocks, builtins, and ordered sub-flows. */
   @targetName("externDeclsOrdered")
