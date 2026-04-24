@@ -19,6 +19,7 @@ enum FormosaType derives CanEqual:
   case Float32
   case Float64
   case String
+  case Bytes
   case Bool
   case Unit
   case Named(name: scala.Predef.String)
@@ -30,6 +31,7 @@ enum FormosaType derives CanEqual:
     case Float32                  => "float"
     case Float64                  => "double"
     case String                   => "string"
+    case Bytes                    => "bytes"
     case Bool                     => "bool"
     case Unit                     => "unit"
     case Named(name)              => name
@@ -44,9 +46,26 @@ object FormosaType:
   /** Returns true when a type tree only references builtin scalars or named types known in the current program. */
   @tailrec
   def isKnownType(tpe: FormosaType, knownNamedTypes: Set[String]): Boolean = tpe match
+    case Bytes                    => true
     case Named(name)              => knownNamedTypes.contains(name)
     case Array(elementType, size) => size >= 0 && isKnownType(elementType, knownNamedTypes)
     case scalar                   => scalarTypes.contains(scalar)
+
+  /** Returns true when the type tree or any reachable named struct field uses the builtin `bytes` type. */
+  def containsBytes(
+      tpe: FormosaType,
+      structMap: Map[String, StructDef],
+      visited: Set[String] = Set.empty
+  ): Boolean = tpe match
+    case Bytes                    => true
+    case Array(elementType, _)    => containsBytes(elementType, structMap, visited)
+    case Named(name) if !visited.contains(name) =>
+      structMap.get(name).exists(_.fields.exists(field => containsBytes(field.tpe, structMap, visited + name)))
+    case _                        => false
+
+  /** Returns true when any of the provided types references `bytes` directly or through named structs. */
+  def containsBytes(types: Iterable[FormosaType], structMap: Map[String, StructDef]): Boolean =
+    types.exists(containsBytes(_, structMap))
 
   /** Collects every array type nested inside a type tree, including the outer array itself. */
   def collectArrayTypes(tpe: FormosaType): Set[FormosaType.Array] = tpe match
@@ -750,5 +769,6 @@ final case class ProgramDef(
     builtins: List[BuiltinDef] = Nil,
     flows: List[Flow] = Nil,
     orderedFlows: List[OrderedFlow] = Nil,
-    normalizedFlows: List[NormalizedFlow] = Nil
+    normalizedFlows: List[NormalizedFlow] = Nil,
+    sources: ProgramSources = ProgramSources.empty
 )

@@ -1,11 +1,41 @@
 import lang.parser.Parser
-import lang.{BlockDef, CallId, FieldDef, FlowLiteral, FormosaType, InterpPath, InterpPathSegment, InvocationRef, LoopBinding, LoopBody, MatchArm, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, PromptPart, StructDef, TestAssertion, TestCompareOp, TestStmt}
+import lang.{BlockDef, CallId, DiagnosticDomain, FieldDef, FlowLiteral, FormosaType, InterpPath, InterpPathSegment, InvocationRef, LoopBinding, LoopBody, MatchArm, NormalizedFlow, OrderedAtom, OrderedLoopBinding, OrderedRegion, OrderedStmt, OrderedValue, Port, PromptPart, StructDef, TestAssertion, TestCompareOp, TestStmt}
 import lang.{Endpoint, Flow, FlowExpr, FlowStmt, ProgramDef, Wire}
 import java.nio.file.{Files, Paths}
+import testsupport.TestSupport.*
 
 class ParserSuite extends munit.FunSuite:
 
-  private def parse(src: String): ProgramDef = Parser.parseProgramDef(src)
+  private def parse(src: String): ProgramDef = unwrap(Parser.parseProgramDef(src))
+
+  test("parseProgramDef aggregates multiple semantic diagnostics with source refs"):
+    val report = expectFailure(
+      Parser.parseProgramDef(
+        """### badFirst(x: unit) -> MissingType
+          |Desc.
+          |
+          |### badSecond(value: MissingInput) -> int
+          |Desc.
+          |""".stripMargin
+      )
+    )
+
+    assert(report.diagnostics.size >= 3, render(report))
+    assert(report.diagnostics.forall(_.domain == DiagnosticDomain.parsing), render(report))
+    assertEquals(report.diagnostics.flatMap(_.source.map(_.line)).distinct.sorted, Vector(1, 4))
+
+  test("parseProgramDef returns a single parsing diagnostic for malformed syntax"):
+    val report = expectFailure(
+      Parser.parseProgramDef(
+        """### Flow: Main() -> result: int
+          |result =
+          |""".stripMargin
+      )
+    )
+
+    assertEquals(report.diagnostics.size, 1)
+    assertEquals(report.diagnostics.head.domain, DiagnosticDomain.parsing)
+    assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
 
   // ─── Type aliases ─────────────────────────────────────────────────────────
 
@@ -34,10 +64,34 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.String)
     assertEquals(p.blocks.head.output.tpe, FormosaType.String)
 
+  test("parses bytes in structs, builtins, and flows"):
+    val p = parse(
+      """## Struct: ByteBox
+        |- payload: bytes
+        |
+        |### Builtin: wrap(payload: bytes) -> result: ByteBox
+        |@effects fs.read
+        |Wraps bytes.
+        |
+        |### Flow: helper(payload: bytes) -> result: ByteBox
+        |@effects fs.read
+        |result = wrap(payload)
+        |""".stripMargin
+    )
+    assertEquals(p.structs.head.fields.head.tpe, FormosaType.Bytes)
+    assertEquals(p.builtins.head.inputs.head.tpe, FormosaType.Bytes)
+    assertEquals(p.flows.head.inputs.head.tpe, FormosaType.Bytes)
+
   test("passes through bool type unchanged"):
     val p = parse("### f(x: bool) -> bool\n\nDesc.\n")
     assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Bool)
     assertEquals(p.blocks.head.output.tpe, FormosaType.Bool)
+
+  test("rejects bytes in block signatures"):
+    val err = intercept[RuntimeException] {
+      parse("### digest(payload: bytes) -> string\nReads bytes.\n")
+    }
+    assert(err.getMessage.contains("cannot use 'bytes'"))
 
   test("parses bool test comparisons"):
     val p = parse(
@@ -1697,9 +1751,8 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.flows.head.name, "Main")
 
   test("parses runtime-random example"):
-    val src = Files.readString(Paths.get("examples/runtime-random.md"))
-    val p = parse(src)
-    assertEquals(p.builtins.map(_.name).sorted, List("randomInt", "sleepMs"))
+    val p = unwrap(Parser.parseProgramDef(Paths.get("examples/runtime-random.md")))
+    assertEquals(p.builtins.map(_.name).sorted, List("nowMs", "randomInt", "sleepMs"))
     assertEquals(p.flows.head.declaredEffects, Some(Set("random", "time.sleep")))
 
   // ─── Struct declarations ───────────────────────────────────────────────────

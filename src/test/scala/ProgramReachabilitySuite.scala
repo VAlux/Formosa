@@ -1,10 +1,11 @@
 import lang.ProgramTrace
 import lang.parser.Parser
+import testsupport.TestSupport.*
 
 class ProgramReachabilitySuite extends munit.FunSuite:
 
   test("collects only blocks, builtins, and flows reachable from Main"):
-    val program = Parser.parseProgramDef(
+    val program = unwrap(Parser.parseProgramDef(
       """### usedBlock(x: int) -> result: int
         |Returns x + 1.
         |- usedBlock(x=1) == 2
@@ -31,16 +32,16 @@ class ProgramReachabilitySuite extends munit.FunSuite:
         |### Flow: Main(x: int) -> result: int
         |result = helper(x)
         |""".stripMargin
-    )
+    ))
 
-    val reachable = ProgramTrace.from(program)
+    val reachable = unwrap(ProgramTrace.from(program))
 
     assertEquals(reachable.blocks.keySet, Set("usedBlock"))
     assertEquals(reachable.builtins.keySet, Set("usedBuiltin"))
     assertEquals(reachable.flows.keySet, Set("helper"))
 
   test("captures stdlib helper flows reachable through Main"):
-    val program = Parser.parseProgramDef(
+    val program = unwrap(Parser.parseProgramDef(
       """### helper(x: int) -> result: int
         |Returns x + 1.
         |- helper(x=1) == 2
@@ -52,9 +53,9 @@ class ProgramReachabilitySuite extends munit.FunSuite:
         |### Flow: Main(x: int) -> result: int
         |result = twice(x)
         |""".stripMargin
-    )
+    ))
 
-    val reachable = ProgramTrace.from(program)
+    val reachable = unwrap(ProgramTrace.from(program))
 
     assertEquals(reachable.blocks.keySet, Set("helper"))
     assertEquals(reachable.flows.keySet, Set("twice"))

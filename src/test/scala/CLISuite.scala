@@ -1,6 +1,7 @@
 import entrypoint.CliContext.{BundleStdlibCliContext, CrystallizeCliContext, ParseCliContext, RunFileCliContext, TestCliContext}
 import entrypoint.{CLI, CliContext, Core}
 import http.{ChatMessage, CompletionClient, CompletionResult, TokenUsage}
+import lang.Result
 
 class CLISuite extends munit.FunSuite:
 
@@ -25,7 +26,7 @@ class CLISuite extends munit.FunSuite:
         crystallize = CrystallizeCliContext(_ => fail("crystallize should not be invoked")),
         parse = ParseCliContext(_ => fail("parse should not be invoked")),
         test = TestCliContext(_ => fail("test should not be invoked")),
-        bundleStdlib = BundleStdlibCliContext(() => invoked = true)
+        bundleStdlib = BundleStdlibCliContext(() => { invoked = true; Right(()) })
       )
     )
 

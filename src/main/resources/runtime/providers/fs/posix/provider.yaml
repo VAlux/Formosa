@@ -1,0 +1,19 @@
+family: fs
+implementation: posix
+sources:
+  - fs_posix.c
+builtins:
+  - name: fsStat
+    symbol: fsStat
+  - name: fsReadText
+    symbol: fsReadText
+  - name: fsWriteText
+    symbol: fsWriteText
+  - name: fsAppendText
+    symbol: fsAppendText
+  - name: fsReadBytes
+    symbol: fsReadBytes
+  - name: fsWriteBytes
+    symbol: fsWriteBytes
+  - name: fsAppendBytes
+    symbol: fsAppendBytes

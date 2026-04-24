@@ -1,9 +1,21 @@
+#include <stdio.h>
 #include <sys/select.h>
 #include <termios.h>
 #include <unistd.h>
 
 static struct termios formosa_terminal_original;
 static int formosa_terminal_raw_enabled = 0;
+
+void printLine(const char* line) {
+  const char* safeLine = line == NULL ? "" : line;
+  if (fputs(safeLine, stdout) == EOF) {
+    return;
+  }
+  if (fputc('\n', stdout) == EOF) {
+    return;
+  }
+  fflush(stdout);
+}
 
 void terminalEnableRaw(void) {
   if (formosa_terminal_raw_enabled) {

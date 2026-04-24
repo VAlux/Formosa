@@ -2,6 +2,7 @@ import http.{CompletionResult, TokenUsage}
 import lang.{BlockDef, EffectSet, FormosaType, Port}
 import lang.compiler.{CrystallizationBlockOrigin, CrystallizationMiddlewareChain, TokenUsageMiddleware}
 import scala.concurrent.ExecutionContext
+import testsupport.TestSupport.*
 
 class TokenUsageMiddlewareSuite extends munit.FunSuite:
 
@@ -60,8 +61,8 @@ class TokenUsageMiddlewareSuite extends munit.FunSuite:
     assertEquals(cachedReport.attempts, 0)
 
   test("llm compiler emits usage events for each retry"):
-    val blockDef = lang.parser.Parser
-      .parseProgramDef(
+    val blockDef = unwrap(
+      lang.parser.Parser.parseProgramDef(
         """### add1(x: int) -> result: int
           |Returns x plus one.
           |
@@ -71,7 +72,7 @@ class TokenUsageMiddlewareSuite extends munit.FunSuite:
           |expect add1(1) == 2
           |""".stripMargin
       )
-      .blocks
+    ).blocks
       .headOption
       .getOrElse(fail("expected parsed block"))
 
@@ -103,10 +104,10 @@ class TokenUsageMiddlewareSuite extends munit.FunSuite:
 
     middleware.onRunStarted(Seq(blockDef))
     middleware.onBlockStarted(blockDef)
-    scala.concurrent.Await.result(
+    unwrap(scala.concurrent.Await.result(
       lang.compiler.Crystalliser.crystallise(blockDef, compiler),
       scala.concurrent.duration.DurationInt(30).seconds
-    )
+    ))
     middleware.onBlockFinished(blockDef, CrystallizationBlockOrigin.Generated)
 
     val report = middleware.runReport.getOrElse(fail("expected run report"))

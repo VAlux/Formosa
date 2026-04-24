@@ -1,18 +1,41 @@
 package lang.source
 
-import lang.FormosaTypeMapping.{arrayTypeName, getFormat, mapType, parseArgument}
 import lang.*
+import lang.FormosaTypeMapping.{arrayTypeName, getFormat, mapType, parseArgument}
 import prompt.CGenerationPrompt
 
 import scala.annotation.targetName
 
 object SourceTemplateEngine:
+  private val BytesTypeName = "formosa_bytes"
+
+  private def structMap(structs: List[StructDef]): Map[String, StructDef] =
+    structs.map(structDef => structDef.name -> structDef).toMap
+
+  private def needsBytesSupport(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): Boolean =
+    val allTypes = structs.flatMap(_.fields.map(_.tpe)) ++ extraTypes
+    FormosaType.containsBytes(allTypes, structMap(structs))
+
+  private def renderBytesSupport(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
+    if !needsBytesSupport(structs, extraTypes) then ""
+    else s"""typedef struct {
+         |  int64_t len;
+         |  uint8_t* data;
+         |} $BytesTypeName;
+         |
+         |static inline bool formosa_bytes_equal($BytesTypeName left, $BytesTypeName right) {
+         |  if (left.len != right.len) return false;
+         |  if (left.len == 0) return true;
+         |  if (left.data == NULL || right.data == NULL) return false;
+         |  return memcmp(left.data, right.data, (size_t)left.len) == 0;
+         |}""".stripMargin
 
   /** Renders C typedef definitions for all given structs in declaration order.
     *
     * Array wrapper typedefs are emitted first so structs may reference them in their field declarations.
     */
   def renderStructTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
+    val bytesSupport = renderBytesSupport(structs, extraTypes)
     val arrayTypedefs = renderArrayTypedefs(structs, extraTypes)
 
     val structTypedefs =
@@ -25,14 +48,17 @@ object SourceTemplateEngine:
         }
         .mkString("\n")
 
-    List(arrayTypedefs, structTypedefs).filter(_.nonEmpty).mkString("\n")
+    List(bytesSupport, arrayTypedefs, structTypedefs).filter(_.nonEmpty).mkString("\n\n")
 
   /** Generates the shared `types.h` header containing all struct and array typedef definitions. */
   def renderTypesHeader(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
     val typedefs = renderStructTypedefs(structs, extraTypes)
     if typedefs.isEmpty then "#pragma once\n"
     else s"""#pragma once
+         |#include <stdbool.h>
+         |#include <stddef.h>
          |#include <stdint.h>
+         |#include <string.h>
          |
          |$typedefs""".stripMargin
 
@@ -46,7 +72,8 @@ object SourceTemplateEngine:
       calls: String,
       output: String
   ): String =
-    s"""|${includeTypes}#include <stdio.h>
+    s"""|$includeTypes
+        |#include <stdio.h>
         |#include <stdlib.h>
         |#include <string.h>
         |
@@ -78,7 +105,7 @@ object SourceTemplateEngine:
     val body = returnSrc match
       case Some(src) => s"$calls\n  return $src;"
       case None      => calls
-    s"""|${includeTypes}
+    s"""|$includeTypes
         |#include <string.h>
         |
         |$externs
@@ -196,7 +223,7 @@ object SourceTemplateEngine:
   /** Renders the C preamble prepended to a block source file (stdint.h, optional string.h, and struct/array typedefs).
     */
   def renderBlockPreamble(stringInclude: String, typeTypedefs: String): String =
-    s"#include <stdint.h>\n${stringInclude}${typeTypedefs}".stripSuffix("\n") + "\n\n"
+    s"#include <stdint.h>\n$stringInclude$typeTypedefs".stripSuffix("\n") + "\n\n"
 
   /** Renders a C test case block for a struct-typed return value. */
   def renderStructTestCase(
@@ -277,24 +304,37 @@ object SourceTemplateEngine:
   def renderOutputStatement(outPort: Port, outSrc: String, structMap: Map[String, StructDef]): String =
     def renderScalarValue(tpe: FormosaType, src: String): String = tpe match
       case FormosaType.String => s"""printf("%s", $src);"""
-      case other              => s"""printf("${getFormat(other)}", $src);"""
+      case FormosaType.Bytes =>
+        sys.error("Internal error: bytes must be rendered through renderValue")
+      case other => s"""printf("${getFormat(other)}", $src);"""
 
     def renderValue(tpe: FormosaType, src: String): List[String] = tpe match
       case FormosaType.Unit =>
         Nil
+      case FormosaType.Bytes =>
+        List(
+          "{",
+          s"""  printf("{\\"len\\": %lld, \\"data\\": [", (long long)($src).len);""",
+          s"  for (int64_t __fm_bytes_idx = 0; __fm_bytes_idx < ($src).len; ++__fm_bytes_idx) {",
+          """    if (__fm_bytes_idx > 0) printf(", ");""",
+          s"""    printf("%u", (unsigned int)(unsigned char)($src).data[__fm_bytes_idx]);""",
+          "  }",
+          """  printf("]}");""",
+          "}"
+        )
       case named @ FormosaType.Named(name) if structMap.contains(name) =>
         val sd = structMap(name)
         val prefix = List("""printf("{");""")
         val fieldLines = sd.fields.zipWithIndex.flatMap { case (field, idx) =>
           val sep = if idx == 0 then "" else ", "
-          List(s"""printf("${sep}\\"${field.name}\\": ");""") ++ renderValue(field.tpe, s"$src.${field.name}")
+          List(s"""printf("$sep\\"${field.name}\\": ");""") ++ renderValue(field.tpe, s"$src.${field.name}")
         }
         prefix ++ fieldLines ++ List("""printf("}");""")
       case arrayType: FormosaType.Array =>
         val prefix = List("""printf("[");""")
         val itemLines = (0 until arrayType.size).toList.flatMap { idx =>
           val sep = if idx == 0 then "" else ", "
-          List(s"""printf("${sep}");""") ++ renderValue(arrayType.elementType, s"$src.data[$idx]")
+          List(s"""printf("$sep");""") ++ renderValue(arrayType.elementType, s"$src.data[$idx]")
         }
         prefix ++ itemLines ++ List("""printf("]");""")
       case scalar =>

@@ -122,7 +122,6 @@ Builtins are declared in markdown but implemented by checked-in runtime provider
 ### Builtin: randomInt() -> result: int
 
 @effects random
-@provider random
 Returns a pseudo-random integer.
 ```
 
@@ -130,7 +129,8 @@ Rules:
 
 - Builtin headings use `### Builtin:`.
 - `@effects` is required.
-- `@provider` is required.
+- The provider family is inferred from the first segment of each effect name, for example `random` from `random` or `fs` from `fs.read`.
+- All effects on one builtin must belong to the same provider family.
 - The provider family must exist under packaged `src/main/resources/runtime/providers/<family>/...`.
 - The implementation is selected automatically from bundled host-OS defaults.
 
@@ -217,6 +217,19 @@ Rules:
 - Non-scalar CLI inputs to `Main` are not supported, so arrays cannot be passed directly on the command line.
 
 Internally arrays are lowered to generated C wrapper typedefs so they can be passed and returned by value.
+
+### Bytes
+
+Formosa also supports an opaque `bytes` type for runtime-backed binary I/O.
+
+Rules:
+
+- `bytes` is intended for builtins, flows, and structs that connect runtime capabilities such as filesystem access.
+- `bytes` is not a CLI input type for `Main`.
+- `bytes` does not have literal syntax in V1.
+- Regular and effect blocks cannot use `bytes` in their signatures in V1.
+
+The standard filesystem module under `std/runtime/fs.md` uses `bytes` for raw file reads and writes.
 
 ### Scalars And Literals
 
@@ -417,6 +430,7 @@ Formosa uses as read-only fallback implementations before asking the LLM to crys
 Behavior:
 
 - If `Main` returns a scalar, struct, or array value, Formosa prints it.
+- If `Main` returns `bytes`, Formosa prints a JSON-like object with `len` and numeric byte data.
 - If `Main` returns `unit`, no synthetic output is printed.
 - Structs print in a JSON-like object form.
 - Arrays print in a JSON-like array form.

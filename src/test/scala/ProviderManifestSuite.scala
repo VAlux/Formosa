@@ -16,4 +16,11 @@ class ProviderManifestSuite extends munit.FunSuite:
 
   test("loads the terminal provider manifest"):
     val manifest = ProviderManifest.load("terminal", "posix")
-    assertEquals(manifest.builtins.map(_.name), List("terminalEnableRaw", "terminalRestore", "readKey"))
+    assertEquals(manifest.builtins.map(_.name), List("printLine", "terminalEnableRaw", "terminalRestore", "readKey"))
+
+  test("loads the filesystem provider manifest"):
+    val manifest = ProviderManifest.load("fs", "posix")
+    assertEquals(
+      manifest.builtins.map(_.name),
+      List("fsStat", "fsReadText", "fsWriteText", "fsAppendText", "fsReadBytes", "fsWriteBytes", "fsAppendBytes")
+    )

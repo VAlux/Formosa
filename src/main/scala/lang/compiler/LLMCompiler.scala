@@ -2,7 +2,7 @@ package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
 import lang.source.SourceTemplateEngine
-import lang.{BlockDef, FormosaType, StructDef}
+import lang.{BlockDef, Diagnostic, DiagnosticDomain, DiagnosticReport, FormosaType, Result, StructDef}
 import logging.Logger
 import prompt.CGenerationPrompt
 
@@ -24,16 +24,29 @@ final class LLMCompiler(
       block: BlockDef,
       structs: List[StructDef] = Nil,
       buildDir: Option[Path] = None
-  )(using ExecutionContext): Future[String] =
+  )(using ExecutionContext): Future[Result[String]] =
     Future {
-      val systemPrompt =
-        if block.output.tpe == FormosaType.Unit then CGenerationPrompt.renderSystemForEffect
-        else CGenerationPrompt.renderSystem
-      val sys = ChatMessage("system", systemPrompt)
-      val user = ChatMessage("user", CGenerationPrompt.renderUser(block, structs))
-      retry(block, structs, messages = Seq(sys, user), attempt = 1, buildDir = buildDir)
+      try
+        val systemPrompt =
+          if block.output.tpe == FormosaType.Unit then CGenerationPrompt.renderSystemForEffect
+          else CGenerationPrompt.renderSystem
+        val sys = ChatMessage("system", systemPrompt)
+        val user = ChatMessage("user", CGenerationPrompt.renderUser(block, structs))
+        Right(retry(block, structs, messages = Seq(sys, user), attempt = 1, buildDir = buildDir))
+      catch
+        case error: RuntimeException =>
+          Left(
+            DiagnosticReport.one(
+              Diagnostic(
+                DiagnosticDomain.compiling,
+                error.getMessage,
+                None
+              )
+            )
+          )
     }
 
+  @tailrec
   private def retry(
       block: BlockDef,
       structs: List[StructDef],

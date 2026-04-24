@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-04-24
+
+### Unified diagnostic reporting across parse, import, compile, link, test, and CLI execution
+
+Formosa now routes source-pipeline failures through a shared diagnostic model instead of relying on uncaught runtime
+exceptions and ad hoc CLI logging. Parser, import resolution, normalization, compilation, linking, and flow-test
+execution now return structured diagnostic reports with domain tags and best-available source locations, while
+`Main.run` is the single reporting boundary that renders user-facing diagnostics and exits non-zero without emitting JVM
+stack traces.
+
+#### Added
+- `src/main/scala/lang/Diagnostics.scala` with shared diagnostic domains, source references, report aggregation helpers, and CLI rendering
+- parser/import source indexing so diagnostics can point to imported files, callable declarations, and test headings
+- targeted regression coverage for aggregated parser failures, import-path diagnostics, flow-test aggregation, and CLI rendering without stack traces
+- `src/test/scala/TestSupport.scala` to keep `Result[...]`-based test assertions concise
+
+#### Changed
+- `src/main/scala/lang/parser/Parser.scala` — now returns `Result[ProgramDef]`, aggregates stage-local semantic errors, and preserves best-available source refs through parsing and validation
+- `src/main/scala/lang/ImportResolver.scala` — now returns `Result[ProgramDef]` and reports import cycles, missing files, and name conflicts as `importing` diagnostics
+- `src/main/scala/lang/FlowNormalizer.scala`, `ProgramTrace.scala`, `src/main/scala/lang/compiler/{Compiler,LLMCompiler,Crystalliser,Linker,TestRunner}.scala` — now propagate structured diagnostic reports instead of failing through uncaught exceptions
+- `src/main/scala/entrypoint/{CLI,Main}.scala` — command handlers now produce `Result[Unit]`, and `Main.run` now renders diagnostics consistently as the only CLI reporting boundary
+- `src/main/scala/lang/FormosaProgramModel.scala` — `ProgramDef` now carries source metadata needed for downstream diagnostics
+- parser/linker/test suites now assert on `Left(DiagnosticReport)` or rendered CLI output where failures are the expected behavior
+
+#### Fixed
+- malformed source files now fail with one rendered parsing diagnostic instead of a JVM stack trace
+- import-resolution failures now include source locations from the importing file instead of surfacing as raw filesystem/runtime exceptions
+- crystallization, linking, and flow-test failures now preserve stderr/stdout as structured diagnostic detail blocks
+- legacy compatibility lowering no longer blocks successful parsing of newer structured flow constructs such as `if`, `match`, and `loop`
+
+#### Verification
+```bash
+sbt test
+# Passed: Total 203, Failed 0, Errors 0, Passed 203
+```
+
 ## 2026-04-22
 
 ### Prompt interpolation in block descriptions and shared-id stabilization for `http-todo`

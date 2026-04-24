@@ -15,7 +15,16 @@ object FlowNormalizer:
     * The resulting IR preserves source order and call-site identity, lowers `do` regions into ordered statements, keeps
     * `if`/`loop` as structured values, and ensures nested call expressions only appear behind ordered temporaries.
     */
-  def normalize(flow: Flow): OrderedFlow =
+  def normalize(flow: Flow): Result[OrderedFlow] =
+    normalize(flow, None)
+
+  def normalize(flow: Flow, source: Option[SourceRef]): Result[OrderedFlow] =
+    try Right(normalizeUnsafe(flow))
+    catch
+      case error: RuntimeException =>
+        Left(DiagnosticReport.one(Diagnostic(DiagnosticDomain.normalizing, error.getMessage, source)))
+
+  private def normalizeUnsafe(flow: Flow): OrderedFlow =
     val reservedNames = mutable.Set.from(flow.inputs.map(_.name))
     flow.statements.foreach {
       case FlowStmt.Let(FlowBinding(name, _)) => reservedNames += name
@@ -224,6 +233,24 @@ object FlowNormalizer:
     * structured code generation consumes [[OrderedFlow]] directly.
     */
   def lower(
+      flow: OrderedFlow,
+      blockDefs: Map[String, BlockDef],
+      flowDefs: Map[String, OrderedFlow]
+  ): Result[NormalizedFlow] =
+    lower(flow, blockDefs, flowDefs, None)
+
+  def lower(
+      flow: OrderedFlow,
+      blockDefs: Map[String, BlockDef],
+      flowDefs: Map[String, OrderedFlow],
+      source: Option[SourceRef]
+  ): Result[NormalizedFlow] =
+    try Right(lowerUnsafe(flow, blockDefs, flowDefs))
+    catch
+      case error: RuntimeException =>
+        Left(DiagnosticReport.one(Diagnostic(DiagnosticDomain.normalizing, error.getMessage, source)))
+
+  private def lowerUnsafe(
       flow: OrderedFlow,
       blockDefs: Map[String, BlockDef],
       flowDefs: Map[String, OrderedFlow]

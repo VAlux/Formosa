@@ -54,7 +54,10 @@ object TestHarnessGenerator:
         |}""".stripMargin
 
   private def syntheticFlow(name: String, statements: List[FlowStmt]): OrderedFlow =
-    FlowNormalizer.normalize(Flow(name, Nil, Port("_", FormosaType.Unit), statements))
+    FlowNormalizer.normalize(Flow(name, Nil, Port("_", FormosaType.Unit), statements)).fold(
+      report => sys.error(report.diagnostics.map(_.message).mkString("\n")),
+      identity
+    )
 
   private def renderEquality(
       lhsSrc: String,
@@ -64,6 +67,8 @@ object TestHarnessGenerator:
   ): String = tpe match
     case FormosaType.String =>
       s"strcmp($lhsSrc, $rhsSrc) == 0"
+    case FormosaType.Bytes =>
+      s"formosa_bytes_equal($lhsSrc, $rhsSrc)"
     case FormosaType.Named(name) if structMap.contains(name) =>
       val checks = structMap(name).fields.map(field =>
         renderEquality(s"($lhsSrc).${field.name}", s"($rhsSrc).${field.name}", field.tpe, structMap)

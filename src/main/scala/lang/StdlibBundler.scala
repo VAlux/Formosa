@@ -28,8 +28,14 @@ final class StdlibBundler(
 
     val blocks = modules.foldLeft(Map.empty[String, (String, String, Block)]) { (acc, module) =>
       val modulePath = normalizeModulePath(sourceDir.relativize(module))
-      val (_, localRaw) = Parser.parseRaw(Files.readString(module))
-      val program = ImportResolver.load(module)
+      val (_, localRaw) = Parser.parseRaw(Files.readString(module), module.toString).fold(
+        report => sys.error(report.diagnostics.map(_.message).mkString("\n")),
+        identity
+      )
+      val program = ImportResolver.load(module).fold(
+        report => sys.error(report.diagnostics.map(_.message).mkString("\n")),
+        identity
+      )
       val blocksByName = program.blocks.map(block => block.name -> block).toMap
 
       localRaw.blocks.foldLeft(acc) { (inner, localBlock) =>
@@ -51,7 +57,10 @@ final class StdlibBundler(
                 Await.result(
                   Crystalliser
                     .crystallise(blockDef, compiler, buildDir, program.structs)
-                    .map(b => blockStorage.storeBlock(b, program.structs).block),
+                    .map {
+                      case Left(report) => sys.error(report.diagnostics.map(_.message).mkString("\n"))
+                      case Right(block) => blockStorage.storeBlock(block, program.structs).block
+                    },
                   timeoutSeconds.seconds
                 )
               }

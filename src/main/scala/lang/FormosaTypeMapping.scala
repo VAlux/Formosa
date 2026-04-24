@@ -15,6 +15,7 @@ object FormosaTypeMapping:
     case FormosaType.Float32          => "float"
     case FormosaType.Float64          => "double"
     case FormosaType.String           => "const char*"
+    case FormosaType.Bytes            => "formosa_bytes"
     case FormosaType.Bool             => "bool"
     case FormosaType.Unit             => "void"
     case FormosaType.Named(name)      => name
@@ -35,6 +36,7 @@ object FormosaTypeMapping:
     case FormosaType.Float32          => "float"
     case FormosaType.Float64          => "double"
     case FormosaType.String           => "string"
+    case FormosaType.Bytes            => "bytes"
     case FormosaType.Bool             => "bool"
     case FormosaType.Unit             => "unit"
     case FormosaType.Named(name)      => name.replaceAll("[^a-zA-Z0-9_]", "_")
@@ -123,6 +125,7 @@ object FormosaTypeMapping:
     case FormosaType.Float64 => "%lf"
     case FormosaType.String  => "%s"
     case FormosaType.Bool    => "%d"
+    case FormosaType.Bytes   => "%s"
     case FormosaType.Unit    => ""
     case _                   => "%s"
 

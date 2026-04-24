@@ -2,6 +2,10 @@
 
 Host-backed terminal I/O capabilities.
 
+### Builtin: printLine(line: string) -> unit
+@effects terminal.write
+Writes `line` to stdout followed by a newline.
+
 ### Builtin: terminalEnableRaw() -> unit
 @effects terminal.raw
 Enters raw terminal mode when stdin is a terminal.

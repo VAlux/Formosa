@@ -3,6 +3,7 @@ package lang.compiler
 import http.{ChatMessage, CompletionClient, CompletionResult, TokenUsage}
 import lang.parser.Parser
 import logging.Logger
+import testsupport.TestSupport.*
 
 import scala.concurrent.{Await, ExecutionContext}
 import scala.concurrent.duration.*
@@ -31,8 +32,8 @@ class LLMCompilerSuite extends munit.FunSuite:
   test("retry prompt includes harness failure output from the previous attempt"):
     Logger.setLevel(Logger.Level.Error)
 
-    val blockDef = Parser
-      .parseProgramDef(
+    val blockDef = unwrap(
+      Parser.parseProgramDef(
         """### add1(x: int) -> result: int
           |Returns x plus one.
           |
@@ -42,7 +43,7 @@ class LLMCompilerSuite extends munit.FunSuite:
           |expect add1(1) == 2
           |""".stripMargin
       )
-      .blocks
+    ).blocks
       .headOption
       .getOrElse(fail("expected parsed block"))
 
@@ -73,7 +74,7 @@ class LLMCompilerSuite extends munit.FunSuite:
           case _ => fail("unexpected extra retry")
 
     val compiler = new LLMCompiler(client)
-    val generated = Await.result(Crystalliser.crystallise(blockDef, compiler), 30.seconds)
+    val generated = unwrap(Await.result(Crystalliser.crystallise(blockDef, compiler), 30.seconds))
 
     assert(generated.cSource.contains("x + 1"))
     val retryMessage = retryMessages.headOption.getOrElse(fail("expected retry prompt"))
@@ -84,7 +85,7 @@ class LLMCompilerSuite extends munit.FunSuite:
   test("compiler strips echoed includes and typedefs before validating struct blocks"):
     Logger.setLevel(Logger.Level.Error)
 
-    val parsed = Parser.parseProgramDef(
+    val parsed = unwrap(Parser.parseProgramDef(
       """## Struct: TodoDomIds
         |- taskInput: string
         |
@@ -96,7 +97,7 @@ class LLMCompilerSuite extends munit.FunSuite:
         |##### returns ok
         |expect renderTodoShell(ids={"taskInput":"task-input"}) == "ok"
         |""".stripMargin
-    )
+    ))
     val blockDef = parsed.blocks.headOption.getOrElse(fail("expected parsed block"))
 
     val client = new CompletionClient:
@@ -117,7 +118,7 @@ class LLMCompilerSuite extends munit.FunSuite:
         )
 
     val compiler = new LLMCompiler(client)
-    val generated = Await.result(Crystalliser.crystallise(blockDef, compiler, structs = parsed.structs), 30.seconds)
+    val generated = unwrap(Await.result(Crystalliser.crystallise(blockDef, compiler, structs = parsed.structs), 30.seconds))
 
     assert(generated.cSource.contains("""const char* renderTodoShell(TodoDomIds ids)"""))
     assertEquals(generated.cSource.split("typedef struct").length - 1, 1)
@@ -126,7 +127,7 @@ class LLMCompilerSuite extends munit.FunSuite:
   test("compiler strips leading known typedefs even when the model reformats them"):
     Logger.setLevel(Logger.Level.Error)
 
-    val parsed = Parser.parseProgramDef(
+    val parsed = unwrap(Parser.parseProgramDef(
       """## Struct: TodoDomIds
         |- taskInput: string
         |
@@ -138,7 +139,7 @@ class LLMCompilerSuite extends munit.FunSuite:
         |##### returns ok
         |expect renderTodoShell(ids={"taskInput":"task-input"}) == "ok"
         |""".stripMargin
-    )
+    ))
     val blockDef = parsed.blocks.headOption.getOrElse(fail("expected parsed block"))
 
     val client = new CompletionClient:
@@ -159,7 +160,7 @@ class LLMCompilerSuite extends munit.FunSuite:
         )
 
     val compiler = new LLMCompiler(client)
-    val generated = Await.result(Crystalliser.crystallise(blockDef, compiler, structs = parsed.structs), 30.seconds)
+    val generated = unwrap(Await.result(Crystalliser.crystallise(blockDef, compiler, structs = parsed.structs), 30.seconds))
 
     assert(generated.cSource.contains("""const char* renderTodoShell(TodoDomIds ids)"""))
     assertEquals(generated.cSource.split("typedef struct").length - 1, 1)

@@ -1,10 +1,11 @@
 import lang.{BlockDef, OrderedFlow, Port, ProgramDef}
 import lang.compiler.StructuredFlowCGenerator
 import lang.parser.Parser
+import testsupport.TestSupport.*
 
 class StructuredFlowCGeneratorSuite extends munit.FunSuite:
 
-  private def parse(src: String): ProgramDef = Parser.parseProgramDef(src)
+  private def parse(src: String): ProgramDef = unwrap(Parser.parseProgramDef(src))
 
   private def renderFlow(src: String, flowName: String): String =
     val program = parse(src)

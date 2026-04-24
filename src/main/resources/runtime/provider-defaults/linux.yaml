@@ -3,3 +3,4 @@ providers:
   random: libc
   terminal: posix
   http: posix
+  fs: posix

@@ -1,4 +1,5 @@
-import lang.{FormosaType, ImportResolver, Port}
+import lang.{DiagnosticDomain, FormosaType, ImportResolver, Port}
+import testsupport.TestSupport.*
 
 import java.nio.file.{Files, Path}
 import scala.util.Using
@@ -22,6 +23,9 @@ class ImportResolverSuite extends munit.FunSuite:
       Files.list(path).forEach(deleteRecursively)
     Files.deleteIfExists(path)
 
+  private def load(path: Path) =
+    unwrap(ImportResolver.load(path))
+
   // ---------------------------------------------------------------------------
 
   tmp.test("single file without imports loads identically to parseProgramDef") { dir =>
@@ -30,7 +34,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |Returns sum.
          |- add(a=1, b=2) == 3
          |""".stripMargin)
-    val pd = ImportResolver.load(f)
+    val pd = load(f)
     assertEquals(pd.blocks.length, 1)
     assertEquals(pd.blocks.head.name, "add")
   }
@@ -46,7 +50,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |### Flow: Main(n: int) -> r: int
          |r = double(n)
          |""".stripMargin)
-    val pd = ImportResolver.load(main)
+    val pd = load(main)
     assertEquals(pd.blocks.map(_.name), List("double"))
     assertEquals(pd.flows.length, 1)
     assertEquals(pd.flows.head.name, "Main")
@@ -64,7 +68,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |Returns the length of v.
          |- norm(v={"x": 3.0, "y": 4.0}) == 5.0
          |""".stripMargin)
-    val pd = ImportResolver.load(main)
+    val pd = load(main)
     assertEquals(pd.structs.map(_.name), List("Vec2"))
     assertEquals(pd.blocks.head.inputs.head.tpe, FormosaType.Named("Vec2"))
   }
@@ -86,7 +90,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |### Flow: Main(n: int) -> t: int
          |t = triple(n)
          |""".stripMargin)
-    val pd = ImportResolver.load(main)
+    val pd = load(main)
     val blockNames = pd.blocks.map(_.name).toSet
     assert(blockNames.contains("triple"), s"Expected 'triple' in $blockNames")
     assert(blockNames.contains("double"), s"Expected 'double' in $blockNames")
@@ -116,7 +120,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |### Flow: Main(n: int) -> r: int
          |r = base(n)
          |""".stripMargin)
-    val pd = ImportResolver.load(main)
+    val pd = load(main)
     val baseCount = pd.blocks.count(_.name == "base")
     assertEquals(baseCount, 1)
   }
@@ -135,7 +139,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |### Flow: Main(x: int, y: int) -> r: int
          |r = add(x, y)
          |""".stripMargin)
-    val pd = ImportResolver.load(main)
+    val pd = load(main)
     // Only one Main flow — the local one
     assertEquals(pd.flows.count(_.name.equalsIgnoreCase("Main")), 1)
   }
@@ -143,7 +147,7 @@ class ImportResolverSuite extends munit.FunSuite:
   tmp.test("circular import raises an error") { dir =>
     write(dir, "b.md", "@import a.md\n### f(x: int) -> f: int\nDesc.\n- f(x=1) == 1\n")
     val a = write(dir, "a.md", "@import b.md\n### g(x: int) -> g: int\nDesc.\n- g(x=1) == 1\n")
-    intercept[RuntimeException](ImportResolver.load(a))
+    assert(expectFailure(ImportResolver.load(a)).diagnostics.nonEmpty)
   }
 
   tmp.test("name conflict between two imported files raises an error") { dir =>
@@ -161,7 +165,7 @@ class ImportResolverSuite extends munit.FunSuite:
       """|@import lib1.md
          |@import lib2.md
          |""".stripMargin)
-    intercept[RuntimeException](ImportResolver.load(main))
+    assert(expectFailure(ImportResolver.load(main)).diagnostics.nonEmpty)
   }
 
   tmp.test("name conflict between local definition and import raises an error") { dir =>
@@ -176,7 +180,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |Also returns sum.
          |- add(a=2, b=3) == 5
          |""".stripMargin)
-    intercept[RuntimeException](ImportResolver.load(main))
+    assert(expectFailure(ImportResolver.load(main)).diagnostics.nonEmpty)
   }
 
   tmp.test("import path is resolved relative to the importing file's directory") { dir =>
@@ -192,13 +196,15 @@ class ImportResolverSuite extends munit.FunSuite:
          |### Flow: Main(n: int) -> r: int
          |r = inc(n)
          |""".stripMargin)
-    val pd = ImportResolver.load(main)
+    val pd = load(main)
     assertEquals(pd.blocks.map(_.name), List("inc"))
   }
 
   tmp.test("importing a non-existent file raises an error") { dir =>
     val main = write(dir, "main.md", "@import missing.md\n")
-    intercept[Exception](ImportResolver.load(main))
+    val report = expectFailure(ImportResolver.load(main))
+    assertEquals(report.diagnostics.head.domain, DiagnosticDomain.importing)
+    assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
   }
 
   tmp.test("bundled stdlib import is visible to a filesystem program") { dir =>
@@ -207,7 +213,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |### Flow: Main(n: int) -> r: bool
          |r = between(n, 0, 10)
          |""".stripMargin)
-    val pd = ImportResolver.load(main)
+    val pd = load(main)
     assert(pd.blocks.exists(_.name == "inc"))
     assert(pd.blocks.exists(_.name == "between"))
     assert(pd.blocks.exists(_.name == "eqString"))
@@ -218,13 +224,31 @@ class ImportResolverSuite extends munit.FunSuite:
     val main = write(dir, "main.md",
       """|@import std/runtime/time.md
          |@import std/runtime/random.md
+         |@import std/runtime/terminal.md
          |### Flow: Main() -> result: int
-         |@effects random, time.sleep
+         |@effects random, time.sleep, terminal.write
          |_ = sleepMs(1)
+         |_ = printLine("seed")
          |result = randomInt()
          |""".stripMargin)
-    val pd = ImportResolver.load(main)
+    val pd = load(main)
     assert(pd.builtins.exists(_.name == "sleepMs"))
     assert(pd.builtins.exists(_.name == "randomInt"))
+    assert(pd.builtins.exists(_.name == "printLine"))
+    assertEquals(pd.flows.map(_.name), List("Main"))
+  }
+
+  tmp.test("bundled filesystem runtime import contributes structs and builtins") { dir =>
+    val main = write(dir, "main.md",
+      """|@import std/runtime/fs.md
+         |### Flow: Main(path: string) -> result: bool
+         |@effects fs.stat
+         |stat = fsStat(path)
+         |result = stat.exists
+         |""".stripMargin)
+    val pd = load(main)
+    assert(pd.structs.exists(_.name == "FsReadBytesResult"))
+    assert(pd.builtins.exists(_.name == "fsReadBytes"))
+    assert(pd.builtins.exists(_.name == "fsAppendText"))
     assertEquals(pd.flows.map(_.name), List("Main"))
   }

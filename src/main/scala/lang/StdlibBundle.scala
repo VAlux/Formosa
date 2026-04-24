@@ -74,9 +74,11 @@ object StdlibBundle:
 
   private def moduleSignature(modulePath: String, blockName: String): Option[String] =
     Try(ImportResolver.load(ImportSource.fromStdlib(modulePath))).toOption.flatMap { program =>
-      program.blocks
-        .find(_.name == blockName)
-        .map(blockDef => BlockDigests.signaturePayload(blockDef, program.structs))
+      program.toOption.flatMap { loaded =>
+        loaded.blocks
+          .find(_.name == blockName)
+          .map(blockDef => BlockDigests.signaturePayload(blockDef, loaded.structs))
+      }
     }
 
   private case class BundledBlockEntry(

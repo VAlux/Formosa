@@ -32,5 +32,6 @@ class StdlibBundlerSuite extends munit.FunSuite:
     val modules = manifest("blocks").arr.map(block => block("name").str -> block("module").str).toMap
 
     assertEquals(modules("inc"), "foundation/int.md")
+    assertEquals(modules("concatString"), "foundation/string.md")
     assertEquals(modules("eqString"), "foundation/string.md")
     assert(Files.exists(bundledDir.resolve("blocks").resolve("inc.c")))

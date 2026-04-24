@@ -1,6 +1,7 @@
 package entrypoint
 
-import java.nio.file.Paths
+import java.io.{ByteArrayOutputStream, PrintStream}
+import java.nio.file.{Files, Paths}
 
 class MainSuite extends munit.FunSuite:
 
@@ -13,3 +14,32 @@ class MainSuite extends munit.FunSuite:
       result,
       Left(s"Program file not found: ${missingPath.toAbsolutePath.normalize()}")
     )
+
+  test("run renders a diagnostic and exits non-zero for a missing parse target"):
+    val stderr = ByteArrayOutputStream()
+    val exitCode =
+      Console.withErr(PrintStream(stderr)) {
+        Main.run(Array("parse", "examples/does-not-exist.md"))
+      }
+
+    val rendered = stderr.toString("UTF-8")
+    assertEquals(exitCode, 1)
+    assert(rendered.contains("[internal]"), rendered)
+    assert(rendered.contains("Program file not found"), rendered)
+    assert(!rendered.contains("java.lang"), rendered)
+
+  test("run renders a parsing diagnostic for malformed source without a stack trace"):
+    val file = Files.createTempFile("formosa-main-suite-", ".md")
+    Files.writeString(file, "### Flow: Main() -> result: int\nresult =\n")
+
+    val stderr = ByteArrayOutputStream()
+    val exitCode =
+      Console.withErr(PrintStream(stderr)) {
+        Main.run(Array("parse", file.toString))
+      }
+
+    val rendered = stderr.toString("UTF-8")
+    assertEquals(exitCode, 1)
+    assert(rendered.contains("[parsing]"), rendered)
+    assert(rendered.contains(file.toString), rendered)
+    assert(!rendered.contains("java.lang"), rendered)

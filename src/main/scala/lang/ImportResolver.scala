@@ -3,6 +3,8 @@ package lang
 import lang.parser.{Parser, RawProgramDef}
 
 import java.nio.file.Path
+import scala.collection.mutable.ListBuffer
+import scala.util.control.NonFatal
 
 /** Loads a Formosa program from a markdown file, resolving all transitive `@import` directives into a single flat
   * [[ProgramDef]] that is then passed unchanged to the compilation pipeline.
@@ -24,27 +26,26 @@ object ImportResolver:
   /** Loads the program at `entryFile`, resolving all transitive imports, and returns a fully merged and desugared
     * [[ProgramDef]] ready for compilation.
     */
-  def load(entryFile: Path): ProgramDef =
+  def load(entryFile: Path): Result[ProgramDef] =
     load(ImportSource.fromFile(entryFile))
 
   // ---------------------------------------------------------------------------
 
-  private[lang] def load(entrySource: ImportSource): ProgramDef =
-    val src = entrySource.readText()
-    val (importPaths, localRaw) = Parser.parseRaw(src)
-
-    // Incorporate all imports (depth-first, Main excluded from each).
-    // The entry file is in `visiting` so a back-edge to it is detected as a cycle.
-    // It is NOT in `includedFiles` yet — that set only tracks files whose defs have been merged.
-    val initState = MergeState(emptyRaw, Set.empty)
-    val afterImports = importPaths.foldLeft(initState) { (state, rawPath) =>
-      incorporate(entrySource.resolveImport(rawPath), visiting = Set(entrySource.id), state)
-    }
-
-    checkConflicts(afterImports.raw, localRaw, entrySource.displayPath)
-    // Imported defs come first so local flows can reference imported blocks/flows during desugar.
-    val merged = mergeRaw(localRaw, afterImports.raw)
-    Parser.buildProgramDef(merged)
+  private[lang] def load(entrySource: ImportSource): Result[ProgramDef] =
+    for
+      src <- read(entrySource, None)
+      parsed <- Parser.parseRaw(src, entrySource.displayPath)
+      (imports, localRaw) = parsed
+      initState = MergeState(emptyRaw, Set.empty)
+      afterImports <- imports.foldLeft[Result[MergeState]](Right(initState)) { (stateResult, directive) =>
+        stateResult.flatMap(state =>
+          resolveImport(entrySource, directive).flatMap(incorporate(_, directive, visiting = Set(entrySource.id), state))
+        )
+      }
+      _ <- checkConflicts(afterImports.raw, localRaw, entrySource.displayPath)
+      merged = mergeRaw(localRaw, afterImports.raw)
+      program <- Parser.buildProgramDef(merged)
+    yield program
 
   /** Recursively incorporates `file` and all its transitive imports into `state`.
     *
@@ -53,25 +54,38 @@ object ImportResolver:
     * @param state
     *   accumulated raw definitions and the set of already-incorporated files
     */
-  private def incorporate(source: ImportSource, visiting: Set[String], state: MergeState): MergeState =
-    if state.includedFiles.contains(source.id) then return state // already incorporated — diamond import, skip
+  private def incorporate(
+      source: ImportSource,
+      importedFrom: ImportDirective,
+      visiting: Set[String],
+      state: MergeState
+  ): Result[MergeState] =
+    if state.includedFiles.contains(source.id) then return Right(state) // already incorporated — diamond import, skip
 
     if visiting.contains(source.id) then
-      sys.error(s"Circular import detected: '${source.displayPath}' is already being loaded")
+      return Left(
+        DiagnosticReport.one(
+          Diagnostic(
+            DiagnosticDomain.importing,
+            s"Circular import detected: '${source.displayPath}' is already being loaded",
+            Some(importedFrom.source)
+          )
+        )
+      )
 
-    val src = source.readText()
-    val (importPaths, localRaw) = Parser.parseRaw(src)
-    val localFiltered = excludeMain(localRaw)
-    val newVisiting = visiting + source.id
-
-    // Depth-first: resolve this file's own imports before adding its definitions,
-    // so transitive dependencies are merged before the files that depend on them.
-    val afterTransitive = importPaths.foldLeft(state) { (s, rawPath) =>
-      incorporate(source.resolveImport(rawPath), newVisiting, s)
-    }
-
-    checkConflicts(afterTransitive.raw, localFiltered, source.displayPath)
-    MergeState(
+    for
+      src <- read(source, Some(importedFrom.source))
+      parsed <- Parser.parseRaw(src, source.displayPath)
+      (importPaths, localRaw) = parsed
+      localFiltered = excludeMain(localRaw)
+      newVisiting = visiting + source.id
+      afterTransitive <- importPaths.foldLeft[Result[MergeState]](Right(state)) { (stateResult, directive) =>
+        stateResult.flatMap(current =>
+          resolveImport(source, directive).flatMap(incorporate(_, directive, newVisiting, current))
+        )
+      }
+      _ <- checkConflicts(afterTransitive.raw, localFiltered, source.displayPath)
+    yield MergeState(
       raw = mergeRaw(afterTransitive.raw, localFiltered),
       includedFiles = afterTransitive.includedFiles + source.id
     )
@@ -89,37 +103,84 @@ object ImportResolver:
       structs = incoming.structs ++ acc.structs,
       blocks = incoming.blocks ++ acc.blocks,
       builtins = incoming.builtins ++ acc.builtins,
-      rawFlows = incoming.rawFlows ++ acc.rawFlows
+      rawFlows = incoming.rawFlows ++ acc.rawFlows,
+      sources = incoming.sources ++ acc.sources
     )
 
-  /** Errors on the first duplicate block, flow, or struct name found between `existing` and `incoming`. */
-  private def checkConflicts(existing: RawProgramDef, incoming: RawProgramDef, incomingPath: String): Unit =
+  private def checkConflicts(existing: RawProgramDef, incoming: RawProgramDef, incomingPath: String): Result[Unit] =
     val existingBlockNames = existing.blocks.map(_.name).toSet
     val existingBuiltinNames = existing.builtins.map(_.name).toSet
     val existingFlowNames = existing.rawFlows.map(_.name).toSet
     val existingStructNames = existing.structs.map(_.name).toSet
+    val diagnostics = ListBuffer.empty[Diagnostic]
 
     incoming.blocks.foreach { b =>
       if existingBlockNames.contains(b.name) || existingBuiltinNames.contains(b.name) || existingFlowNames.contains(
           b.name
         )
-      then sys.error(s"Name conflict: block '${b.name}' from '$incomingPath' is already defined")
+      then diagnostics += Diagnostic(
+        DiagnosticDomain.importing,
+        s"Name conflict: block '${b.name}' from '$incomingPath' is already defined",
+        incoming.sources.blocks.get(b.name)
+      )
     }
     incoming.builtins.foreach { b =>
       if existingBuiltinNames.contains(b.name) || existingBlockNames.contains(b.name) || existingFlowNames.contains(
           b.name
         )
-      then sys.error(s"Name conflict: builtin '${b.name}' from '$incomingPath' is already defined")
+      then diagnostics += Diagnostic(
+        DiagnosticDomain.importing,
+        s"Name conflict: builtin '${b.name}' from '$incomingPath' is already defined",
+        incoming.sources.builtins.get(b.name)
+      )
     }
     incoming.rawFlows.foreach { f =>
       if existingFlowNames.contains(f.name) || existingBlockNames.contains(f.name) || existingBuiltinNames.contains(
           f.name
         )
-      then sys.error(s"Name conflict: flow '${f.name}' from '$incomingPath' is already defined")
+      then diagnostics += Diagnostic(
+        DiagnosticDomain.importing,
+        s"Name conflict: flow '${f.name}' from '$incomingPath' is already defined",
+        incoming.sources.flows.get(f.name)
+      )
     }
     incoming.structs.foreach { s =>
       if existingStructNames.contains(s.name) then
-        sys.error(s"Name conflict: struct '${s.name}' from '$incomingPath' is already defined")
+        diagnostics += Diagnostic(
+          DiagnosticDomain.importing,
+          s"Name conflict: struct '${s.name}' from '$incomingPath' is already defined",
+          incoming.sources.structs.get(s.name)
+        )
     }
+
+    Result.fromDiagnostics(diagnostics.toList, ())
+
+  private def read(source: ImportSource, importSource: Option[SourceRef]): Result[String] =
+    try Right(source.readText())
+    catch
+      case NonFatal(error) =>
+        Left(
+          DiagnosticReport.one(
+            Diagnostic(
+              DiagnosticDomain.importing,
+              Option(error.getMessage).getOrElse(s"Failed to read '${source.displayPath}'"),
+              importSource.orElse(Some(SourceRef(source.displayPath, 1)))
+            )
+          )
+        )
+
+  private def resolveImport(source: ImportSource, directive: ImportDirective): Result[ImportSource] =
+    try Right(source.resolveImport(directive.path))
+    catch
+      case NonFatal(error) =>
+        Left(
+          DiagnosticReport.one(
+            Diagnostic(
+              DiagnosticDomain.importing,
+              Option(error.getMessage).getOrElse(s"Failed to resolve import '${directive.path}'"),
+              Some(directive.source)
+            )
+          )
+        )
 
   private case class MergeState(raw: RawProgramDef, includedFiles: Set[String])

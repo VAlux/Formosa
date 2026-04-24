@@ -10,90 +10,115 @@ import scala.concurrent.{Await, ExecutionContext, Future}
 
 object Crystalliser:
 
-  def crystallize(core: Core)(programDef: ProgramDef): CrystallizationRunReport =
+  def crystallize(core: Core)(programDef: ProgramDef): Result[CrystallizationRunReport] =
     given ExecutionContext = ExecutionContext.global
 
     val structs = programDef.structs
-    val programTrace = ProgramTrace.from(programDef)
-    val reachableBlocks = programDef.blocks.filter(block => programTrace.blocks.contains(block.name))
+    ProgramTrace.from(programDef).flatMap { programTrace =>
+      val reachableBlocks = programDef.blocks.filter(block => programTrace.blocks.contains(block.name))
+      core.crystallizationMiddlewares.onRunStarted(reachableBlocks)
 
-    core.crystallizationMiddlewares.onRunStarted(reachableBlocks)
+      try
+        val blockResults = reachableBlocks.map(crystallizeBlock(structs, _, programDef.sources)(core))
+        Result.sequence(blockResults).flatMap { blocks =>
+          val blockSources: Map[String, String] = blocks.map(block => block.definition.name -> block.cSource).toMap
+          val blockDefs: Map[String, BlockDef] = blocks.map(block => block.definition.name -> block.definition).toMap
+          val builtinDefs: Map[String, BuiltinDef] = programTrace.builtins
+          val binaryDir = core.formosaBaseDir.resolve("build")
 
-    try
-      val blocks = reachableBlocks.foldLeft(List.empty[Block])((acc, blockDef) => acc :+ crystallizeBlock(structs, blockDef)(core))
+          val mainFlow = programDef.orderedFlows.find(_.name.equalsIgnoreCase("Main")).get
+          val subFlows = programTrace.flows
 
-      val blockSources: Map[String, String] = blocks.map(block => block.definition.name -> block.cSource).toMap
-      val blockDefs: Map[String, BlockDef] = blocks.map(block => block.definition.name -> block.definition).toMap
-      val builtinDefs: Map[String, BuiltinDef] = programTrace.builtins
-      val binaryDir = core.formosaBaseDir.resolve("build")
+          Logger.info(
+            "link",
+            s"linking ${subFlows.size} sub-flow(s) + Main (${OrderedFlow.getCalleeNames(mainFlow).size} direct callee(s))"
+          )
 
-      val mainFlow = programDef.orderedFlows
-        .find(_.name.equalsIgnoreCase("Main"))
-        .getOrElse(sys.error("No MAIN flow found — add a '### Flow: Main(...)' section"))
+          val context = LinkerContext(
+            flow = mainFlow,
+            blockDefs = blockDefs,
+            builtinDefs = builtinDefs,
+            blockSources = blockSources,
+            allFlows = subFlows,
+            structs = structs,
+            outputDir = binaryDir,
+            binaryName = "main",
+            sources = programDef.sources
+          )
 
-      val subFlows = programTrace.flows
+          core.linker.link(context).map { result =>
+            if result.success then Logger.info("link", s"✓ binary ready → ${binaryDir.resolve("main")}")
+            val report = core.crystallizationMiddlewares.runReport.getOrElse(CrystallizationRunReport.Empty)
+            logRunSummary(report)
+            report
+          }
+        }
+      finally core.crystallizationMiddlewares.onRunFinished()
+    }
 
-      Logger.info(
-        "link",
-        s"linking ${subFlows.size} sub-flow(s) + Main (${OrderedFlow.getCalleeNames(mainFlow).size} direct callee(s))"
-      )
-
-      val context = LinkerContext(
-        flow = mainFlow,
-        blockDefs = blockDefs,
-        builtinDefs = builtinDefs,
-        blockSources = blockSources,
-        allFlows = subFlows,
-        structs = structs,
-        outputDir = binaryDir,
-        binaryName = "main"
-      )
-
-      val result = core.linker.link(context)
-      if result.success then Logger.info("link", s"✓ binary ready → ${binaryDir.resolve("main")}")
-      else sys.error(s"Linking failed:\n${result.stderr}\n${result.stdout}")
-
-      val report = core.crystallizationMiddlewares.runReport.getOrElse(CrystallizationRunReport.Empty)
-      logRunSummary(report)
-      report
-    finally
-      core.crystallizationMiddlewares.onRunFinished()
-
-  private def crystallizeBlock(structs: List[StructDef], blockDef: BlockDef)(core: Core)(using ExecutionContext): Block =
+  private def crystallizeBlock(structs: List[StructDef], blockDef: BlockDef, sources: ProgramSources)(core: Core)(using
+      ExecutionContext
+  ): Result[Block] =
     core.blockStorage.tryLoad(blockDef, structs) match
       case Some(cached) =>
         core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.CacheHit)
         Logger.info("crystallise", s"'${blockDef.name}' definition unchanged - using cached version")
-        cached
+        Right(cached)
       case None =>
         StdlibBundle.tryLoadBlock(blockDef, structs) match
           case Some(bundled) =>
             core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.Bundled)
-            bundled
+            Right(bundled)
           case None =>
             core.crystallizationMiddlewares.onBlockStarted(blockDef)
             try
               val stored = Crystalliser
                 .crystallise(blockDef, core.compiler, core.buildDir, structs)
-                .map { block =>
-                  val report = core.crystallizationMiddlewares.blockReport(blockDef.name)
-                  core.blockStorage.storeBlock(block, structs, report)
+                .map {
+                  case Left(report) => Left(report)
+                  case Right(block) =>
+                    val report = core.crystallizationMiddlewares.blockReport(blockDef.name)
+                    Right(core.blockStorage.storeBlock(block, structs, report))
                 }
               val done = Await.result(stored, core.timeoutSeconds.seconds)
               core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.Generated)
-              Logger.info("crystallise", s"stored ${done.versionRef.digest}")
-              done.block
+              done match
+                case Left(report) =>
+                  core.crystallizationMiddlewares.onBlockFailed(
+                    blockDef,
+                    RuntimeException(report.diagnostics.map(_.message).mkString("; "))
+                  )
+                  Left(
+                    DiagnosticReport
+                      .fromSeq(
+                        report.diagnostics.map { diagnostic =>
+                          diagnostic.copy(source = diagnostic.source.orElse(sources.blocks.get(blockDef.name)))
+                        }
+                      )
+                      .get
+                  )
+                case Right(result) =>
+                  Logger.info("crystallise", s"stored ${result.versionRef.digest}")
+                  Right(result.block)
             catch
               case error: Throwable =>
                 core.crystallizationMiddlewares.onBlockFailed(blockDef, error)
-                throw error
+                Left(
+                  DiagnosticReport.one(
+                    Diagnostic(
+                      DiagnosticDomain.compiling,
+                      Option(error.getMessage).getOrElse(s"Failed to crystallize '${blockDef.name}'"),
+                      sources.blocks.get(blockDef.name)
+                    )
+                  )
+                )
 
   def crystallise(
       blockDef: BlockDef,
       compiler: Compiler,
       buildDir: Option[Path] = None,
       structs: List[StructDef] = Nil
-  )(using ExecutionContext): Future[Block] =
+  )(using ExecutionContext): Future[Result[Block]] =
     val signature = blockDef.inputs.map(port => s"${port.name}:${port.tpe}").mkString(", ")
 
     Logger.info(
@@ -103,30 +128,41 @@ object Crystalliser:
 
     compiler
       .generate(blockDef, structs, buildDir)
-      .map: cSource =>
-        buildDir.foreach: dir =>
-          Files.createDirectories(dir)
-          val artifact = dir.resolve(s"${blockDef.name}.c")
-          Files.writeString(artifact, cSource)
-          Logger.debug("crystallise", s"artifact written ->  $artifact")
+      .map {
+        case Left(report) => Left(report)
+        case Right(cSource) =>
+          buildDir.foreach { dir =>
+            Files.createDirectories(dir)
+            val artifact = dir.resolve(s"${blockDef.name}.c")
+            Files.writeString(artifact, cSource)
+            Logger.debug("crystallise", s"artifact written ->  $artifact")
+          }
 
-        Logger.info("crystallise", s"'${blockDef.name}' crystallized (${cSource.linesIterator.length} lines of C)")
-        Block(blockDef.copy(state = BlockState.Crystallized), cSource = cSource)
+          Logger.info("crystallise", s"'${blockDef.name}' crystallized (${cSource.linesIterator.length} lines of C)")
+          Right(Block(blockDef.copy(state = BlockState.Crystallized), cSource = cSource))
+      }
 
   private def logRunSummary(report: CrystallizationRunReport): Unit =
     if report.blocks.nonEmpty then
       report.blocks.foreach { block =>
         Logger.info(
           "stats",
-          s"block '${block.blockName}' [${block.origin.render}] attempts=${block.attempts} " +
-            s"input=${block.usage.inputTokens} output=${block.usage.outputTokens} " +
-            s"reasoning=${block.usage.reasoningTokens} total=${block.usage.totalTokens}"
+          s"""block '${block.blockName}' [${block.origin.render}] 
+             |attempts=${block.attempts} 
+             |input=${block.usage.inputTokens} 
+             |output=${block.usage.outputTokens} 
+             |reasoning=${block.usage.reasoningTokens} 
+             |total=${block.usage.totalTokens}""".stripMargin
         )
       }
 
       Logger.info(
         "stats",
-        s"run totals: generated=${report.generatedCount}, cached=${report.cachedCount}, bundled=${report.bundledCount}, " +
-          s"input=${report.totals.inputTokens}, output=${report.totals.outputTokens}, " +
-          s"reasoning=${report.totals.reasoningTokens}, total=${report.totals.totalTokens}"
+        s"""run totals: generated=${report.generatedCount},
+           |cached=${report.cachedCount}
+           |bundled=${report.bundledCount}
+           |input=${report.totals.inputTokens}
+           |output=${report.totals.outputTokens}
+           |reasoning=${report.totals.reasoningTokens}
+           |total=${report.totals.totalTokens}""".stripMargin
       )

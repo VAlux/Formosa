@@ -22,6 +22,11 @@
       "cResource": "stdlib/bundled/blocks/clamp.c"
     },
     {
+      "name": "concatString",
+      "module": "foundation/string.md",
+      "cResource": "stdlib/bundled/blocks/concatString.c"
+    },
+    {
       "name": "dec",
       "module": "foundation/int.md",
       "cResource": "stdlib/bundled/blocks/dec.c"

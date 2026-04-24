@@ -1,4 +1,5 @@
 import lang.{ImportResolver, StdlibBundle}
+import testsupport.TestSupport.*
 
 import java.nio.file.Files
 
@@ -15,7 +16,7 @@ class StdlibBundleSuite extends munit.FunSuite:
         |""".stripMargin
     )
 
-    val program = ImportResolver.load(main)
+    val program = unwrap(ImportResolver.load(main))
 
     assert(program.blocks.exists(_.name == "inc"))
     assert(program.blocks.exists(_.name == "clamp"))
@@ -27,7 +28,7 @@ class StdlibBundleSuite extends munit.FunSuite:
     val main = tempDir.resolve("main.md")
     Files.writeString(main, "@import std/foundation.md\n### Flow: Main(n: int) -> result: int\nresult = inc(n)\n")
 
-    val program = ImportResolver.load(main)
+    val program = unwrap(ImportResolver.load(main))
     val blockDef = program.blocks.find(_.name == "inc").getOrElse(fail("expected stdlib inc block"))
     val loaded = StdlibBundle.tryLoadBlock(blockDef)
 
@@ -42,7 +43,7 @@ class StdlibBundleSuite extends munit.FunSuite:
       "@import std/foundation.md\n### Flow: Main() -> result: bool\nresult = eqString(\"a\", \"a\")\n"
     )
 
-    val program = ImportResolver.load(main)
+    val program = unwrap(ImportResolver.load(main))
     val blockDef = program.blocks.find(_.name == "eqString").getOrElse(fail("expected stdlib eqString block"))
     val loaded = StdlibBundle.tryLoadBlock(blockDef)
 

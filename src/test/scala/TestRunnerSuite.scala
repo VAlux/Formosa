@@ -4,6 +4,7 @@ import lang.compiler.TestRunner
 import lang.parser.Parser
 
 import java.nio.file.Files
+import testsupport.TestSupport.*
 
 class TestRunnerSuite extends munit.FunSuite:
 
@@ -39,11 +40,11 @@ class TestRunnerSuite extends munit.FunSuite:
         |expect helper(9) == 10
         |""".stripMargin
     )
-    val program = Parser.parseProgramDef(file)
-    TestRunner.run(core)(program)
+    val program = unwrap(Parser.parseProgramDef(file))
+    unwrap(TestRunner.run(core)(program))
 
   test("fails when a flow test reaches a fluid block dependency"):
-    val program = Parser.parseProgramDef(
+    val program = unwrap(Parser.parseProgramDef(
       """### add1(x: int) -> result: int
         |Returns x plus one.
         |
@@ -60,7 +61,53 @@ class TestRunnerSuite extends munit.FunSuite:
         |##### depends on fluid block
         |expect helper(1) == 2
         |""".stripMargin
-    )
+    ))
 
-    val err = intercept[RuntimeException](TestRunner.run(core)(program))
-    assert(err.getMessage.contains("fluid block 'add1'"))
+    val report = expectFailure(TestRunner.run(core)(program))
+    assert(render(report).contains("fluid block 'add1'"), render(report))
+
+  test("runs tests for bundled concatString when each call reuses the previous result"):
+    val file = writeTempProgram(
+      """@import std/foundation.md
+        |
+        |### Flow: helper() -> result: string
+        |step1 = concatString("form", "osa")
+        |step2 = concatString(step1, "-")
+        |step3 = concatString(step2, "lang")
+        |result = concatString("[", step3)
+        |
+        |#### Tests
+        |
+        |##### reuses prior concat results safely
+        |expect helper() == "[formosa-lang"
+        |""".stripMargin
+    )
+    val program = unwrap(Parser.parseProgramDef(file))
+    unwrap(TestRunner.run(core)(program))
+
+  test("aggregates failures across multiple tested flows"):
+    val program = unwrap(Parser.parseProgramDef(
+      """### add1(x: int) -> result: int
+        |Returns x plus one.
+        |
+        |### Flow: helperA(n: int) -> result: int
+        |result = add1(n)
+        |
+        |#### Tests
+        |
+        |##### helper a
+        |expect helperA(1) == 2
+        |
+        |### Flow: helperB(n: int) -> result: int
+        |result = add1(n)
+        |
+        |#### Tests
+        |
+        |##### helper b
+        |expect helperB(1) == 2
+        |""".stripMargin
+    ))
+
+    val report = expectFailure(TestRunner.run(core)(program))
+    assertEquals(report.diagnostics.size, 2)
+    assert(report.diagnostics.forall(_.message.contains("fluid block 'add1'")), render(report))

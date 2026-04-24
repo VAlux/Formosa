@@ -3,6 +3,8 @@ implementation: posix
 sources:
   - terminal_posix.c
 builtins:
+  - name: printLine
+    symbol: printLine
   - name: terminalEnableRaw
     symbol: terminalEnableRaw
   - name: terminalRestore

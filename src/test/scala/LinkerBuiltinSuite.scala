@@ -1,16 +1,17 @@
 import lang.compiler.{Linker, LinkerContext}
 import lang.parser.Parser
 import runtime.ProviderSelector
+import testsupport.TestSupport.*
 
-import java.nio.file.Files
+import java.nio.file.{Files, Path}
 import scala.sys.process.Process
 
 class LinkerBuiltinSuite extends munit.FunSuite:
 
   private def linkProgram(src: String) =
-    val program = Parser.parseProgramDef(src)
+    val program = unwrap(Parser.parseProgramDef(src))
     val outputDir = Files.createTempDirectory("formosa-linker-builtin-")
-    val result = Linker().link(
+    val result = unwrap(Linker().link(
       LinkerContext(
         flow = program.orderedFlows.find(_.name == "Main").get,
         blockDefs = Map.empty,
@@ -21,8 +22,31 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         outputDir = outputDir,
         binaryName = "main"
       )
-    )
+    ))
     (outputDir, result)
+
+  private def linkImportedProgram(src: String) =
+    val dir = Files.createTempDirectory("formosa-linker-imported-")
+    val main = dir.resolve("main.md")
+    Files.writeString(main, src)
+    val program = unwrap(Parser.parseProgramDef(main))
+    val outputDir = Files.createTempDirectory("formosa-linker-builtin-")
+    val result = unwrap(Linker().link(
+      LinkerContext(
+        flow = program.orderedFlows.find(_.name == "Main").get,
+        blockDefs = program.blocks.map(block => block.name -> block).toMap,
+        builtinDefs = program.builtins.map(b => b.name -> b).toMap,
+        blockSources = Map.empty,
+        allFlows = program.orderedFlows.filterNot(_.name == "Main").map(flow => flow.name -> flow).toMap,
+        structs = program.structs,
+        outputDir = outputDir,
+        binaryName = "main"
+      )
+    ))
+    (outputDir, result)
+
+  private def runBinary(outputDir: Path, args: String*): String =
+    Process(outputDir.resolve("main").toString +: args.toList).!!.trim
 
   test("links a program that uses a runtime-backed builtin"):
     val (_, result) = linkProgram(
@@ -42,6 +66,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     assertEquals(ProviderSelector.implementationFor("time", "Linux"), "posix")
     assertEquals(ProviderSelector.implementationFor("terminal", "Mac OS X"), "posix")
     assertEquals(ProviderSelector.implementationFor("http", "Linux"), "posix")
+    assertEquals(ProviderSelector.implementationFor("fs", "Linux"), "posix")
     assertEquals(ProviderSelector.implementationFor("random", "Mac OS X"), "libc")
 
   test("fails provider resolution on unsupported host OS"):
@@ -97,7 +122,11 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs a terminal-backed flow"):
     val (outputDir, result) = linkProgram(
-      """### Builtin: terminalEnableRaw() -> unit
+      """### Builtin: printLine(line: string) -> unit
+        |@effects terminal.write
+        |Writes line to stdout followed by a newline.
+        |
+        |### Builtin: terminalEnableRaw() -> unit
         |@effects terminal.raw
         |Enters raw terminal mode when stdin is a terminal.
         |
@@ -110,6 +139,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |Reads one keypress or returns -1 on timeout.
         |
         |### Flow: Main() -> unit
+        |_ = printLine("ready")
         |_ = terminalEnableRaw()
         |_ = readKey(0)
         |_ = terminalRestore()
@@ -118,7 +148,21 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
     assert(result.success, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
-    assertEquals(output, "")
+    assertEquals(output, "ready\n")
+
+  test("links and runs imported terminal stdout output"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/terminal.md
+        |
+        |### Flow: Main(line: string) -> unit
+        |@effects terminal.write
+        |_ = printLine(line)
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val output = Process(Seq(outputDir.resolve("main").toString, "server started")).!!
+    assertEquals(output, "server started\n")
 
   test("links and runs a minimal http provider sketch"):
     val (outputDir, result) = linkProgram(
@@ -151,3 +195,77 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     assert(result.success, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "5\n")
+
+  test("links and runs filesystem stat on a missing path"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/fs.md
+        |
+        |### Flow: Main(path: string) -> result: bool
+        |@effects fs.stat
+        |stat = fsStat(path)
+        |result = stat.exists
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val missingPath = Files.createTempDirectory("formosa-missing-path-").resolve("missing.txt")
+    assertEquals(runBinary(outputDir, missingPath.toString), "0")
+
+  test("links and runs a text filesystem roundtrip"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/fs.md
+        |
+        |### Flow: Main(path: string) -> result: string
+        |@effects fs.write, fs.append, fs.read
+        |_ = fsWriteText(path, "hello")
+        |_ = fsAppendText(path, " world")
+        |read = fsReadText(path)
+        |result = read.content
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val path = Files.createTempFile("formosa-fs-text-", ".txt")
+    Files.deleteIfExists(path)
+    assertEquals(runBinary(outputDir, path.toString), "hello world")
+    assertEquals(Files.readString(path), "hello world")
+
+  test("returns a non-zero error code for invalid UTF-8 text reads"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/fs.md
+        |
+        |### Flow: Main(path: string) -> result: int
+        |@effects fs.read
+        |read = fsReadText(path)
+        |result = read.code
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val path = Files.createTempFile("formosa-fs-invalid-", ".bin")
+    Files.write(path, Array[Byte](0xC3.toByte, 0x28.toByte))
+    val code = runBinary(outputDir, path.toString).toInt
+    assert(code > 0, clues(code))
+
+  test("reads, writes, and appends raw bytes through the filesystem runtime"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/fs.md
+        |
+        |### Flow: Main(src: string, dst: string) -> result: long
+        |@effects fs.read, fs.write, fs.append, fs.stat
+        |raw = fsReadBytes(src)
+        |_ = fsWriteBytes(dst, raw.content)
+        |_ = fsAppendBytes(dst, raw.content)
+        |stat = fsStat(dst)
+        |result = stat.size
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val src = Files.createTempFile("formosa-fs-src-", ".bin")
+    val dst = Files.createTempFile("formosa-fs-dst-", ".bin")
+    val bytes = Array[Byte](0x00.toByte, 0x7F.toByte, 0xFF.toByte, 0x2A.toByte)
+    Files.write(src, bytes)
+    Files.deleteIfExists(dst)
+    assertEquals(runBinary(outputDir, src.toString, dst.toString), "8")
+    assertEquals(Files.readAllBytes(dst).toSeq, (bytes ++ bytes).toSeq)

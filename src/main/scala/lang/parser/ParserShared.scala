@@ -99,6 +99,7 @@ private[lang] object ParserShared:
     case "float"  => FormosaType.Float32
     case "double" => FormosaType.Float64
     case "string" => FormosaType.String
+    case "bytes"  => FormosaType.Bytes
     case "bool"   => FormosaType.Bool
     case "unit"   => FormosaType.Unit
     case other    => FormosaType.Named(other)
