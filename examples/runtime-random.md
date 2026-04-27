@@ -3,5 +3,5 @@
 
 ### Flow: Main() -> result: int
 @effects random, time.sleep
-_ = sleepMs(1)
+sleepMs(1)
 result = randomInt()

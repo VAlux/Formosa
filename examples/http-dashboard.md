@@ -245,5 +245,5 @@ while true:
   status = responseStatus(selectedRoute)
   contentType = responseContentType(selectedRoute)
   body = responseBody(selectedRoute)
-  _ = httpSend(conn, status, contentType, body)
-  _ = httpClose(conn)
+  httpSend(conn, status, contentType, body)
+  httpClose(conn)

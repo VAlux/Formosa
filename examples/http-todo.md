@@ -86,7 +86,7 @@ expect renderTodoAppEntry(ids={"taskInput":"task-input","taskAdd":"task-add","ta
 ### Flow: printBanner(port: int) -> unit
 
 @effects terminal.write
-_ = printLine("Server started on port ${port}")
+printLine("Server started on port ${port}")
 
 ### Flow: todoDomIds() -> ids: TodoDomIds
 
@@ -143,7 +143,7 @@ body =
 @effects http.listen, http.accept, http.read, http.write, http.close, terminal.write
 
 server = httpListen(port)
-_ = printBanner(port)
+printBanner(port)
 
 while true:
   conn = httpAccept(server)
@@ -153,5 +153,5 @@ while true:
   status = responseStatus(selectedRoute)
   contentType = responseContentType(selectedRoute)
   body = responseBody(selectedRoute)
-  _ = httpSend(conn, status, contentType, body)
-  _ = httpClose(conn)
+  httpSend(conn, status, contentType, body)
+  httpClose(conn)

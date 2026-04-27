@@ -99,14 +99,14 @@ If `state.running` is zero, also display a game-over message.
 
 ### Flow: Main() -> unit
 @effects console.write, terminal.raw, terminal.read, time.sleep, random
-_ = terminalEnableRaw()
+terminalEnableRaw()
 seed = randomInt()
 var state = initGame(seed)
-_ = renderGame(state)
+renderGame(state)
 while isRunning(state):
   key = readKey(80)
   nextSeed = randomInt()
   state := updateGame(state, key, nextSeed)
-  _ = renderGame(state)
-  _ = sleepMs(70)
-_ = terminalRestore()
+  renderGame(state)
+  sleepMs(70)
+terminalRestore()

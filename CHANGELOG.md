@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-04-27
+
+### Bare call statements for discarded flow calls
+
+Flows can now write side-effecting call statements directly as `someFlowOrBlock(...)` instead of spelling discarded
+results as `_ = someFlowOrBlock(...)`. The parser still lowers these statements to discard nodes internally, preserving
+ordered-flow semantics and call-site identity.
+
+#### Added
+- bare call statement syntax for top-level flow bodies, `do:` regions, loop bodies, and nested surface-flow blocks
+- parser regression coverage for bare call statements and their ordered normalization
+
+#### Changed
+- example programs now use bare call statements for discarded effect calls instead of `_ = ...`
+
+#### Verification
+```bash
+sbt compile
+# Passed
+
+sbt "run parse examples/runtime-random.md" "run parse examples/fs-binary-copy.md"
+# Passed
+
+sbt "run parse examples/fs-text-roundtrip.md" "run parse examples/http-hello.md" "run parse examples/http-dashboard.md" "run parse examples/http-todo.md" "run parse examples/cli-services.md" "run parse examples/console-snake.md"
+# Passed
+
+sbt "testOnly ParserSuite"
+# Blocked by unrelated test-compile errors for missing lang.* re-exports such as lang.Port and lang.CallId
+```
+
 ## 2026-04-24
 
 ### Removed legacy normalized-wire compatibility IR in favor of ordered flows only

@@ -312,6 +312,11 @@ private[lang] object FlowParser:
       case Parsed.Success(value, _) => value
       case failure: Parsed.Failure  => sys.error(failure.trace().longAggregateMsg)
 
+  private def parseBareCallExpr(text: String): Option[RawFlowExpr.Call] =
+    parse(text, inlineFlowExpr(using _)) match
+      case Parsed.Success(call: RawFlowExpr.Call, _) => Some(call)
+      case _                                        => None
+
   private def parseLoopBindings(text: String): List[(String, RawFlowExpr)] =
     parse(text, loopHeaderExpr(using _)) match
       case Parsed.Success(value, _) => value
@@ -519,6 +524,14 @@ private[lang] object FlowParser:
           val (expr, afterYield) = parseYield(line, idx + 1)
           resultExpr = Some(expr)
           idx = afterYield
+        else if parseBareCallExpr(line.content).nonEmpty then
+          val (expr, afterExpr) = parseStandaloneExpr(line, idx + 1)
+          if hasFollowingSibling(afterExpr, bodyIndent) then
+            statements = statements :+ RawFlowStmt.Discard(expr)
+            idx = afterExpr
+          else
+            resultExpr = Some(expr)
+            idx = afterExpr
         else if isMatchHeader(line.content) then
           val (expr, afterExpr) = parseStandaloneExpr(line, idx + 1)
           if hasFollowingSibling(afterExpr, bodyIndent) then
@@ -554,6 +567,14 @@ private[lang] object FlowParser:
         if line.content.isEmpty then idx += 1
         else if line.indent < bodyIndent then syntaxError(line, "Loop body is missing a final expression")
         else if line.indent != bodyIndent then syntaxError(line, s"Unexpected indentation in loop body: '${line.text}'")
+        else if parseBareCallExpr(line.content).nonEmpty then
+          val (expr, afterExpr) = parseStandaloneExpr(line, idx + 1)
+          if hasFollowingSibling(afterExpr, bodyIndent) then
+            statements = statements :+ RawFlowStmt.Discard(expr)
+            idx = afterExpr
+          else
+            resultExpr = Some(expr)
+            idx = afterExpr
         else if isMatchHeader(line.content) then
           val (expr, afterExpr) = parseStandaloneExpr(line, idx + 1)
           if hasFollowingSibling(afterExpr, bodyIndent) then
@@ -603,6 +624,10 @@ private[lang] object FlowParser:
           val (stmt, afterStmt) = parseWhile(line, idx + 1)
           statements = statements :+ stmt
           idx = afterStmt
+        else if parseBareCallExpr(line.content).nonEmpty then
+          val (expr, afterExpr) = parseStandaloneExpr(line, idx + 1)
+          statements = statements :+ RawFlowSurfaceStmt.Bind("_", expr)
+          idx = afterExpr
         else if isMatchHeader(line.content) then
           val (expr, afterExpr) = parseStandaloneExpr(line, idx + 1)
           statements = statements :+ RawFlowSurfaceStmt.Bind("_", expr)

@@ -31,5 +31,5 @@ while true:
   path = httpPath(conn)
   status = routeStatus(method, path)
   body = routeBody(method, path)
-  _ = httpSend(conn, status, "text/plain; charset=utf-8", body)
-  _ = httpClose(conn)
+  httpSend(conn, status, "text/plain; charset=utf-8", body)
+  httpClose(conn)

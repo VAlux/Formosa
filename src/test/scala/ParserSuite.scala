@@ -656,6 +656,67 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
+  test("parses bare calls as discard statements"):
+    val src =
+      """### Effect: printLine(msg: string)
+        |@effects console.write
+        |Prints msg.
+        |
+        |### Flow: Main() -> unit
+        |printLine("hello")
+        |""".stripMargin
+
+    val flow = parse(src).flows.head
+    assertEquals(
+      flow.statements,
+      List(
+        FlowStmt.Discard(
+          FlowExpr.Call(
+            CallId("Main#1:printLine"),
+            "printLine",
+            List(FlowExpr.Literal(FlowLiteral.Str("hello")))
+          )
+        )
+      )
+    )
+
+  test("parses bare calls as discard statements inside do regions"):
+    val src =
+      """### Effect: printLine(msg: string)
+        |@effects console.write
+        |Prints msg.
+        |
+        |### Flow: Main() -> result: int
+        |result =
+        |  do:
+        |    printLine("hello")
+        |    yield 42
+        |""".stripMargin
+
+    val flow = parse(src).flows.head
+    assertEquals(
+      flow.statements.head,
+      FlowStmt.Let(
+        lang.FlowBinding(
+          "result",
+          FlowExpr.Do(
+            lang.FlowRegion(
+              List(
+                FlowStmt.Discard(
+                  FlowExpr.Call(
+                    CallId("Main#1:printLine"),
+                    "printLine",
+                    List(FlowExpr.Literal(FlowLiteral.Str("hello")))
+                  )
+                )
+              ),
+              FlowExpr.Literal(FlowLiteral.Int32(42))
+            )
+          )
+        )
+      )
+    )
+
   test("parses inline if expressions into source flow expressions"):
     val src =
       """### Flow: Main(flag: bool) -> result: int
@@ -2219,6 +2280,38 @@ class ParserSuite extends munit.FunSuite:
         "printLine" -> CallId("Main#1:printLine"),
         "printNewline" -> CallId("Main#2:printNewline"),
         "printLine" -> CallId("Main#3:printLine")
+      )
+    )
+
+  test("ordered normalization preserves source order for bare effect calls"):
+    val src =
+      """### Effect: printLine(msg: string)
+        |@effects console.write
+        |Prints msg.
+        |
+        |### Effect: printNewline()
+        |@effects console.write
+        |Prints newline.
+        |
+        |### Flow: Main() -> unit
+        |printLine("first")
+        |printNewline()
+        |printLine("second")
+        |""".stripMargin
+
+    val ordered = parse(src).orderedFlows.head
+    assertEquals(
+      ordered.statements,
+      List(
+        OrderedStmt.Discard(
+          OrderedValue.Call(CallId("Main#1:printLine"), "printLine", List(OrderedAtom.Literal(FlowLiteral.Str("first"))))
+        ),
+        OrderedStmt.Discard(
+          OrderedValue.Call(CallId("Main#2:printNewline"), "printNewline", Nil)
+        ),
+        OrderedStmt.Discard(
+          OrderedValue.Call(CallId("Main#3:printLine"), "printLine", List(OrderedAtom.Literal(FlowLiteral.Str("second"))))
+        )
       )
     )
 
