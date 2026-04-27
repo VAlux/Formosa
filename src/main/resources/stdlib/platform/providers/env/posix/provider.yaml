@@ -1,0 +1,13 @@
+family: env
+implementation: posix
+sources:
+  - env_posix.c
+builtins:
+  - name: envGet
+    symbol: envGet
+  - name: envHas
+    symbol: envHas
+  - name: envSet
+    symbol: envSet
+  - name: envUnset
+    symbol: envUnset

@@ -15,7 +15,7 @@ final case class ProviderBuiltinBinding(
     symbol: String
 ) derives YamlDecoder
 
-/** Runtime provider manifest loaded from packaged `runtime/providers/<family>/<implementation>/provider.yaml`.
+/** Runtime provider manifest loaded from packaged `stdlib/platform/providers/<family>/<implementation>/provider.yaml`.
   *
   * A manifest declares which C source files must be linked and which Formosa builtins the provider implementation
   * exports for a target family such as `time`, `random`, or `terminal`.
@@ -30,7 +30,7 @@ final case class ProviderManifest(
   def sourcePaths(providerDir: Path): List[Path] = sources.map(providerDir.resolve)
 
 object ProviderManifest:
-  private val providerRoot = "runtime/providers"
+  private val providerRoot = "stdlib/platform/providers"
 
   /** Loads and validates a provider manifest for the requested family and implementation from packaged resources. */
   def load(family: String, implementation: String): ProviderManifest =

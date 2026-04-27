@@ -24,3 +24,15 @@ class ProviderManifestSuite extends munit.FunSuite:
       manifest.builtins.map(_.name),
       List("fsStat", "fsReadText", "fsWriteText", "fsAppendText", "fsReadBytes", "fsWriteBytes", "fsAppendBytes")
     )
+
+  test("loads the environment provider manifest"):
+    val manifest = ProviderManifest.load("env", "posix")
+    assertEquals(manifest.builtins.map(_.name), List("envGet", "envHas", "envSet", "envUnset"))
+
+  test("loads the process provider manifest"):
+    val manifest = ProviderManifest.load("process", "posix")
+    assertEquals(manifest.builtins.map(_.name), List("processRun"))
+
+  test("loads the logging provider manifest"):
+    val manifest = ProviderManifest.load("log", "posix")
+    assertEquals(manifest.builtins.map(_.name), List("logInfo", "logWarn", "logError"))

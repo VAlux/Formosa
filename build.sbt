@@ -7,12 +7,12 @@ lazy val root = project
     name := "Formosa",
     version := "0.1.0-SNAPSHOT",
     scalaVersion := scala3Version,
-    libraryDependencies += "org.scalameta" %% "munit" % "1.1.1" % Test,
-    libraryDependencies += "com.monovore" %% "decline" % "2.4.1",
-    libraryDependencies += "org.virtuslab" %% "scala-yaml" % "0.0.8",
+    libraryDependencies += "org.scalameta" %% "munit" % "1.3.0" % Test,
+    libraryDependencies += "com.monovore" %% "decline" % "2.6.2",
+    libraryDependencies += "org.virtuslab" %% "scala-yaml" % "0.3.1",
     libraryDependencies += "com.lihaoyi" %% "fastparse" % "3.1.1",
-    libraryDependencies += "com.lihaoyi" %% "ujson" % "4.2.1",
-    libraryDependencies += "com.github.oshi" % "oshi-core" % "6.8.2" % Test,
+    libraryDependencies += "com.lihaoyi" %% "ujson" % "4.4.3",
+    libraryDependencies += "com.github.oshi" % "oshi-core" % "6.12.0" % Test,
     ThisBuild / fork := true,
     ThisBuild / javaOptions ++= Seq(
       "--enable-native-access=ALL-UNNAMED"
@@ -29,8 +29,6 @@ lazy val root = project
       "--no-fallback",
       "-H:+ReportExceptionStackTraces",
       // Include bundled resources used by the packaged runtime.
-      "-H:IncludeResources=wabt/.*",
-      "-H:IncludeResources=runtime/providers/.*",
       "-H:IncludeResources=stdlib/.*",
     ),
 

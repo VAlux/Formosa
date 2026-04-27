@@ -6,7 +6,7 @@ Shared system purpose, language capabilities, invariants, and agent-oriented gui
 There does not appear to be a native include/import mechanism for `AGENTS.md`, so keep that file as the canonical shared context and update it alongside language/runtime capability changes.
 
 ## Project Structure & Module Organization
-`src/main/scala` contains the compiler, parser, CLI, HTTP clients, runtime integration, and content-addressed block storage. Key areas include `entrypoint/` for commands, `lang/` for parsing and compilation, `http/` for model providers, and `versioning/cas/` for cached block artifacts. Tests live in `src/test/scala` as MUnit suites. Bundled language/runtime assets live under `src/main/resources`, while provider implementations are under `runtime/providers/<family>/<target>`. Use `examples/*.md` for executable sample programs and `scripts/build-native.sh` for GraalVM packaging.
+`src/main/scala` contains the compiler, parser, CLI, HTTP clients, runtime integration, and content-addressed block storage. Key areas include `entrypoint/` for commands, `lang/` for parsing and compilation, `http/` for model providers, and `versioning/cas/` for cached block artifacts. Tests live in `src/test/scala` as MUnit suites. Bundled standard-library assets live under `src/main/resources/stdlib`: public importable modules are normal `.md` files, generated pure-block artifacts are under `stdlib/bundled`, and runtime provider implementations are under `stdlib/platform/providers/<family>/<target>`. Use `examples/*.md` for executable sample programs and `scripts/build-native.sh` for GraalVM packaging.
 
 ## Build, Test, and Development Commands
 Use SBT from the repository root:

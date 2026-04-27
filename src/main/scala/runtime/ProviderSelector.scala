@@ -31,8 +31,8 @@ object ProviderSelector:
         throw RuntimeException(s"Failed to parse bundled provider definition resource '$resourcePath': $error")
 
   private def inferResourcesPathFor(hostOs: HostOs): Option[String] = hostOs match
-    case HostOs.Linux    => Some("runtime/provider-defaults/linux.yaml")
-    case HostOs.MacOs    => Some("runtime/provider-defaults/macos.yaml")
+    case HostOs.Linux    => Some("stdlib/platform/platform-defaults/linux.yaml")
+    case HostOs.MacOs    => Some("stdlib/platform/platform-defaults/macos.yaml")
     case HostOs.Windows  => None
     case HostOs.Other(_) => None
 

@@ -1,0 +1,7 @@
+family: process
+implementation: posix
+sources:
+  - process_posix.c
+builtins:
+  - name: processRun
+    symbol: processRun

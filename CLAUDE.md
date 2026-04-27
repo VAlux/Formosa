@@ -218,12 +218,16 @@ String-typed blocks automatically receive `#include <string.h>` in their source 
 
 ### Runtime Providers
 
-Providers supply C implementations for builtins. Manifests live at `runtime/providers/<family>/<impl>/provider.yaml` and list the C source files and the builtin-name → C-symbol bindings.
+Providers supply C implementations for builtins. Manifests live at `src/main/resources/stdlib/platform/providers/<family>/<impl>/provider.yaml` and list the C source files and the builtin-name → C-symbol bindings.
 
 Built-in provider families:
 - `time` / `posix` — `sleepMs`, `nowMs`
 - `random` / `libc` — `randomInt`
 - `terminal` / `posix` — `terminalEnableRaw`, `terminalRestore`, `readKey`
+- `fs` / `posix` — text and binary filesystem operations
+- `env` / `posix` — environment variable access
+- `process` / `posix` — shell-backed process execution
+- `log` / `posix` — stderr diagnostic logging
 
 Provider implementations are selected automatically from bundled host-OS defaults.
 

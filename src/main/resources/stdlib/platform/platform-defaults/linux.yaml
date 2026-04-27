@@ -4,3 +4,6 @@ providers:
   terminal: posix
   http: posix
   fs: posix
+  env: posix
+  process: posix
+  log: posix
