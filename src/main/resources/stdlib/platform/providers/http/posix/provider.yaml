@@ -11,6 +11,10 @@ builtins:
     symbol: httpMethod
   - name: httpPath
     symbol: httpPath
+  - name: httpHeader
+    symbol: httpHeader
+  - name: httpBody
+    symbol: httpBody
   - name: httpSend
     symbol: httpSend
   - name: httpClose

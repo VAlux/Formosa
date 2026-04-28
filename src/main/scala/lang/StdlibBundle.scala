@@ -67,7 +67,8 @@ object StdlibBundle:
 
   def tryLoadBlock(blockDef: BlockDef, structs: List[StructDef] = Nil): Option[Block] =
     bundledBlocks.get(blockDef.name).flatMap { entry =>
-      val runtimeSignature = BlockDigests.signaturePayload(blockDef, structs)
+      val moduleStructs = entry.module.flatMap(moduleStructDefs).getOrElse(structs)
+      val runtimeSignature = BlockDigests.signaturePayload(blockDef, moduleStructs)
       val bundledSignature = entry.module.flatMap(moduleSignature(_, blockDef.name)).orElse(entry.signature)
 
       if !bundledSignature.contains(runtimeSignature) then None
@@ -86,6 +87,9 @@ object StdlibBundle:
           .map(blockDef => BlockDigests.signaturePayload(blockDef, loaded.structs))
       }
     }
+
+  private def moduleStructDefs(modulePath: String): Option[List[StructDef]] =
+    Try(ImportResolver.load(ImportSource.fromStdlib(modulePath))).toOption.flatMap(_.toOption.map(_.structs))
 
   private case class BundledBlockEntry(
       name: String,

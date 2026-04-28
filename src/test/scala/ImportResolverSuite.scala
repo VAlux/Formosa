@@ -239,6 +239,33 @@ class ImportResolverSuite extends munit.FunSuite:
     assertEquals(pd.flows.map(_.name), List("Main"))
   }
 
+  tmp.test("bundled aggregate runtime import contributes runtime builtins and helper flows") { dir =>
+    val main = write(dir, "main.md",
+      """|@import std/runtime.md
+         |### Flow: Main(path: string) -> result: bool
+         |@effects fs.stat
+         |result = fsExists(path)
+         |""".stripMargin)
+    val pd = load(main)
+    assert(pd.builtins.exists(_.name == "httpHeader"))
+    assert(pd.builtins.exists(_.name == "randomIntBetween"))
+    assert(pd.builtins.exists(_.name == "terminalWrite"))
+    assert(pd.flows.exists(_.name == "fsExists"))
+    assertEquals(pd.flows.last.name, "Main")
+  }
+
+  tmp.test("bundled CLI services import includes random runtime") { dir =>
+    val main = write(dir, "main.md",
+      """|@import std/cli_services.md
+         |### Flow: Main() -> result: int
+         |@effects random
+         |result = randomIntBetween(1, 3)
+         |""".stripMargin)
+    val pd = load(main)
+    assert(pd.builtins.exists(_.name == "randomInt"))
+    assert(pd.builtins.exists(_.name == "randomIntBetween"))
+  }
+
   tmp.test("bundled filesystem runtime import contributes structs and builtins") { dir =>
     val main = write(dir, "main.md",
       """|@import std/runtime/fs.md
@@ -251,5 +278,6 @@ class ImportResolverSuite extends munit.FunSuite:
     assert(pd.structs.exists(_.name == "FsReadBytesResult"))
     assert(pd.builtins.exists(_.name == "fsReadBytes"))
     assert(pd.builtins.exists(_.name == "fsAppendText"))
-    assertEquals(pd.flows.map(_.name), List("Main"))
+    assert(pd.flows.exists(_.name == "fsExists"))
+    assertEquals(pd.flows.last.name, "Main")
   }

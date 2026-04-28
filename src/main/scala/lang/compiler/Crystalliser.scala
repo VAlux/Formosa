@@ -61,16 +61,16 @@ object Crystalliser:
   private def crystallizeBlock(structs: List[StructDef], blockDef: BlockDef, sources: ProgramSources)(core: Core)(using
       ExecutionContext
   ): Result[Block] =
-    core.blockStorage.tryLoad(blockDef, structs) match
-      case Some(cached) =>
-        core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.CacheHit)
-        Logger.info("crystallise", s"'${blockDef.name}' definition unchanged - using cached version")
-        Right(cached)
+    StdlibBundle.tryLoadBlock(blockDef, structs) match
+      case Some(bundled) =>
+        core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.Bundled)
+        Right(bundled)
       case None =>
-        StdlibBundle.tryLoadBlock(blockDef, structs) match
-          case Some(bundled) =>
-            core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.Bundled)
-            Right(bundled)
+        core.blockStorage.tryLoad(blockDef, structs) match
+          case Some(cached) =>
+            core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.CacheHit)
+            Logger.info("crystallise", s"'${blockDef.name}' definition unchanged - using cached version")
+            Right(cached)
           case None =>
             core.crystallizationMiddlewares.onBlockStarted(blockDef)
             try

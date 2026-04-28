@@ -5,3 +5,5 @@ sources:
 builtins:
   - name: randomInt
     symbol: randomInt
+  - name: randomIntBetween
+    symbol: randomIntBetween

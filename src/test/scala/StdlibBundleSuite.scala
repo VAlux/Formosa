@@ -50,6 +50,29 @@ class StdlibBundleSuite extends munit.FunSuite:
     assert(loaded.nonEmpty, "expected nested foundation block artifact to load")
     assert(loaded.get.cSource.contains("strcmp"))
 
+  test("loads bundled stdlib artifact when application defines unrelated structs"):
+    val tempDir = Files.createTempDirectory("formosa-stdlib-bundle-extra-structs-")
+    val main = tempDir.resolve("main.md")
+    Files.writeString(
+      main,
+      """@import std/foundation.md
+        |
+        |## Struct: AppConfig
+        |
+        |- name: string
+        |
+        |### Flow: Main() -> result: string
+        |result = concatString("a", "b")
+        |""".stripMargin
+    )
+
+    val program = unwrap(ImportResolver.load(main))
+    val blockDef = program.blocks.find(_.name == "concatString").getOrElse(fail("expected stdlib concatString block"))
+    val loaded = StdlibBundle.tryLoadBlock(blockDef, program.structs)
+
+    assert(loaded.nonEmpty, "expected unrelated application structs not to shadow bundled stdlib")
+    assert(loaded.get.cSource.contains("malloc"))
+
   test("loads CLI services aggregate module"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-cli-services-")
     val main = tempDir.resolve("main.md")

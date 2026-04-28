@@ -55,6 +55,21 @@ static FsWriteResult formosa_fs_write_error(int code) {
   return result;
 }
 
+static FsOpResult formosa_fs_op_result(bool ok, int code) {
+  FsOpResult result;
+  result.ok = ok;
+  result.code = code;
+  return result;
+}
+
+static FsPathResult formosa_fs_path_result(bool ok, int code, const char *path) {
+  FsPathResult result;
+  result.ok = ok;
+  result.code = code;
+  result.path = path == NULL ? FORMOSA_FS_EMPTY : path;
+  return result;
+}
+
 static bool formosa_fs_is_valid_utf8(const uint8_t *data, int64_t len) {
   int64_t i = 0;
   while (i < len) {
@@ -271,4 +286,58 @@ FsWriteResult fsWriteBytes(const char *path, formosa_bytes content) {
 
 FsWriteResult fsAppendBytes(const char *path, formosa_bytes content) {
   return formosa_fs_write_raw(path, content.data, content.len, O_APPEND);
+}
+
+FsPathResult fsCurrentDir(void) {
+  long size = pathconf(".", _PC_PATH_MAX);
+  if (size < 1) {
+    size = 4096;
+  }
+
+  char *buffer = (char *)malloc((size_t)size);
+  if (buffer == NULL) {
+    return formosa_fs_path_result(false, ENOMEM, FORMOSA_FS_EMPTY);
+  }
+
+  if (getcwd(buffer, (size_t)size) == NULL) {
+    int code = errno;
+    free(buffer);
+    return formosa_fs_path_result(false, code, FORMOSA_FS_EMPTY);
+  }
+
+  return formosa_fs_path_result(true, 0, buffer);
+}
+
+FsOpResult fsCreateDir(const char *path) {
+  if (mkdir(path, 0777) == 0) {
+    return formosa_fs_op_result(true, 0);
+  }
+  if (errno == EEXIST) {
+    struct stat st;
+    if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
+      return formosa_fs_op_result(true, 0);
+    }
+  }
+  return formosa_fs_op_result(false, errno);
+}
+
+FsOpResult fsRemoveFile(const char *path) {
+  if (unlink(path) == 0) {
+    return formosa_fs_op_result(true, 0);
+  }
+  return formosa_fs_op_result(false, errno);
+}
+
+FsOpResult fsRemoveDir(const char *path) {
+  if (rmdir(path) == 0) {
+    return formosa_fs_op_result(true, 0);
+  }
+  return formosa_fs_op_result(false, errno);
+}
+
+FsOpResult fsRename(const char *from, const char *to) {
+  if (rename(from, to) == 0) {
+    return formosa_fs_op_result(true, 0);
+  }
+  return formosa_fs_op_result(false, errno);
 }

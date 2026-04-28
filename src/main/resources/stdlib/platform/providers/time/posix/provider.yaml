@@ -7,3 +7,5 @@ builtins:
     symbol: sleepMs
   - name: nowMs
     symbol: nowMs
+  - name: nowUnixMs
+    symbol: nowUnixMs

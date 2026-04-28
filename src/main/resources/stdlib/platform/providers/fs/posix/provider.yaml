@@ -17,3 +17,13 @@ builtins:
     symbol: fsWriteBytes
   - name: fsAppendBytes
     symbol: fsAppendBytes
+  - name: fsCurrentDir
+    symbol: fsCurrentDir
+  - name: fsCreateDir
+    symbol: fsCreateDir
+  - name: fsRemoveFile
+    symbol: fsRemoveFile
+  - name: fsRemoveDir
+    symbol: fsRemoveDir
+  - name: fsRename
+    symbol: fsRename

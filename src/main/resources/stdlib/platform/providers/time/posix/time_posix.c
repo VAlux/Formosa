@@ -15,3 +15,9 @@ long nowMs(void) {
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (long)(ts.tv_sec * 1000L + ts.tv_nsec / 1000000L);
 }
+
+long nowUnixMs(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return (long)(ts.tv_sec * 1000L + ts.tv_nsec / 1000000L);
+}

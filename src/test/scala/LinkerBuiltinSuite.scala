@@ -150,6 +150,21 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "ready\n")
 
+  test("links and runs expanded terminal stdout helpers"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/terminal.md
+        |
+        |### Flow: Main() -> unit
+        |@effects terminal.write
+        |terminalWrite("ready")
+        |printLine(" ok")
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val output = Process(Seq(outputDir.resolve("main").toString)).!!
+    assertEquals(output, "ready ok\n")
+
   test("links and runs imported terminal stdout output"):
     val (outputDir, result) = linkImportedProgram(
       """@import std/runtime/terminal.md
@@ -183,6 +198,22 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     assert(result.success, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "")
+
+  test("links expanded http request helpers"):
+    val (_, result) = linkImportedProgram(
+      """@import std/runtime/http.md
+        |
+        |### Flow: Main(conn: int) -> unit
+        |@effects http.read, http.write
+        |body = httpBody(conn)
+        |contentType = httpHeader(conn, "content-type")
+        |httpSendText(conn, 200, body)
+        |httpSendJson(conn, 200, contentType)
+        |httpSendHtml(conn, 200, "<p>ok</p>")
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
 
   test("links and runs array literals and indexing in Main"):
     val (outputDir, result) = linkProgram(
@@ -230,6 +261,29 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     assertEquals(runBinary(outputDir, path.toString), "hello world")
     assertEquals(Files.readString(path), "hello world")
 
+  test("links and runs expanded filesystem operations and helper flows"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/fs.md
+        |
+        |### Flow: Main(dir: string, first: string, second: string) -> result: bool
+        |@effects fs.stat, fs.write
+        |created = fsCreateDir(dir)
+        |_ = fsWriteText(first, "hello")
+        |renamed = fsRename(first, second)
+        |isFile = fsIsFile(second)
+        |removedFile = fsRemoveFile(second)
+        |removedDir = fsRemoveDir(dir)
+        |result = created.ok and renamed.ok and isFile and removedFile.ok and removedDir.ok
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val root = Files.createTempDirectory("formosa-fs-expanded-")
+    val dir = root.resolve("child")
+    val first = dir.resolve("first.txt")
+    val second = dir.resolve("second.txt")
+    assertEquals(runBinary(outputDir, dir.toString, first.toString, second.toString), "1")
+
   test("returns a non-zero error code for invalid UTF-8 text reads"):
     val (outputDir, result) = linkImportedProgram(
       """@import std/runtime/fs.md
@@ -269,3 +323,34 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     Files.deleteIfExists(dst)
     assertEquals(runBinary(outputDir, src.toString, dst.toString), "8")
     assertEquals(Files.readAllBytes(dst).toSeq, (bytes ++ bytes).toSeq)
+
+  test("links and runs expanded random and time helpers"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/random.md
+        |@import std/runtime/time.md
+        |
+        |### Flow: Main() -> result: int
+        |@effects random, time.now
+        |n = randomIntBetween(3, 1)
+        |t = nowUnixMs()
+        |result = n
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val output = runBinary(outputDir).toInt
+    assert(output >= 1 && output <= 3, clues(output))
+
+  test("links and runs process capture with stderr"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/process.md
+        |
+        |### Flow: Main() -> result: string
+        |@effects process.spawn
+        |run = processRunCapture("printf err >&2")
+        |result = run.err
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    assertEquals(runBinary(outputDir), "err")

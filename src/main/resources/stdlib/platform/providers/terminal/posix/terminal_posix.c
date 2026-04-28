@@ -1,4 +1,7 @@
+#include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/select.h>
 #include <termios.h>
 #include <unistd.h>
@@ -15,6 +18,51 @@ void printLine(const char* line) {
     return;
   }
   fflush(stdout);
+}
+
+void terminalWrite(const char* text) {
+  const char* safeText = text == NULL ? "" : text;
+  if (fputs(safeText, stdout) == EOF) {
+    return;
+  }
+  fflush(stdout);
+}
+
+const char* readLine(const char* prompt) {
+  terminalWrite(prompt);
+
+  size_t capacity = 256;
+  size_t length = 0;
+  char* buffer = (char*)malloc(capacity);
+  if (buffer == NULL) {
+    return "";
+  }
+  buffer[0] = '\0';
+
+  int ch = 0;
+  while ((ch = fgetc(stdin)) != EOF) {
+    if (ch == '\n') {
+      break;
+    }
+    if (length + 1 >= capacity) {
+      size_t nextCapacity = capacity * 2;
+      char* next = (char*)realloc(buffer, nextCapacity);
+      if (next == NULL) {
+        free(buffer);
+        return "";
+      }
+      buffer = next;
+      capacity = nextCapacity;
+    }
+    buffer[length++] = (char)ch;
+    buffer[length] = '\0';
+  }
+
+  if (length > 0 && buffer[length - 1] == '\r') {
+    buffer[length - 1] = '\0';
+  }
+
+  return buffer;
 }
 
 void terminalEnableRaw(void) {
@@ -63,4 +111,8 @@ int readKey(int timeoutMs) {
     return -1;
   }
   return (int)ch;
+}
+
+bool terminalIsTty(void) {
+  return isatty(STDIN_FILENO) != 0;
 }

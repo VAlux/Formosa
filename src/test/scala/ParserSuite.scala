@@ -1687,7 +1687,7 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
-  test("parses call to Main from another flow into ordered IR"):
+  test("rejects call to Main from another flow"):
     val src =
       """### add(a: int, b: int) -> int
         |Desc.
@@ -1699,19 +1699,11 @@ class ParserSuite extends munit.FunSuite:
         |### Flow: Bad(a: int, b: int) -> z: int
         |z = Main(a, b)
         |""".stripMargin
-    val program = parse(src)
-    val bad = program.orderedFlows.find(_.name == "Bad").get
-    assertEquals(
-      bad.statements.head,
-      OrderedStmt.Let(
-        lang.OrderedBinding(
-          "z",
-          OrderedValue.Call(CallId("Bad#1:Main"), "Main", List(OrderedAtom.Var("a"), OrderedAtom.Var("b")))
-        )
-      )
-    )
+    val report = expectFailure(Parser.parseProgramDef(src))
+    assertEquals(report.diagnostics.size, 1)
+    assert(report.diagnostics.head.message.contains("Flow 'Main' cannot be called from flow 'Bad'"), render(report))
 
-  test("ordered normalization preserves unresolved calls for later validation"):
+  test("rejects unresolved calls during parsing"):
     val src =
       """### add(a: int, b: int) -> int
         |Desc.
@@ -1720,16 +1712,9 @@ class ParserSuite extends munit.FunSuite:
         |### Flow: Main(a: int, b: int) -> y: int
         |y = NotDefined(a, b)
         |""".stripMargin
-    val main = parse(src).orderedFlows.head
-    assertEquals(
-      main.statements.head,
-      OrderedStmt.Let(
-        lang.OrderedBinding(
-          "y",
-          OrderedValue.Call(CallId("Main#1:NotDefined"), "NotDefined", List(OrderedAtom.Var("a"), OrderedAtom.Var("b")))
-        )
-      )
-    )
+    val report = expectFailure(Parser.parseProgramDef(src))
+    assertEquals(report.diagnostics.size, 1)
+    assert(report.diagnostics.head.message.contains("Unknown block, builtin, or flow 'NotDefined'"), render(report))
 
   test("desugars multi-step flow with intermediate variables"):
     val src =
@@ -1873,7 +1858,7 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses runtime-random example"):
     val p = unwrap(Parser.parseProgramDef(Paths.get("examples/runtime-random.md")))
-    assertEquals(p.builtins.map(_.name).sorted, List("nowMs", "randomInt", "sleepMs"))
+    assertEquals(p.builtins.map(_.name).sorted, List("nowMs", "nowUnixMs", "randomInt", "randomIntBetween", "sleepMs"))
     assertEquals(p.flows.head.declaredEffects, Some(Set("random", "time.sleep")))
 
   // ─── Struct declarations ───────────────────────────────────────────────────

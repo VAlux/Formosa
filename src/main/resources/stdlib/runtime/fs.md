@@ -25,6 +25,15 @@ Host-backed filesystem capabilities for POSIX providers.
 - code: int
 - bytesWritten: long
 
+## Struct: FsOpResult
+- ok: bool
+- code: int
+
+## Struct: FsPathResult
+- ok: bool
+- code: int
+- path: string
+
 ### Builtin: fsStat(path: string) -> result: FsStatResult
 @effects fs.stat
 Returns metadata about `path`.
@@ -54,3 +63,39 @@ Writes `content` to `path`, replacing any existing file.
 ### Builtin: fsAppendBytes(path: string, content: bytes) -> result: FsWriteResult
 @effects fs.append
 Appends `content` to `path`, creating the file when needed.
+
+### Builtin: fsCurrentDir() -> result: FsPathResult
+@effects fs.stat
+Returns the current working directory.
+
+### Builtin: fsCreateDir(path: string) -> result: FsOpResult
+@effects fs.write
+Creates one directory at `path`.
+Returns `ok = true` when the directory already exists.
+
+### Builtin: fsRemoveFile(path: string) -> result: FsOpResult
+@effects fs.write
+Removes a file at `path`.
+
+### Builtin: fsRemoveDir(path: string) -> result: FsOpResult
+@effects fs.write
+Removes an empty directory at `path`.
+
+### Builtin: fsRename(from: string, to: string) -> result: FsOpResult
+@effects fs.write
+Renames or moves `from` to `to`.
+
+### Flow: fsExists(path: string) -> result: bool
+@effects fs.stat
+stat = fsStat(path)
+result = stat.exists
+
+### Flow: fsIsFile(path: string) -> result: bool
+@effects fs.stat
+stat = fsStat(path)
+result = stat.exists and stat.isFile
+
+### Flow: fsIsDir(path: string) -> result: bool
+@effects fs.stat
+stat = fsStat(path)
+result = stat.exists and stat.isDir

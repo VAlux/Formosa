@@ -1,5 +1,55 @@
 # Changelog
 
+## 2026-04-28
+
+### Native flight-control example, expanded runtime helpers, and stdlib cache precedence
+
+Formosa now includes a multi-file native HTTP flight-control example that serves vanilla HTML/CSS/JavaScript and JSON
+API routes from one program. Runtime stdlib modules and POSIX providers have also been expanded for richer HTTP,
+filesystem, terminal, process, random, and time use cases. Bundled stdlib artifacts now take precedence over local CAS
+cache entries so old generated copies cannot shadow fixed standard-library implementations.
+
+#### Added
+- `examples/flight-control-system/` with shared configuration structs, API routing, persisted flight data, static UI
+  generation, and a runtime HTTP `Main`
+- decomposed JavaScript rendering blocks for constants, utilities, API client code, list-page behavior, detail-page
+  behavior, and browser bootstrap wiring
+- aggregate `std/runtime.md` plus expanded runtime helper coverage for HTTP request bodies/headers, filesystem
+  operations, terminal output, process capture, random, and time providers
+- a regression proving bundled `concatString` grows beyond the legacy fixed-size buffer behavior
+- a follow-up implementation plan for generated C block prelude/include mitigation
+
+#### Changed
+- stdlib crystallization now checks bundled artifacts before local `.formosa` CAS cache entries
+- the flight-control example centralizes route ids, HTTP methods, paths, JSON fields, statuses, DOM ids, response text,
+  and status codes in configuration structs passed into blocks and flows
+- `renderAppJs` is now deterministic flow wiring over smaller JavaScript-generation blocks
+- bundled stdlib artifact lookup now validates against the defining stdlib module, not unrelated application structs
+
+#### Fixed
+- stale local generated stdlib artifacts can no longer override corrected bundled stdlib implementations such as
+  dynamic `concatString`
+- stdlib blocks imported into struct-heavy programs no longer fall through to user crystallization because of unrelated
+  application struct definitions
+- the flight-control JavaScript extraction logic handles API envelopes whose `data` field contains a store object with
+  a `flights` array instead of assuming `data` is directly iterable
+- generated route parsing guidance avoids undeclared C library calls such as `strtol`
+
+#### Verification
+```bash
+sbt "run parse examples/flight-control-system/main.md"
+# Passed
+
+sbt "run test examples/flight-control-system/main.md"
+# Passed: no pure flow tests found
+
+sbt "testOnly StdlibStringBlockSuite"
+# Passed: Total 2, Failed 0, Errors 0, Passed 2
+
+sbt "testOnly StdlibBundleSuite StdlibStringBlockSuite"
+# Passed: Total 7, Failed 0, Errors 0, Passed 7
+```
+
 ## 2026-04-27
 
 ### Bare call statements for discarded flow calls

@@ -10,3 +10,13 @@ int randomInt(void) {
   }
   return rand();
 }
+
+int randomIntBetween(int lower, int upper) {
+  int lo = lower < upper ? lower : upper;
+  int hi = lower < upper ? upper : lower;
+  unsigned int span = (unsigned int)(hi - lo) + 1u;
+  if (span == 0u) {
+    return randomInt();
+  }
+  return lo + (int)((unsigned int)randomInt() % span);
+}

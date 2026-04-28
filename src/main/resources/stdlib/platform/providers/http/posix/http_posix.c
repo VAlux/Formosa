@@ -1,8 +1,10 @@
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -16,6 +18,8 @@ typedef struct {
   int parsed;
   char method[FORMOSA_HTTP_METHOD_BUFFER];
   char path[FORMOSA_HTTP_PATH_BUFFER];
+  char request[FORMOSA_HTTP_REQUEST_BUFFER + 1];
+  char body[FORMOSA_HTTP_REQUEST_BUFFER + 1];
 } formosa_http_connection_state;
 
 static formosa_http_connection_state formosa_http_connections[FORMOSA_HTTP_MAX_CONNECTIONS];
@@ -42,6 +46,8 @@ static formosa_http_connection_state *formosa_http_ensure_connection(int fd) {
       formosa_http_connections[i].parsed = 0;
       formosa_http_connections[i].method[0] = '\0';
       formosa_http_connections[i].path[0] = '\0';
+      formosa_http_connections[i].request[0] = '\0';
+      formosa_http_connections[i].body[0] = '\0';
       return &formosa_http_connections[i];
     }
   }
@@ -59,6 +65,8 @@ static void formosa_http_release_connection(int fd) {
   state->parsed = 0;
   state->method[0] = '\0';
   state->path[0] = '\0';
+  state->request[0] = '\0';
+  state->body[0] = '\0';
 }
 
 static void formosa_http_copy_token(char *dest, size_t dest_size, const char *start, size_t len) {
@@ -103,31 +111,110 @@ static void formosa_http_parse_request_line(formosa_http_connection_state *state
   formosa_http_copy_token(state->path, sizeof(state->path), first_space + 1, (size_t)(second_space - first_space - 1));
 }
 
+static const char *formosa_http_header_end(const char *request) {
+  const char *crlf = strstr(request, "\r\n\r\n");
+  if (crlf != NULL) {
+    return crlf + 4;
+  }
+  const char *lf = strstr(request, "\n\n");
+  if (lf != NULL) {
+    return lf + 2;
+  }
+  return NULL;
+}
+
+static int formosa_http_content_length(const char *request) {
+  const char *headers_end = formosa_http_header_end(request);
+  const char *line = strchr(request, '\n');
+  if (line == NULL || headers_end == NULL) {
+    return 0;
+  }
+  line += 1;
+
+  while (line < headers_end && *line != '\0') {
+    const char *line_end = strchr(line, '\n');
+    if (line_end == NULL || line_end > headers_end) {
+      line_end = headers_end;
+    }
+    const char *colon = memchr(line, ':', (size_t)(line_end - line));
+    if (colon != NULL) {
+      size_t name_len = (size_t)(colon - line);
+      while (name_len > 0 && (line[name_len - 1] == '\r' || isspace((unsigned char)line[name_len - 1]))) {
+        name_len -= 1;
+      }
+      if (name_len == strlen("Content-Length") && strncasecmp(line, "Content-Length", name_len) == 0) {
+        const char *value = colon + 1;
+        while (value < line_end && isspace((unsigned char)*value)) {
+          value += 1;
+        }
+        return atoi(value);
+      }
+    }
+    line = line_end;
+    while (*line == '\n' || *line == '\r') {
+      line += 1;
+    }
+  }
+
+  return 0;
+}
+
+static void formosa_http_store_body(formosa_http_connection_state *state, size_t used) {
+  const char *body_start = formosa_http_header_end(state->request);
+  if (body_start == NULL) {
+    state->body[0] = '\0';
+    return;
+  }
+
+  size_t header_len = (size_t)(body_start - state->request);
+  if (header_len > used) {
+    state->body[0] = '\0';
+    return;
+  }
+
+  size_t body_len = used - header_len;
+  if (body_len > FORMOSA_HTTP_REQUEST_BUFFER) {
+    body_len = FORMOSA_HTTP_REQUEST_BUFFER;
+  }
+  if (body_len > 0) {
+    memcpy(state->body, body_start, body_len);
+  }
+  state->body[body_len] = '\0';
+}
+
 static void formosa_http_parse_if_needed(int fd) {
   formosa_http_connection_state *state = formosa_http_ensure_connection(fd);
   if (state == NULL || state->parsed) {
     return;
   }
 
-  char request[FORMOSA_HTTP_REQUEST_BUFFER];
   size_t used = 0;
-  request[0] = '\0';
+  state->request[0] = '\0';
+  int expected_body_len = 0;
 
-  while (used + 1 < sizeof(request)) {
-    ssize_t read_count = recv(fd, request + used, sizeof(request) - used - 1, 0);
+  while (used + 1 < sizeof(state->request)) {
+    ssize_t read_count = recv(fd, state->request + used, sizeof(state->request) - used - 1, 0);
     if (read_count <= 0) {
       break;
     }
 
     used += (size_t)read_count;
-    request[used] = '\0';
+    state->request[used] = '\0';
 
-    if (strstr(request, "\r\n\r\n") != NULL || strstr(request, "\n\n") != NULL) {
-      break;
+    const char *headers_end = formosa_http_header_end(state->request);
+    if (headers_end != NULL) {
+      if (expected_body_len == 0) {
+        expected_body_len = formosa_http_content_length(state->request);
+      }
+      size_t header_len = (size_t)(headers_end - state->request);
+      if (used >= header_len + (size_t)expected_body_len) {
+        break;
+      }
     }
   }
 
-  formosa_http_parse_request_line(state, request);
+  formosa_http_parse_request_line(state, state->request);
+  formosa_http_store_body(state, used);
   state->parsed = 1;
 }
 
@@ -215,6 +302,69 @@ const char *httpPath(int conn) {
     return FORMOSA_HTTP_EMPTY;
   }
   return state->path;
+}
+
+const char *httpHeader(int conn, const char *name) {
+  formosa_http_parse_if_needed(conn);
+  formosa_http_connection_state *state = formosa_http_find_connection(conn);
+  if (state == NULL || name == NULL || name[0] == '\0') {
+    return FORMOSA_HTTP_EMPTY;
+  }
+
+  const char *headers_end = formosa_http_header_end(state->request);
+  const char *line = strchr(state->request, '\n');
+  if (headers_end == NULL || line == NULL) {
+    return FORMOSA_HTTP_EMPTY;
+  }
+  line += 1;
+
+  while (line < headers_end && *line != '\0') {
+    const char *line_end = strchr(line, '\n');
+    if (line_end == NULL || line_end > headers_end) {
+      line_end = headers_end;
+    }
+    const char *colon = memchr(line, ':', (size_t)(line_end - line));
+    if (colon != NULL) {
+      size_t header_name_len = (size_t)(colon - line);
+      while (header_name_len > 0 &&
+             (line[header_name_len - 1] == '\r' || isspace((unsigned char)line[header_name_len - 1]))) {
+        header_name_len -= 1;
+      }
+      if (header_name_len == strlen(name) && strncasecmp(line, name, header_name_len) == 0) {
+        const char *value_start = colon + 1;
+        while (value_start < line_end && isspace((unsigned char)*value_start)) {
+          value_start += 1;
+        }
+        const char *value_end = line_end;
+        while (value_end > value_start && (value_end[-1] == '\r' || value_end[-1] == '\n')) {
+          value_end -= 1;
+        }
+        size_t value_len = (size_t)(value_end - value_start);
+        char *value = (char *)malloc(value_len + 1);
+        if (value == NULL) {
+          return FORMOSA_HTTP_EMPTY;
+        }
+        memcpy(value, value_start, value_len);
+        value[value_len] = '\0';
+        return value;
+      }
+    }
+    line = line_end;
+    while (*line == '\n' || *line == '\r') {
+      line += 1;
+    }
+  }
+
+  return FORMOSA_HTTP_EMPTY;
+}
+
+const char *httpBody(int conn) {
+  formosa_http_parse_if_needed(conn);
+  formosa_http_connection_state *state = formosa_http_find_connection(conn);
+  if (state == NULL || state->body[0] == '\0') {
+    return FORMOSA_HTTP_EMPTY;
+  }
+  return state->body;
 }
 
 void httpSend(int conn, int status, const char *contentType, const char *body) {

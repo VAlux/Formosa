@@ -74,3 +74,42 @@ class StdlibStringBlockSuite extends munit.FunSuite:
     )
 
     assert(result.success, s"stdout: ${result.stdout}\nstderr: ${result.stderr}")
+
+  test("bundled concatString grows beyond legacy fixed buffers"):
+    val harness =
+      """#include <stdio.h>
+        |#include <string.h>
+        |
+        |const char* concatString(const char* left, const char* right);
+        |
+        |int main(void) {
+        |  char left[1501];
+        |  char right[1501];
+        |  memset(left, 'a', sizeof(left) - 1);
+        |  memset(right, 'b', sizeof(right) - 1);
+        |  left[sizeof(left) - 1] = '\0';
+        |  right[sizeof(right) - 1] = '\0';
+        |
+        |  const char* combined = concatString(left, right);
+        |  size_t length = strlen(combined);
+        |  if (length != 3000) {
+        |    fprintf(stderr, "expected length 3000 but got %zu\n", length);
+        |    return 1;
+        |  }
+        |  if (combined[0] != 'a' || combined[1499] != 'a' || combined[1500] != 'b' || combined[2999] != 'b') {
+        |    fprintf(stderr, "combined string contents were corrupted\n");
+        |    return 1;
+        |  }
+        |  return 0;
+        |}
+        |""".stripMargin
+
+    val result = ClangCompiler.compileAndRun(
+      List(
+        "concatString.c" -> bundledConcatStringSource(),
+        "harness.c" -> harness
+      ),
+      "clang"
+    )
+
+    assert(result.success, s"stdout: ${result.stdout}\nstderr: ${result.stderr}")

@@ -23,7 +23,7 @@ class MainSuite extends munit.FunSuite:
       }
 
     val rendered = stderr.toString("UTF-8")
-    assertEquals(exitCode, 1)
+    assertEquals(exitCode, Main.ExitCode.ERROR)
     assert(rendered.contains("[internal]"), rendered)
     assert(rendered.contains("Program file not found"), rendered)
     assert(!rendered.contains("java.lang"), rendered)
@@ -39,7 +39,7 @@ class MainSuite extends munit.FunSuite:
       }
 
     val rendered = stderr.toString("UTF-8")
-    assertEquals(exitCode, 1)
+    assertEquals(exitCode, Main.ExitCode.ERROR)
     assert(rendered.contains("[parsing]"), rendered)
     assert(rendered.contains(file.toString), rendered)
     assert(!rendered.contains("java.lang"), rendered)
