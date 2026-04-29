@@ -1,5 +1,6 @@
 @import std/runtime/http.md
 @import std/runtime/terminal.md
+@import std/foundation.md
 @import config.md
 @import api.md
 
@@ -15,7 +16,8 @@ no API routes.
 ### Flow: printBanner(text: AppText, port: int) -> unit
 @effects terminal.write
 
-printLine("listening on http://localhost:${port}")
+message = "listening on http://localhost:${port}"
+printLine(message)
 
 ### Flow: Main(port: int) -> unit
 @effects http.listen, http.accept, http.write, http.close, terminal.write
@@ -24,7 +26,7 @@ config = flightControlConfig()
 server = httpListen(port)
 printBanner(config.text, port)
 
-while true:
+while gte(server, 0):
   conn = httpAccept(server)
   response = responseForRequest(config)
   httpSend(conn, response.status, response.contentType, response.body)

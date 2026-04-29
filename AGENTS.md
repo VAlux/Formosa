@@ -20,6 +20,10 @@ Use SBT from the repository root:
 - `sbt assembly` builds the fat JAR.
 - `./scripts/build-native.sh --skip-agent` builds the native binary using committed GraalVM config.
 
+Hard rule for agents: do not run any `crystallize` command unless the user explicitly asks you to run that exact
+command in the current turn. Parsing is acceptable for verification; crystallization may call configured model
+providers and must not be attempted autonomously.
+
 ## Coding Style & Naming Conventions
 Follow Scala 3 significant indentation and keep formatting compatible with `.scalafmt.conf`: max column `120`, Scala 3 dialect. Prefer small, composable objects and descriptive package names. Use `UpperCamelCase` for types and suite files, `lowerCamelCase` for methods and vals, and keep CLI verbs aligned with existing commands like `parse`, `test`, and `crystallize`.
 

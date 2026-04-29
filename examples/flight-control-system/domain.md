@@ -47,6 +47,8 @@ Return the initial JSON document embedded into the browser module.
 The JSON must be compact and valid.
 Requirements:
 
+- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every
+  literal percent sign, or avoid printf-style formatting APIs
 - return an object with `${config.json.nextId}` and `${config.json.flights}`
 - include at least six flights
 - every flight has `${config.json.id}`, `${config.json.flightNumber}`, `${config.json.origin}`,

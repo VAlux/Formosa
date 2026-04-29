@@ -3,8 +3,6 @@
 #include <string.h>
 
 const char* concatString(const char* left, const char* right) {
-  static char* buffer = NULL;
-
   const char* safeLeft = left == NULL ? "" : left;
   const char* safeRight = right == NULL ? "" : right;
 
@@ -20,7 +18,5 @@ const char* concatString(const char* left, const char* right) {
   memcpy(next, safeLeft, leftLen);
   memcpy(next + leftLen, safeRight, rightLen + 1);
 
-  free(buffer);
-  buffer = next;
-  return buffer;
+  return next;
 }

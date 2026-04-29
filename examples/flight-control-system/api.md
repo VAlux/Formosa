@@ -15,40 +15,50 @@ store writes.
 - contentType: string
 - body: string
 
-### Flow: renderAppJs(config: AppConfig) -> body: string
+### renderAppJs(config: AppConfig, constants: string, utilities: string, data: string, listPage: string, detailPanel: string, bootstrap: string) -> body: string
 
-constants = renderAppJsConstants(config)
-utilities = renderAppJsUtilities(config)
-data = renderAppJsData(config, seedFlightsJson(config))
-listPage = renderAppJsListPage(config)
-detailPanel = renderAppJsDetailPanel(config)
-bootstrap = renderAppJsBootstrap(config)
-part1 = concatString(constants, "\n\n")
-part2 = concatString(part1, utilities)
-part3 = concatString(part2, "\n\n")
-part4 = concatString(part3, data)
-part5 = concatString(part4, "\n\n")
-part6 = concatString(part5, listPage)
-part7 = concatString(part6, "\n\n")
-part8 = concatString(part7, detailPanel)
-part9 = concatString(part8, "\n\n")
-part10 = concatString(part9, bootstrap)
-body = concatString(part10, "\n")
-
-### Flow: renderAppHtml(config: AppConfig) -> body: string
-
-Return a complete, self-contained HTML document for the flight control system.
+Return one complete JavaScript module for the flight control browser app.
 Requirements:
 
-- include semantic HTML with a `<main>` element
-- inline the complete CSS from `renderStylesCss(config)` inside one style element
-- inline the complete JavaScript from `renderAppJs(config)` inside one module script element
-- do not include link elements, external script source elements, form elements, iframes, images, stylesheet loads, preload links, prefetch links, or module imports that cause browser network requests
-- include the list workspace from `renderIndexBody(config)`
-- include the detail workspace from `renderDetailBody(config)` in the same document so detail viewing is instant and managed by JavaScript state
-- all create, edit, delete, status transition, search, pagination, and detail interactions must be handled by local JavaScript state and DOM updates only
+- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every
+  literal percent sign, or avoid printf-style formatting APIs
+- concatenate the provided JavaScript fragments in this exact order: `constants`, `utilities`, `data`, `listPage`, `detailPanel`, `bootstrap`
+- put a blank line between fragments
+- return only JavaScript source, with no script tag, markdown fence, import, export, prose, or extra binary/control bytes
+- do not call any Formosa block, helper, or runtime function from the generated C; use only the string inputs provided
+
+### Flow: renderAppHtml(config: AppConfig, styles: string, script: string, indexBody: string, detailBody: string) -> body: string
+
+part1 = concatString("<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width, initial-scale=1'>\n<title>", config.text.appName)
+part2 = concatString(part1, "</title>\n<style>\n")
+part3 = concatString(part2, styles)
+part4 = concatString(part3, "\n</style>\n</head>\n<body>\n")
+part5 = concatString(part4, indexBody)
+part6 = concatString(part5, "\n")
+part7 = concatString(part6, detailBody)
+part8 = concatString(part7, "\n<script type='module'>\n")
+part9 = concatString(part8, script)
+part10 = concatString(part9, "\n</script>\n</body>\n</html>\n")
+body = part10
+
+### Flow: renderAppJsData(config: AppConfig, seedJson: string) -> body: string
+
+part1 = concatString("const initialStore = ", seedJson)
+part2 = concatString(part1, ";\nconst initialFlights = Array.isArray(initialStore[jsonFields.flights]) ? initialStore[jsonFields.flights].map(cloneFlight) : [];\nconst initialNextId = Number(initialStore[jsonFields.nextId]);\nconst appState = {\n  flights: initialFlights,\n  selectedFlightId: null,\n  nextId: Number.isFinite(initialNextId) ? initialNextId : nextLocalId(initialFlights)\n};")
+body = part2
 
 ### Flow: responseForRequest(config: AppConfig) -> response: HttpResponse
 
-body = renderAppHtml(config)
+constants = renderAppJsConstants(config)
+utilities = renderAppJsUtilities(config)
+seed = seedFlightsJson(config)
+data = renderAppJsData(config, seed)
+listPage = renderAppJsListPage(config)
+detailPanel = renderAppJsDetailPanel(config)
+bootstrap = renderAppJsBootstrap(config)
+script = renderAppJs(config, constants, utilities, data, listPage, detailPanel, bootstrap)
+styles = renderStylesCss(config)
+indexBody = renderIndexBody(config)
+detailBody = renderDetailBody(config)
+body = renderAppHtml(config, styles, script, indexBody, detailBody)
 response = {"status": config.httpStatuses.ok, "contentType": config.contentTypes.html, "body": body}

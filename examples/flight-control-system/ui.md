@@ -9,6 +9,7 @@ Generated browser assets for the native Formosa flight control system.
 Return the flight list workspace HTML fragment for the self-contained app.
 Requirements:
 
+- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every literal percent sign, or avoid printf-style formatting APIs
 - use semantic HTML with a `<main>` element
 - include a compact operations-style header for a small airline flight desk
 - include search input with id `${config.dom.flightSearch}`
@@ -36,6 +37,7 @@ Requirements:
 Return the flight detail workspace HTML fragment for the same self-contained document.
 Requirements:
 
+- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every literal percent sign, or avoid printf-style formatting APIs
 - use semantic HTML with a section or main-compatible region
 - include a back button that returns focus to the list workspace without navigation
 - include a detail container with id `${config.dom.flightDetail}`
@@ -53,6 +55,7 @@ Requirements:
 Return CSS for the flight control system.
 Requirements:
 
+- generated C must not use unescaped literal percent signs in printf-style format strings; CSS percentage values like `100%`, `50%`, and `0%` must be emitted as `100%%`, `50%%`, and `0%%` inside any C format string, or the code must avoid printf-style formatting APIs
 - responsive layout using CSS Grid and Flexbox
 - polished work-focused operations dashboard style
 - avoid a one-hue palette; use neutral surfaces with distinct status colors
@@ -71,6 +74,7 @@ Return the first JavaScript fragment for the flight control browser module.
 Do not include a `<script>` tag, imports, exports, markdown fences, or prose.
 Requirements:
 
+- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every literal percent sign, or avoid printf-style formatting APIs
 - define immutable constants named exactly `domIds`, `statusNames`, and `jsonFields`
 - each constant must be a plain object literal whose values come from `config`
 - `domIds` must contain every field from `config.dom`
@@ -88,6 +92,7 @@ Return a JavaScript utility fragment that assumes `domIds`, `statusNames`, and `
 Do not include a `<script>` tag, imports, exports, markdown fences, or prose.
 Requirements:
 
+- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every literal percent sign, or avoid printf-style formatting APIs
 - define `byId(id)`, `setLoading(isLoading)`, `showToast(message)`, `statusBadge(status)`,
   `allowedTransitions(status)`, `collectFlightDraft()`, `fillFlightEditor(flight)`, `resetFlightEditor()`,
   `validateFlightDraft(draft)`, `cloneFlight(flight)`, and `nextLocalId(flights)`
@@ -104,20 +109,6 @@ Requirements:
 - user-provided values must be returned as data or written with `textContent` by later fragments, not interpolated into
   unsafe HTML here
 
-### renderAppJsData(config: AppConfig, seedJson: string) -> body: string
-
-Return a JavaScript data fragment that assumes `jsonFields` and `cloneFlight` already exist.
-Do not include a `<script>` tag, imports, exports, markdown fences, or prose.
-Requirements:
-
-- embed `seedJson` as a JavaScript object literal named exactly `initialStore`
-- define a mutable application state object named exactly `appState` with fields `flights`, `selectedFlightId`, and
-  `nextId`
-- initialize `appState.flights` from `initialStore[jsonFields.flights]` by cloning each flight
-- initialize `appState.nextId` from `initialStore[jsonFields.nextId]`, falling back to `nextLocalId(appState.flights)`
-- do not define `fetch`, `XMLHttpRequest`, API request helpers, or functions whose names imply server mutation
-- all data reads and writes must use `appState` only
-
 ### renderAppJsListPage(config: AppConfig) -> body: string
 
 Return the JavaScript fragment for the list page only.
@@ -125,6 +116,7 @@ Assume constants, utilities, and `appState` already exist.
 Do not include a `<script>` tag, imports, exports, markdown fences, or prose.
 Requirements:
 
+- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every literal percent sign, or avoid printf-style formatting APIs
 - define list-page state in a local object named exactly `listState`
 - define `initListPage()`, `loadFlights()`, `renderFlightTable()`, `renderPagination()`, `openCreateEditor()`,
   `closeFlightEditor()`, and `saveFlightDraft()`
@@ -151,6 +143,7 @@ Assume constants, utilities, and `appState` already exist.
 Do not include a `<script>` tag, imports, exports, markdown fences, or prose.
 Requirements:
 
+- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every literal percent sign, or avoid printf-style formatting APIs
 - define `initDetailPanel()`, `selectedFlight()`, `renderFlightDetail(flight)`, `renderStatusActions(flight)`,
   `openEditEditor(flight)`, `saveDetailEdit()`, and `deleteCurrentFlight()`
 - do not read query parameters and do not navigate
@@ -171,6 +164,7 @@ Assume every previous fragment already exists.
 Do not include a `<script>` tag, imports, exports, markdown fences, or prose.
 Requirements:
 
+- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every literal percent sign, or avoid printf-style formatting APIs
 - add exactly one `DOMContentLoaded` listener
 - call `initListPage()` when the list table body `${config.dom.tableBody}` exists
 - call `initDetailPanel()` when the detail container `${config.dom.flightDetail}` exists
