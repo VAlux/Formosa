@@ -108,3 +108,10 @@ private[lang] object ParserShared:
   /** Parses a single typed port parameter: `name: type`. */
   private def portParam[$: P]: P[Port] =
     P(ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName).map(Port(_, _))
+
+  def indentWidth(content: String): Int =
+    content.takeWhile(c => c == ' ' || c == '\t').foldLeft(0) {
+      case (acc, ' ')  => acc + 1
+      case (acc, '\t') => acc + 2
+      case (acc, _)    => acc
+    }

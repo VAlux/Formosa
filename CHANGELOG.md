@@ -24,6 +24,8 @@ cache entries so old generated copies cannot shadow fixed standard-library imple
 - the flight-control example centralizes route ids, HTTP methods, paths, JSON fields, statuses, DOM ids, response text,
   and status codes in configuration structs passed into blocks and flows
 - `renderAppJs` is now deterministic flow wiring over smaller JavaScript-generation blocks
+- the flight-control frontend now uses non-form editor panels and local DOM/state mutation for create, edit, delete, and
+  status-transition actions after initial HTTP reads
 - bundled stdlib artifact lookup now validates against the defining stdlib module, not unrelated application structs
 
 #### Fixed

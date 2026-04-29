@@ -362,7 +362,7 @@ private[lang] object FlowParser:
         case None =>
           sys.error(s"Flow '$name' has an incomplete multiline expression")
 
-    def parseExprFromRhs(rhs: String, currentIndent: Int, nextIdx: Int): (RawFlowExpr, Int) =
+    def parseExpr(rhs: String, currentIndent: Int, nextIdx: Int): (RawFlowExpr, Int) =
       val trimmed = rhs.trim
       if trimmed.isEmpty then parseBlockExpr(currentIndent, nextIdx)
       else if trimmed == "do:" then
@@ -383,17 +383,6 @@ private[lang] object FlowParser:
         (RawFlowExpr.Do(region), afterRegion)
       else (parseInlineFlowExpr(content), nextIdx)
 
-    def parseBranchExpr(header: String, currentIndent: Int, nextIdx: Int): (RawFlowExpr, Int) =
-      val trimmed = header.trim
-      if trimmed.isEmpty then parseBlockExpr(currentIndent, nextIdx)
-      else if trimmed == "do:" then
-        val (region, afterRegion) = parseDoRegion(nextIdx, currentIndent)
-        (RawFlowExpr.Do(region), afterRegion)
-      else if trimmed.startsWith("if ") && !trimmed.contains(" else ") then parseIfExpr(trimmed, currentIndent, nextIdx)
-      else if trimmed.startsWith("loop ") then parseLoopExpr(trimmed, currentIndent, nextIdx)
-      else if isMatchHeader(trimmed) then parseMatchExpr(trimmed, currentIndent, nextIdx)
-      else (parseInlineFlowExpr(trimmed), nextIdx)
-
     def parseIfExpr(header: String, currentIndent: Int, nextIdx: Int): (RawFlowExpr, Int) =
       val thenMarker = " then"
       val thenIdx = header.indexOf(thenMarker)
@@ -402,7 +391,7 @@ private[lang] object FlowParser:
       if condText.isEmpty then sys.error(s"Flow '$name' has empty if condition")
       val condExpr = parseInlineFlowExpr(condText)
       val thenHeader = header.substring(thenIdx + thenMarker.length)
-      val (thenExpr, afterThen) = parseBranchExpr(thenHeader, currentIndent, nextIdx)
+      val (thenExpr, afterThen) = parseExpr(thenHeader, currentIndent, nextIdx)
       val elseLineIdx = nextNonBlank(afterThen, currentIndent - 1).getOrElse {
         sys.error(s"Flow '$name' if expression is missing else branch")
       }
@@ -410,7 +399,7 @@ private[lang] object FlowParser:
       if elseLine.indent != currentIndent || !elseLine.content.startsWith("else") then
         syntaxError(elseLine, "Expected else branch aligned with if")
       val elseHeader = elseLine.content.stripPrefix("else")
-      val (elseExpr, afterElse) = parseBranchExpr(elseHeader, currentIndent, elseLineIdx + 1)
+      val (elseExpr, afterElse) = parseExpr(elseHeader, currentIndent, elseLineIdx + 1)
       (RawFlowExpr.IfThenElse(condExpr, thenExpr, elseExpr), afterElse)
 
     def parseCaseLiteral(text: String): FlowLiteral =
@@ -448,7 +437,7 @@ private[lang] object FlowParser:
           val patternText = rest.substring(0, colonIdx).trim
           if patternText.isEmpty then syntaxError(line, "Case pattern is empty")
           val bodyHeader = rest.substring(colonIdx + 1)
-          val (bodyExpr, afterBody) = parseBranchExpr(bodyHeader, line.indent, idx + 1)
+          val (bodyExpr, afterBody) = parseExpr(bodyHeader, line.indent, idx + 1)
           cases = cases :+ RawMatchArm(parseCaseLiteral(patternText), bodyExpr)
           idx = afterBody
         else if line.content.startsWith("default") then
@@ -456,7 +445,7 @@ private[lang] object FlowParser:
           val rest = line.content.stripPrefix("default")
           if !rest.startsWith(":") then syntaxError(line, s"Malformed default arm: '${line.content}'")
           val bodyHeader = rest.stripPrefix(":")
-          val (bodyExpr, afterBody) = parseBranchExpr(bodyHeader, line.indent, idx + 1)
+          val (bodyExpr, afterBody) = parseExpr(bodyHeader, line.indent, idx + 1)
           defaultBranch = Some(bodyExpr)
           idx = afterBody
         else syntaxError(line, s"Expected case/default arm in match body, found '${line.content}'")
@@ -469,7 +458,7 @@ private[lang] object FlowParser:
       val target = line.content.substring(0, eq).trim
       val rhs = line.content.substring(eq + 1)
       if target.isEmpty then syntaxError(line, "Assignment target is empty")
-      val (expr, afterExpr) = parseExprFromRhs(rhs, line.indent, nextIdx)
+      val (expr, afterExpr) = parseExpr(rhs, line.indent, nextIdx)
       (RawFlowSurfaceStmt.Bind(target, expr), afterExpr)
 
     def parseMutableDecl(line: FlowLine, nextIdx: Int): (RawFlowSurfaceStmt.Bind, Int) =
@@ -480,7 +469,7 @@ private[lang] object FlowParser:
       val target = rest.substring(0, eq).trim
       val rhs = rest.substring(eq + 1)
       if target.isEmpty then syntaxError(line, "Mutable declaration target is empty")
-      val (expr, afterExpr) = parseExprFromRhs(rhs, line.indent, nextIdx)
+      val (expr, afterExpr) = parseExpr(rhs, line.indent, nextIdx)
       (RawFlowSurfaceStmt.Bind(target, expr, isMutableDecl = true), afterExpr)
 
     def parseReassignment(line: FlowLine, nextIdx: Int): (RawFlowSurfaceStmt.Bind, Int) =
@@ -489,7 +478,7 @@ private[lang] object FlowParser:
       val target = line.content.substring(0, idx).trim
       val rhs = line.content.substring(idx + 2)
       if target.isEmpty then syntaxError(line, "Reassignment target is empty")
-      val (expr, afterExpr) = parseExprFromRhs(rhs, line.indent, nextIdx)
+      val (expr, afterExpr) = parseExpr(rhs, line.indent, nextIdx)
       (RawFlowSurfaceStmt.Bind(target, expr, isReassign = true), afterExpr)
 
     def parseRegionStmt(line: FlowLine, nextIdx: Int): (RawFlowStmt, Int) =
@@ -497,14 +486,14 @@ private[lang] object FlowParser:
       if eq < 0 then syntaxError(line, s"Expected assignment or yield, found '${line.content}'")
       val target = line.content.substring(0, eq).trim
       val rhs = line.content.substring(eq + 1)
-      val (expr, afterExpr) = parseExprFromRhs(rhs, line.indent, nextIdx)
+      val (expr, afterExpr) = parseExpr(rhs, line.indent, nextIdx)
       if target == "_" then (RawFlowStmt.Discard(expr), afterExpr)
       else if target.isEmpty then syntaxError(line, "Assignment target is empty")
       else (RawFlowStmt.Let(target, expr), afterExpr)
 
     def parseYield(line: FlowLine, nextIdx: Int): (RawFlowExpr, Int) =
       val rhs = line.content.stripPrefix("yield")
-      parseExprFromRhs(rhs, line.indent, nextIdx)
+      parseExpr(rhs, line.indent, nextIdx)
 
     def parseDoRegion(startIdx: Int, doIndent: Int): (RawFlowRegion, Int) =
       val bodyStart = nextNonBlank(startIdx, doIndent).getOrElse {
@@ -676,12 +665,8 @@ private[lang] object FlowParser:
   private sealed trait RawPostfix
 
   private final case class FlowLine(number: Int, text: String):
-    val indent: Int = text.takeWhile(c => c == ' ' || c == '\t').foldLeft(0) {
-      case (acc, ' ')  => acc + 1
-      case (acc, '\t') => acc + 2
-      case (acc, _)    => acc
-    }
     private val stripped: String = text.dropWhile(c => c == ' ' || c == '\t')
+    val indent: Int = ParserShared.indentWidth(text)
     val content: String =
       val withoutBullet =
         if stripped.startsWith("- ") then stripped.drop(2)

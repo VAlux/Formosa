@@ -88,10 +88,10 @@ private[lang] object TestParser:
     while idx < lines.length do
       val line = lines(idx)
       val trimmed = line.trim
-      if trimmed.startsWith("expect ") && indentWidth(line) == 0 then
+      if trimmed.startsWith("expect ") && ParserShared.indentWidth(line) == 0 then
         flushChunk()
         val nextNonBlank = lines.drop(idx + 1).find(_.trim.nonEmpty)
-        if nextNonBlank.exists(indentWidth(_) > 0) then
+        if nextNonBlank.exists(ParserShared.indentWidth(_) > 0) then
           sys.error(s"$ownerName test '$testName' does not support indented blocks under expect statements")
         statements += parseExpect(ownerName, testName, line)
       else chunk += line
@@ -99,13 +99,6 @@ private[lang] object TestParser:
 
     flushChunk()
     statements.toList
-
-  private def indentWidth(line: String): Int =
-    line.takeWhile(c => c == ' ' || c == '\t').foldLeft(0) {
-      case (acc, ' ')  => acc + 1
-      case (acc, '\t') => acc + 2
-      case (acc, _)    => acc
-    }
 
   private def parseExpect(ownerName: String, testName: String, line: String): TestStmt.Expect =
     val source = line.trim
@@ -118,6 +111,7 @@ private[lang] object TestParser:
       var escape = false
       var result: Option[(String, TestCompareOp, String)] = None
       var idx = 0
+      
       while idx < input.length && result.isEmpty do
         val ch = input.charAt(idx)
         if inString then

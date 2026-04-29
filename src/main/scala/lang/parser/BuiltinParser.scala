@@ -2,7 +2,7 @@ package lang.parser
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.model.{BuiltinDef, Port}
+import lang.model.{BlockHeading, BuiltinDef, Port}
 import lang.parser.CallableParserSupport.*
 import lang.parser.ParserShared.*
 
@@ -15,7 +15,7 @@ private[lang] object BuiltinParser:
         meta <- callableMetadata
         section <- callableSectionText
       yield
-        val (name, inputs, output) = header
+        val BlockHeading(name, inputs, output) = header
         val (desc, _) = TestParser.parseCallableSection("Builtin", name, section, allowTests = false)
         val effects = meta.declaredEffects.getOrElse(sys.error(s"Builtin '$name' must declare @effects"))
         val families = effects.map(_.takeWhile(_ != '.')).filter(_.nonEmpty).toList.distinct
@@ -24,15 +24,16 @@ private[lang] object BuiltinParser:
           case Nil           => sys.error(s"Builtin '$name': cannot infer provider from empty effect names")
           case many =>
             sys.error(s"Builtin '$name': effects span multiple provider families: ${many.sorted.mkString(", ")}")
+
         BuiltinDef(name, inputs, output, desc, provider, effects)
     )
 
   /** Parses `### Builtin: name(params) -> [name:]type`. */
-  private def builtinHeading[$: P]: P[(String, List[Port], Port)] =
+  private def builtinHeading[$: P]: P[BlockHeading] =
     P(
       "###" ~ ws.rep(1) ~ "Builtin:" ~ ws.rep(1) ~ ident ~ ws.rep ~
         portList ~ ws.rep ~ "->" ~ ws.rep ~ outputSpec ~
         CharsWhile(_ != '\n', 0) ~ nl
     ).map { case (name, inputs, (optOutName, tpe)) =>
-      (name, inputs, Port(optOutName.getOrElse(name), tpe))
+      BlockHeading(name, inputs, Port(optOutName.getOrElse(name), tpe))
     }

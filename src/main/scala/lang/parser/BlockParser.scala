@@ -2,12 +2,11 @@ package lang.parser
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.model.{BlockDef, FormosaType, Port, PromptTemplate}
+import lang.model.*
 import lang.parser.CallableParserSupport.*
 import lang.parser.ParserShared.*
 
 private[lang] object BlockParser:
-
   def block[$: P]: P[BlockDef] =
     P(
       for
@@ -15,7 +14,7 @@ private[lang] object BlockParser:
         meta <- callableMetadata
         section <- callableSectionText
       yield
-        val (name, inputs, output) = header
+        val BlockHeading(name, inputs, output) = header
         val (desc, tests) = TestParser.parseCallableSection("Block", name, section, allowTests = true)
         val promptTemplate =
           try PromptTemplate.parse(desc)
@@ -32,16 +31,6 @@ private[lang] object BlockParser:
         )
     )
 
-  /** Parses `### blockName(params) -> [name:]type`. */
-  private def blockHeading[$: P]: P[(String, List[Port], Port)] =
-    P(
-      "###" ~ ws.rep(1) ~ !("Flow:") ~ !("Builtin:") ~ !("Effect:") ~ ident ~ ws.rep ~
-        portList ~ ws.rep ~ "->" ~ ws.rep ~ outputSpec ~
-        CharsWhile(_ != '\n', 0) ~ nl
-    ).map { case (name, inputs, (optOutName, tpe)) =>
-      (name, inputs, Port(optOutName.getOrElse(name), tpe))
-    }
-
   def effect[$: P]: P[BlockDef] =
     P(
       for
@@ -49,13 +38,14 @@ private[lang] object BlockParser:
         meta <- callableMetadata
         section <- callableSectionText
       yield
-        val (name, inputs) = header
+        val EffectHeading(name, inputs) = header
         val (desc, _) = TestParser.parseCallableSection("Effect block", name, section, allowTests = false)
         val promptTemplate =
           try PromptTemplate.parse(desc)
           catch
             case e: RuntimeException =>
               sys.error(s"Effect block '$name' has invalid prompt interpolation: ${e.getMessage}")
+
         BlockDef(
           name = name,
           inputs = inputs,
@@ -68,10 +58,20 @@ private[lang] object BlockParser:
         )
     )
 
+  /** Parses `### blockName(params) -> [name:]type`. */
+  private def blockHeading[$: P]: P[BlockHeading] =
+    P(
+      "###" ~ ws.rep(1) ~ !("Flow:") ~ !("Builtin:") ~ !("Effect:") ~ ident ~ ws.rep ~
+        portList ~ ws.rep ~ "->" ~ ws.rep ~ outputSpec ~
+        CharsWhile(_ != '\n', 0) ~ nl
+    ).map { case (name, inputs, (optOutName, tpe)) =>
+      BlockHeading(name, inputs, Port(optOutName.getOrElse(name), tpe))
+    }
+
   /** Parses `### Effect: name(params)`. Output port is always Port("_", "unit"). */
-  private def effectHeading[$: P]: P[(String, List[Port])] =
+  private def effectHeading[$: P]: P[EffectHeading] =
     P(
       "###" ~ ws.rep(1) ~ "Effect:" ~ ws.rep(1) ~ ident ~ ws.rep ~
         portList ~ (ws.rep ~ "->" ~ ws.rep ~ "unit").? ~
         CharsWhile(_ != '\n', 0) ~ nl
-    )
+    ).map { case (name, inputs) => EffectHeading(name, inputs) }

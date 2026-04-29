@@ -277,7 +277,7 @@ object Parser:
           Some(SourceRef(path = sourcePath, line = 1, snippet = src.linesIterator.toVector.headOption))
         )
 
-  def collectExprCallees(expr: FlowExpr): Set[String] = expr match
+  private def collectExprCallees(expr: FlowExpr): Set[String] = expr match
     case FlowExpr.Var(_) | FlowExpr.Literal(_) => Set.empty
     case FlowExpr.StructLiteral(fields) =>
       fields.flatMap { case (_, value) => collectExprCallees(value) }.toSet
