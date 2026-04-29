@@ -4,8 +4,8 @@ import lang.*
 import lang.FormosaTypeMapping.mapType
 import lang.model.flow.Flow.StructDef
 import lang.model.flow.OrderedFlow
-import lang.model.{BlockDef, BuiltinDef, FormosaType}
-import lang.source.SourceTemplateEngine
+import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef}
+import lang.source.{SourceTemplateEngine, WebSourceGenerator}
 import prompt.CGenerationPrompt
 
 /** Emits C for the ordered structured flow IR. */
@@ -18,7 +18,8 @@ object StructuredFlowCGenerator:
       builtinDefs: Map[String, BuiltinDef],
       allFlows: Map[String, OrderedFlow],
       structs: List[StructDef],
-      includeTypes: String
+      includeTypes: String,
+      generatedDefs: Map[String, GeneratedCallableDef] = Map.empty
   ): String =
     val structNames = structs.map(_.name).toSet
     val structMap = structs.map(s => s.name -> s).toMap
@@ -27,13 +28,15 @@ object StructuredFlowCGenerator:
       blockDefs,
       allFlows,
       structNames,
-      builtinDefs
+      builtinDefs,
+      generatedDefs
     )
     val usageArgs = SourceTemplateEngine.renderUsageArgs(flow, structNames)
     val inputDecls = SourceTemplateEngine.renderInputDeclarations(flow, structNames)
-    val initial = initialEnv(flow.inputs, structMap, blockDefs, builtinDefs, allFlows)
+    val initial = initialEnv(flow.inputs, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
     val (statementLines, finalEnv) = renderFlowBody(flow, initial)
     val localTypeHeader = localArrayHeader(finalEnv, structs, flow.inputs.map(_.tpe) :+ flow.output.tpe)
+    val jsonSupport = WebSourceGenerator.renderJsonSupport(finalEnv.jsonTypes, structs)
     val output =
       if flow.output.tpe == FormosaType.Unit then ""
       else
@@ -43,7 +46,7 @@ object StructuredFlowCGenerator:
         )
         SourceTemplateEngine.renderOutputStatement(flow.output, outVar, structMap)
     SourceTemplateEngine.renderMain(
-      includeTypes + localTypeHeader,
+      includeTypes + localTypeHeader + jsonSupport,
       flow.inputs.size + 1,
       externs,
       usageArgs,
@@ -58,7 +61,8 @@ object StructuredFlowCGenerator:
       builtinDefs: Map[String, BuiltinDef],
       allFlows: Map[String, OrderedFlow],
       structs: List[StructDef],
-      includeTypes: String
+      includeTypes: String,
+      generatedDefs: Map[String, GeneratedCallableDef] = Map.empty
   ): String =
     val structNames = structs.map(_.name).toSet
     val structMap = structs.map(s => s.name -> s).toMap
@@ -67,12 +71,14 @@ object StructuredFlowCGenerator:
       blockDefs,
       allFlows,
       structNames,
-      builtinDefs
+      builtinDefs,
+      generatedDefs
     )
     val params = SourceTemplateEngine.getFlowParams(structNames, flow)
-    val initial = initialEnv(flow.inputs, structMap, blockDefs, builtinDefs, allFlows)
+    val initial = initialEnv(flow.inputs, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
     val (statementLines, finalEnv) = renderFlowBody(flow, initial)
     val localTypeHeader = localArrayHeader(finalEnv, structs, flow.inputs.map(_.tpe) :+ flow.output.tpe)
+    val jsonSupport = WebSourceGenerator.renderJsonSupport(finalEnv.jsonTypes, structs)
     val returnSrc =
       if flow.output.tpe == FormosaType.Unit then None
       else
@@ -81,7 +87,7 @@ object StructuredFlowCGenerator:
             .getOrElse(flow.output.name, sys.error(s"Flow '${flow.name}' never assigns '${flow.output.name}'"))
         )
     SourceTemplateEngine.renderFlow(
-      includeTypes + localTypeHeader,
+      includeTypes + localTypeHeader + jsonSupport,
       CGenerationPrompt.sanitizeName(flow.name),
       mapType(flow.output.tpe),
       params,

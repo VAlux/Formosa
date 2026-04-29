@@ -100,6 +100,7 @@ final class LLMCompiler(
       tests = block.tests,
       blockDefs = Map(block.name -> block),
       builtinDefs = Map.empty,
+      generatedDefs = Map.empty,
       allFlows = Map.empty,
       structs = structs
     )

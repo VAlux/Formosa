@@ -11,6 +11,52 @@ class ParserSuite extends munit.FunSuite:
 
   private def parse(src: String): ProgramDef = unwrap(Parser.parseProgramDef(src))
 
+  test("parses file-backed asset and template directives"):
+    val dir = Files.createTempDirectory("formosa-web-parser-")
+    Files.createDirectories(dir.resolve("web"))
+    Files.writeString(dir.resolve("web/app.css"), "body { color: red; }\n")
+    Files.writeString(dir.resolve("web/index.html"), "<h1>{{ model.title }}</h1>\n")
+    val main = dir.resolve("main.md")
+    Files.writeString(
+      main,
+      """@asset web/app.css as appCss
+        |@template web/index.html as renderIndex(model: PageModel)
+        |
+        |## Struct: PageModel
+        |- title: string
+        |
+        |### Flow: Main() -> body: string
+        |body = renderIndex({"title": "Hello"})
+        |""".stripMargin
+    )
+
+    val p = unwrap(Parser.parseProgramDef(main))
+    assertEquals(p.generatedCallables.map(_.name), List("appCss", "renderIndex"))
+    assertEquals(p.generatedCallables.head.content, "body { color: red; }\n")
+    assertEquals(p.sources.generatedCallables("renderIndex").line, 2)
+
+  test("reports template placeholder type errors"):
+    val dir = Files.createTempDirectory("formosa-web-template-error-")
+    Files.createDirectories(dir.resolve("web"))
+    Files.writeString(dir.resolve("web/index.html"), "<h1>{{ model.count }}</h1>\n")
+    val main = dir.resolve("main.md")
+    Files.writeString(
+      main,
+      """@template web/index.html as renderIndex(model: PageModel)
+        |
+        |## Struct: PageModel
+        |- count: int
+        |
+        |### Flow: Main() -> body: string
+        |body = renderIndex({"count": 1})
+        |""".stripMargin
+    )
+
+    val report = expectFailure(Parser.parseProgramDef(main))
+    assertEquals(report.diagnostics.head.domain, DiagnosticDomain.parsing)
+    assert(report.diagnostics.head.message.contains("must be string"), render(report))
+    assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
+
   test("parseProgramDef aggregates multiple semantic diagnostics with source refs"):
     val report = expectFailure(
       Parser.parseProgramDef(
@@ -1714,7 +1760,7 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     val report = expectFailure(Parser.parseProgramDef(src))
     assertEquals(report.diagnostics.size, 1)
-    assert(report.diagnostics.head.message.contains("Unknown block, builtin, or flow 'NotDefined'"), render(report))
+    assert(report.diagnostics.head.message.contains("Unknown block, builtin, generated callable, or flow 'NotDefined'"), render(report))
 
   test("desugars multi-step flow with intermediate variables"):
     val src =

@@ -48,6 +48,25 @@ class LinkerBuiltinSuite extends munit.FunSuite:
   private def runBinary(outputDir: Path, args: String*): String =
     Process(outputDir.resolve("main").toString +: args.toList).!!.trim
 
+  private def linkFileProgram(main: Path) =
+    val program = unwrap(Parser.parseProgramDef(main))
+    val outputDir = Files.createTempDirectory("formosa-linker-web-")
+    val result = unwrap(Linker().link(
+      LinkerContext(
+        flow = program.orderedFlows.find(_.name == "Main").get,
+        blockDefs = Map.empty,
+        builtinDefs = program.builtins.map(b => b.name -> b).toMap,
+        generatedDefs = program.generatedCallables.map(g => g.name -> g).toMap,
+        blockSources = Map.empty,
+        allFlows = program.orderedFlows.filterNot(_.name == "Main").map(flow => flow.name -> flow).toMap,
+        structs = program.structs,
+        outputDir = outputDir,
+        binaryName = "main"
+      )
+    ))
+    assert(result.success, clues(result.stderr, result.stdout))
+    outputDir
+
   test("links a program that uses a runtime-backed builtin"):
     val (_, result) = linkProgram(
       """### Builtin: randomInt() -> result: int
@@ -61,6 +80,65 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
     assert(result.success, clues(result.stderr, result.stdout))
     assert(result.success)
+
+  test("links generated asset callables"):
+    val dir = Files.createTempDirectory("formosa-web-asset-")
+    Files.createDirectories(dir.resolve("web"))
+    Files.writeString(dir.resolve("web/app.css"), "body { color: red; }\n")
+    val main = dir.resolve("main.md")
+    Files.writeString(
+      main,
+      """@asset web/app.css as appCss
+        |
+        |### Flow: Main() -> body: string
+        |body = appCss()
+        |""".stripMargin
+    )
+
+    val outputDir = linkFileProgram(main)
+    assertEquals(runBinary(outputDir), "body { color: red; }")
+
+  test("links generated templates with HTML escaping and JSON insertion"):
+    val dir = Files.createTempDirectory("formosa-web-template-")
+    Files.createDirectories(dir.resolve("web"))
+    Files.writeString(dir.resolve("web/index.html"), "<h1>{{ model.title }}</h1><script>seed={{ json model }}</script>")
+    val main = dir.resolve("main.md")
+    Files.writeString(
+      main,
+      """@template web/index.html as renderIndex(model: PageModel)
+        |
+        |## Struct: PageModel
+        |- title: string
+        |- count: int
+        |
+        |### Flow: Main() -> body: string
+        |model = {"title": "A & B", "count": 7}
+        |body = renderIndex(model)
+        |""".stripMargin
+    )
+
+    val outputDir = linkFileProgram(main)
+    val output = runBinary(outputDir)
+    assert(output.contains("<h1>A &amp; B</h1>"), output)
+    assert(output.contains("""seed={"title":"A & B","count":7}"""), output)
+
+  test("links toJson intrinsic for structs"):
+    val dir = Files.createTempDirectory("formosa-web-to-json-")
+    val main = dir.resolve("main.md")
+    Files.writeString(
+      main,
+      """## Struct: PageModel
+        |- title: string
+        |- count: int
+        |
+        |### Flow: Main() -> body: string
+        |model = {"title": "Quote \" here", "count": 7}
+        |body = toJson(model)
+        |""".stripMargin
+    )
+
+    val outputDir = linkFileProgram(main)
+    assertEquals(runBinary(outputDir), """{"title":"Quote \" here","count":7}""")
 
   test("resolves bundled defaults for POSIX hosts"):
     assertEquals(ProviderSelector.implementationFor("time", "Linux"), "posix")

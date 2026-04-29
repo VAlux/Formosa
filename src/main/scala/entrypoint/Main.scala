@@ -146,7 +146,7 @@ object Main:
     Parser.parseProgramDef(file).map { program =>
       Logger.info(
         "parse",
-        s"${program.structs.length} struct(s), ${program.blocks.length} block(s), ${program.builtins.length} builtin(s), ${program.flows.length} flow(s)"
+        s"${program.structs.length} struct(s), ${program.blocks.length} block(s), ${program.builtins.length} builtin(s), ${program.generatedCallables.length} generated callable(s), ${program.flows.length} flow(s)"
       )
 
       program.structs.foreach(struct =>
@@ -156,6 +156,7 @@ object Main:
 
       program.blocks.foreach(block => Logger.info("parse", block.show()))
       program.builtins.foreach(builtin => Logger.info("parse", builtin.show()))
+      program.generatedCallables.foreach(generated => Logger.info("parse", s"Generated: ${generated.name} from ${generated.path}"))
 
       if program.flows.nonEmpty then
         program.flows.foreach(flow => Logger.info("parse", flow.show()))

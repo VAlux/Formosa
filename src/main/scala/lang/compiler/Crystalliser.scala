@@ -40,6 +40,7 @@ object Crystalliser:
             flow = mainFlow,
             blockDefs = blockDefs,
             builtinDefs = builtinDefs,
+            generatedDefs = programDef.generatedCallables.map(generated => generated.name -> generated).toMap,
             blockSources = blockSources,
             allFlows = subFlows,
             structs = structs,

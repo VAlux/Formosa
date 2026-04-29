@@ -4,7 +4,7 @@ import lang.*
 import lang.FormosaTypeMapping.{arrayTypeName, getFormat, mapType, parseArgument}
 import lang.model.flow.Flow.StructDef
 import lang.model.flow.OrderedFlow
-import lang.model.{BlockDef, BuiltinDef, FormosaType, Port}
+import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
 import prompt.CGenerationPrompt
 
 import scala.annotation.targetName
@@ -136,7 +136,8 @@ object SourceTemplateEngine:
       blockDefs: Map[String, BlockDef],
       allFlows: Map[String, OrderedFlow],
       structNames: Set[String],
-      builtinDefs: Map[String, BuiltinDef]
+      builtinDefs: Map[String, BuiltinDef],
+      generatedDefs: Map[String, GeneratedCallableDef] = Map.empty
   ): String =
     calleeNames
       .flatMap { name =>
@@ -144,6 +145,7 @@ object SourceTemplateEngine:
           .get(name)
           .map(block => renderExternDeclaration(structNames, name, block))
           .orElse(builtinDefs.get(name).map(builtin => renderExternDeclaration(structNames, name, builtin)))
+          .orElse(generatedDefs.get(name).map(generated => renderExternDeclaration(structNames, name, generated)))
           .orElse(allFlows.get(name).map(subFlow => renderExternDeclaration(structNames, name, subFlow)))
       }
       .mkString("\n")
@@ -180,6 +182,15 @@ object SourceTemplateEngine:
   /** Renders C parameters for a runtime-backed builtin implementation. */
   def getBuiltinParams(builtin: BuiltinDef, structNames: Set[String] = Set.empty): String =
     builtin.inputs.map(port => s"${mapType(port.tpe)} ${port.name}").mkString(", ")
+
+  /** Renders an `extern` declaration for a deterministic generated callable. */
+  def renderExternDeclaration(structNames: Set[String], name: String, generated: GeneratedCallableDef): String =
+    val params =
+      if generated.inputs.isEmpty then "void"
+      else generated.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
+    val retType = mapType(generated.output.tpe)
+    val sanitizedName = CGenerationPrompt.sanitizeName(name)
+    s"extern $retType $sanitizedName($params);"
 
   /** Renders the C preamble prepended to a block source file (stdint.h, optional string.h, and struct/array typedefs).
     */

@@ -15,18 +15,6 @@ store writes.
 - contentType: string
 - body: string
 
-### renderAppJs(config: AppConfig, constants: string, utilities: string, data: string, listPage: string, detailPanel: string, bootstrap: string) -> body: string
-
-Return one complete JavaScript module for the flight control browser app.
-Requirements:
-
-- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every
-  literal percent sign, or avoid printf-style formatting APIs
-- concatenate the provided JavaScript fragments in this exact order: `constants`, `utilities`, `data`, `listPage`, `detailPanel`, `bootstrap`
-- put a blank line between fragments
-- return only JavaScript source, with no script tag, markdown fence, import, export, prose, or extra binary/control bytes
-- do not call any Formosa block, helper, or runtime function from the generated C; use only the string inputs provided
-
 ### Flow: renderAppHtml(config: AppConfig, styles: string, script: string, indexBody: string, detailBody: string) -> body: string
 
 part1 = concatString("<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width, initial-scale=1'>\n<title>", config.text.appName)
@@ -41,23 +29,11 @@ part9 = concatString(part8, script)
 part10 = concatString(part9, "\n</script>\n</body>\n</html>\n")
 body = part10
 
-### Flow: renderAppJsData(config: AppConfig, seedJson: string) -> body: string
-
-part1 = concatString("const initialStore = ", seedJson)
-part2 = concatString(part1, ";\nconst initialFlights = Array.isArray(initialStore[jsonFields.flights]) ? initialStore[jsonFields.flights].map(cloneFlight) : [];\nconst initialNextId = Number(initialStore[jsonFields.nextId]);\nconst appState = {\n  flights: initialFlights,\n  selectedFlightId: null,\n  nextId: Number.isFinite(initialNextId) ? initialNextId : nextLocalId(initialFlights)\n};")
-body = part2
-
 ### Flow: responseForRequest(config: AppConfig) -> response: HttpResponse
 
-constants = renderAppJsConstants(config)
-utilities = renderAppJsUtilities(config)
 seed = seedFlightsJson(config)
-data = renderAppJsData(config, seed)
-listPage = renderAppJsListPage(config)
-detailPanel = renderAppJsDetailPanel(config)
-bootstrap = renderAppJsBootstrap(config)
-script = renderAppJs(config, constants, utilities, data, listPage, detailPanel, bootstrap)
-styles = renderStylesCss(config)
+script = renderAppJs(seed)
+styles = renderStylesCss()
 indexBody = renderIndexBody(config)
 detailBody = renderDetailBody(config)
 body = renderAppHtml(config, styles, script, indexBody, detailBody)

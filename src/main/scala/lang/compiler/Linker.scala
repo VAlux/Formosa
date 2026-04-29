@@ -6,8 +6,8 @@ import lang.compiler.ClangCompiler.CompileResult
 import lang.compiler.LinkerContextValidator.LinkerValidationError
 import lang.model.flow.Flow.StructDef
 import lang.model.flow.OrderedFlow
-import lang.model.{BlockDef, BuiltinDef, FormosaType, Port}
-import lang.source.SourceTemplateEngine
+import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
+import lang.source.{SourceTemplateEngine, WebSourceGenerator}
 import prompt.CGenerationPrompt
 import runtime.{ProviderManifest, ProviderSelector}
 import shared.CompositeProcessLogger
@@ -25,6 +25,7 @@ case class LinkerContext(
     flow: OrderedFlow,
     blockDefs: Map[String, BlockDef],
     builtinDefs: Map[String, BuiltinDef],
+    generatedDefs: Map[String, GeneratedCallableDef] = Map.empty,
     blockSources: Map[String, String],
     allFlows: Map[String, OrderedFlow],
     structs: List[StructDef] = Nil,
@@ -97,6 +98,7 @@ class Linker(clangPath: String = "clang"):
       context.structs.flatMap(_.fields.map(_.tpe)) ++
         context.blockDefs.values.flatMap(block => block.inputs.map(_.tpe) :+ block.output.tpe) ++
         context.builtinDefs.values.flatMap(block => block.inputs.map(_.tpe) :+ block.output.tpe) ++
+        context.generatedDefs.values.flatMap(generated => generated.inputs.map(_.tpe) :+ generated.output.tpe) ++
         context.allFlows.values.flatMap(flow => flow.inputs.map(_.tpe) :+ flow.output.tpe) ++
         context.flow.inputs.map(_.tpe) :+ context.flow.output.tpe
     val needsTypesHeader =
@@ -144,7 +146,8 @@ class Linker(clangPath: String = "clang"):
         context.builtinDefs,
         context.allFlows,
         context.structs,
-        includeTypes
+        includeTypes,
+        context.generatedDefs
       )
       val flowSourceFile = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}_flow.c")
       Files.writeString(flowSourceFile, src)
@@ -154,11 +157,12 @@ class Linker(clangPath: String = "clang"):
     val mainC = StructuredFlowCGenerator.renderMain(
       context.flow,
       context.blockDefs,
-      context.builtinDefs,
-      context.allFlows,
-      context.structs,
-      includeTypes
-    )
+        context.builtinDefs,
+        context.allFlows,
+        context.structs,
+        includeTypes,
+        context.generatedDefs
+      )
     val mainFile = context.outputDir.resolve(s"${context.binaryName}_main.c")
     Files.writeString(mainFile, mainC)
 
@@ -176,9 +180,16 @@ class Linker(clangPath: String = "clang"):
       file
     }.toSeq
 
+    val generatedFiles = context.generatedDefs.map { case (name, generated) =>
+      val file = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}_generated.c")
+      Files.writeString(file, WebSourceGenerator.renderGeneratedCallable(generated, context.structs, includeTypes))
+      file
+    }.toSeq
+
     val binFile = context.outputDir.resolve(context.binaryName)
     val allSources =
-      blockFiles.map(_.toString) ++ flowFiles.map(_.toString) ++ providerSources.map(_.toString) :+ mainFile.toString
+      blockFiles.map(_.toString) ++ generatedFiles.map(_.toString) ++ flowFiles.map(_.toString) ++
+        providerSources.map(_.toString) :+ mainFile.toString
 
     val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
 

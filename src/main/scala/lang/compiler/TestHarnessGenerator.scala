@@ -4,8 +4,8 @@ import lang.*
 import lang.model.flow.Flow.{CallableTest, FlowBinding, StructDef}
 import lang.model.flow.{Flow, FlowStmt, OrderedFlow}
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
-import lang.model.{BlockDef, BuiltinDef, FormosaType, Port}
-import lang.source.SourceTemplateEngine
+import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
+import lang.source.{SourceTemplateEngine, WebSourceGenerator}
 import prompt.CGenerationPrompt
 
 import scala.collection.mutable.ListBuffer
@@ -17,17 +17,21 @@ object TestHarnessGenerator:
       tests: List[CallableTest],
       blockDefs: Map[String, BlockDef],
       builtinDefs: Map[String, BuiltinDef],
+      generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
       structs: List[StructDef]
   ): String =
     val structMap = structs.map(s => s.name -> s).toMap
     val renderedTests = tests.zipWithIndex.map { case (test, idx) =>
-      renderTestFunction(callableName, test, idx + 1, structMap, blockDefs, builtinDefs, allFlows)
+      renderTestFunction(callableName, test, idx + 1, structMap, blockDefs, builtinDefs, generatedDefs, allFlows)
     }
-    val localTypes = renderedTests.flatMap(_.env.types.values)
+    val jsonTypes = renderedTests.flatMap(_.env.jsonTypes)
+    val localTypes = renderedTests.flatMap(_.env.types.values) ++ jsonTypes
     val typedefs = SourceTemplateEngine.renderStructTypedefs(structs, localTypes)
+    val jsonSupport = WebSourceGenerator.renderJsonSupport(jsonTypes, structs)
     val externCallees = renderedTests.flatMap(_.callees).distinct.sorted
-    val externs = SourceTemplateEngine.externDecls(externCallees, blockDefs, allFlows, structMap.keySet, builtinDefs)
+    val externs =
+      SourceTemplateEngine.externDecls(externCallees, blockDefs, allFlows, structMap.keySet, builtinDefs, generatedDefs)
     val testFns = renderedTests.zipWithIndex
       .map { case (rendered, idx) =>
         val fnName = s"__formosa_test_${CGenerationPrompt.sanitizeName(callableName)}_${idx + 1}"
@@ -44,9 +48,11 @@ object TestHarnessGenerator:
     s"""|#include <stdbool.h>
         |#include <stdint.h>
         |#include <stdio.h>
+        |#include <stdlib.h>
         |#include <string.h>
         |
         |$typedefs
+        |$jsonSupport
         |$externs
         |
         |$testFns
@@ -122,9 +128,10 @@ object TestHarnessGenerator:
       structMap: Map[String, StructDef],
       blockDefs: Map[String, BlockDef],
       builtinDefs: Map[String, BuiltinDef],
+      generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow]
   ): RenderedTest =
-    var env = FlowSourceGenerator.initialEnv(Nil, structMap, blockDefs, builtinDefs, allFlows)
+    var env = FlowSourceGenerator.initialEnv(Nil, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
     val lines = ListBuffer.empty[String]
     var callees = Set.empty[String]
     var assertionIdx = 0

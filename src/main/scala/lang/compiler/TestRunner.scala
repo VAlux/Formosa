@@ -5,7 +5,7 @@ import lang.*
 import lang.model.Block
 import lang.model.flow.OrderedFlow
 import lang.parser.Parser
-import lang.source.SourceTemplateEngine
+import lang.source.{SourceTemplateEngine, WebSourceGenerator}
 import logging.Logger
 import prompt.CGenerationPrompt
 
@@ -24,6 +24,7 @@ object TestRunner:
     val orderedFlowMap = program.orderedFlows.map(flow => flow.name -> flow).toMap
     val blockMap = program.blocks.map(block => block.name -> block).toMap
     val builtinMap = program.builtins.map(builtin => builtin.name -> builtin).toMap
+    val generatedMap = program.generatedCallables.map(generated => generated.name -> generated).toMap
     val includeTypes = SourceTemplateEngine.renderTypesHeader(program.structs) + "\n"
 
     testedFlows.foreach { rootFlow =>
@@ -74,6 +75,7 @@ object TestRunner:
             directCallees.toList.sorted.foreach { callee =>
               if orderedFlowMap.contains(callee) then visitFlow(callee, includeTests = false)
               else if blockMap.contains(callee) then loadBlock(callee)
+              else if generatedMap.contains(callee) then ()
               else if builtinMap.contains(callee) then
                 sys.error(
                   s"Flow test '${rootFlow.name}' reached effectful builtin '$callee', which is not allowed in V1"
@@ -87,7 +89,19 @@ object TestRunner:
         val orderedDeps = reachableFlows.toMap
         val flowSources = orderedDeps.values.toList.sortBy(_.name).map { flow =>
           s"${CGenerationPrompt.sanitizeName(flow.name)}.c" ->
-            StructuredFlowCGenerator.renderFlow(flow, blockDefs, Map.empty, orderedDeps, program.structs, includeTypes)
+            StructuredFlowCGenerator.renderFlow(
+              flow,
+              blockDefs,
+              Map.empty,
+              orderedDeps,
+              program.structs,
+              includeTypes,
+              generatedMap
+            )
+        }
+        val generatedSources = generatedMap.values.toList.sortBy(_.name).map { generated =>
+          s"${CGenerationPrompt.sanitizeName(generated.name)}_generated.c" ->
+            WebSourceGenerator.renderGeneratedCallable(generated, program.structs, includeTypes)
         }
         val blockSources = crystallizedBlocks.values.toList.sortBy(_.definition.name).map { block =>
           s"${CGenerationPrompt.sanitizeName(block.definition.name)}.c" -> block.cSource
@@ -97,12 +111,14 @@ object TestRunner:
           tests = rootFlow.tests,
           blockDefs = blockDefs,
           builtinDefs = Map.empty,
+          generatedDefs = generatedMap,
           allFlows = orderedDeps,
           structs = program.structs
         )
 
         Logger.info("test", s"running ${rootFlow.tests.size} test(s) for flow '${rootFlow.name}'")
-        val result = ClangCompiler.compileAndRun(flowSources ++ blockSources ++ List("harness.c" -> harness), "clang")
+        val result =
+          ClangCompiler.compileAndRun(flowSources ++ generatedSources ++ blockSources ++ List("harness.c" -> harness), "clang")
         if !result.success then
           diagnostics += Diagnostic(
             DiagnosticDomain.testing,

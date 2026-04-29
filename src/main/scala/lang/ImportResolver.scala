@@ -35,7 +35,8 @@ object ImportResolver:
     for
       src <- read(entrySource, None)
       parsed <- Parser.parseRaw(src, entrySource.displayPath)
-      (imports, localRaw) = parsed
+      (imports, parsedLocalRaw) = parsed
+      localRaw <- materializeGeneratedCallables(parsedLocalRaw, entrySource)
       initState = MergeState(emptyRaw, Set.empty)
       afterImports <- imports.foldLeft[Result[MergeState]](Right(initState)) { (stateResult, directive) =>
         stateResult.flatMap(state =>
@@ -76,7 +77,8 @@ object ImportResolver:
     for
       src <- read(source, Some(importedFrom.source))
       parsed <- Parser.parseRaw(src, source.displayPath)
-      (importPaths, localRaw) = parsed
+      (importPaths, parsedLocalRaw) = parsed
+      localRaw <- materializeGeneratedCallables(parsedLocalRaw, source)
       localFiltered = excludeMain(localRaw)
       newVisiting = visiting + source.id
       afterTransitive <- importPaths.foldLeft[Result[MergeState]](Right(state)) { (stateResult, directive) =>
@@ -104,6 +106,8 @@ object ImportResolver:
       blocks = incoming.blocks ++ acc.blocks,
       builtins = incoming.builtins ++ acc.builtins,
       rawFlows = incoming.rawFlows ++ acc.rawFlows,
+      assets = incoming.assets ++ acc.assets,
+      templates = incoming.templates ++ acc.templates,
       sources = incoming.sources ++ acc.sources
     )
 
@@ -112,12 +116,13 @@ object ImportResolver:
     val existingBuiltinNames = existing.builtins.map(_.name).toSet
     val existingFlowNames = existing.rawFlows.map(_.name).toSet
     val existingStructNames = existing.structs.map(_.name).toSet
+    val existingGeneratedNames = (existing.assets.map(_.name) ++ existing.templates.map(_.name)).toSet
     val diagnostics = ListBuffer.empty[Diagnostic]
 
     incoming.blocks.foreach { b =>
       if existingBlockNames.contains(b.name) || existingBuiltinNames.contains(b.name) || existingFlowNames.contains(
           b.name
-        )
+        ) || existingGeneratedNames.contains(b.name)
       then diagnostics += Diagnostic(
         DiagnosticDomain.importing,
         s"Name conflict: block '${b.name}' from '$incomingPath' is already defined",
@@ -127,7 +132,7 @@ object ImportResolver:
     incoming.builtins.foreach { b =>
       if existingBuiltinNames.contains(b.name) || existingBlockNames.contains(b.name) || existingFlowNames.contains(
           b.name
-        )
+        ) || existingGeneratedNames.contains(b.name)
       then diagnostics += Diagnostic(
         DiagnosticDomain.importing,
         s"Name conflict: builtin '${b.name}' from '$incomingPath' is already defined",
@@ -137,7 +142,7 @@ object ImportResolver:
     incoming.rawFlows.foreach { f =>
       if existingFlowNames.contains(f.name) || existingBlockNames.contains(f.name) || existingBuiltinNames.contains(
           f.name
-        )
+        ) || existingGeneratedNames.contains(f.name)
       then diagnostics += Diagnostic(
         DiagnosticDomain.importing,
         s"Name conflict: flow '${f.name}' from '$incomingPath' is already defined",
@@ -152,8 +157,52 @@ object ImportResolver:
           incoming.sources.structs.get(s.name)
         )
     }
+    (incoming.assets.map(_.name) ++ incoming.templates.map(_.name)).foreach { name =>
+      if existingGeneratedNames.contains(name) || existingBlockNames.contains(name) || existingBuiltinNames.contains(
+          name
+        ) || existingFlowNames.contains(name)
+      then diagnostics += Diagnostic(
+        DiagnosticDomain.importing,
+        s"Name conflict: generated callable '$name' from '$incomingPath' is already defined",
+        incoming.sources.generatedCallables.get(name)
+      )
+    }
 
     Result.fromDiagnostics(diagnostics.toList, ())
+
+  private def materializeGeneratedCallables(raw: RawProgramDef, source: ImportSource): Result[RawProgramDef] =
+    val assetResults = raw.assets.map(asset =>
+      readGeneratedFile(source, asset.path, raw.sources.generatedCallables.get(asset.name)).map(content =>
+        asset.copy(content = Some(content))
+      )
+    )
+    val templateResults = raw.templates.map(template =>
+      readGeneratedFile(source, template.path, raw.sources.generatedCallables.get(template.name)).map(content =>
+        template.copy(content = Some(content))
+      )
+    )
+    for
+      assets <- Result.sequence(assetResults)
+      templates <- Result.sequence(templateResults)
+    yield raw.copy(assets = assets, templates = templates)
+
+  private def readGeneratedFile(source: ImportSource, rawPath: String, sourceRef: Option[SourceRef]): Result[String] =
+    try
+      val content = source.readRelativeText(rawPath)
+      if content.exists(_ == '\u0000') then
+        Result.failure(DiagnosticDomain.importing, s"Generated web asset '$rawPath' contains a NUL byte", sourceRef)
+      else Right(content)
+    catch
+      case NonFatal(error) =>
+        Left(
+          DiagnosticReport.one(
+            Diagnostic(
+              DiagnosticDomain.importing,
+              Option(error.getMessage).getOrElse(s"Failed to read generated web asset '$rawPath'"),
+              sourceRef
+            )
+          )
+        )
 
   private def read(source: ImportSource, importSource: Option[SourceRef]): Result[String] =
     try Right(source.readText())

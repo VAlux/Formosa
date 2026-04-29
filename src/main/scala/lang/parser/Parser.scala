@@ -8,6 +8,7 @@ import lang.model.flow.Flow.{CallableTest, FlowBinding, FlowRegion, LoopBody, St
 import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt}
 import lang.model.test.{TestAssertion, TestStmt}
 import lang.parser.ParserShared.*
+import lang.source.WebSourceGenerator
 
 import java.nio.file.Path
 import scala.collection.mutable.ListBuffer
@@ -57,6 +58,19 @@ private[lang] case class RawCallableMeta(
     declaredEffects: Option[EffectSet] = None
 )
 
+private[lang] case class RawAssetDef(
+    name: String,
+    path: String,
+    content: Option[String] = None
+)
+
+private[lang] case class RawTemplateDef(
+    name: String,
+    path: String,
+    inputs: List[Port],
+    content: Option[String] = None
+)
+
 /** Parsed legacy/source-compatible flow before normalization. */
 private[lang] case class RawFlow(
     name: String,
@@ -73,6 +87,8 @@ private[lang] case class RawProgramDef(
     blocks: List[BlockDef],
     builtins: List[BuiltinDef],
     rawFlows: List[RawFlow],
+    assets: List[RawAssetDef] = Nil,
+    templates: List[RawTemplateDef] = Nil,
     sources: ProgramSources = ProgramSources.empty
 )
 
@@ -95,11 +111,26 @@ object Parser:
     try
       parse(normalised, p => parser(using p)) match
         case Parsed.Success(value, _) =>
+          if layout.diagnostics.nonEmpty then
+            return Left(DiagnosticReport.fromSeq(layout.diagnostics).get)
           val structs = value.collect { case s: StructDef => s }.toList
           val blocks = value.collect { case b: BlockDef => b }.toList
           val builtins = value.collect { case b: BuiltinDef => b }.toList
           val rawFlows = value.collect { case rf: RawFlow => rf }.toList
-          Right((layout.imports, RawProgramDef(structs, blocks, builtins, rawFlows, layout.sources)))
+          Right(
+            (
+              layout.imports,
+              RawProgramDef(
+                structs = structs,
+                blocks = blocks,
+                builtins = builtins,
+                rawFlows = rawFlows,
+                assets = layout.assets,
+                templates = layout.templates,
+                sources = layout.sources
+              )
+            )
+          )
         case failure: Parsed.Failure =>
           Left(
             DiagnosticReport.one(
@@ -138,8 +169,11 @@ object Parser:
 
   private final case class SourceLayout(
       imports: List[ImportDirective],
+      assets: List[RawAssetDef],
+      templates: List[RawTemplateDef],
       sources: ProgramSources,
-      callableBodyStartLines: Map[(String, String), Int]
+      callableBodyStartLines: Map[(String, String), Int],
+      diagnostics: List[Diagnostic]
   )
 
   private def scanSourceLayout(src: String, sourcePath: String): SourceLayout =
@@ -148,14 +182,72 @@ object Parser:
     def sourceAt(lineIdx: Int): SourceRef =
       SourceRef(path = sourcePath, line = lineIdx + 1, snippet = lines.lift(lineIdx))
 
-    val imports = lines.zipWithIndex
+    val diagnostics = ListBuffer.empty[Diagnostic]
+
+    def portsParser[$: P]: P[List[Port]] =
+      P(ParserShared.portList ~ End)
+
+    def parsePorts(text: String, source: SourceRef): Option[List[Port]] =
+      parse(text, portsParser(using _)) match
+        case Parsed.Success(value, _) => Some(value)
+        case failure: Parsed.Failure =>
+          diagnostics += Diagnostic(
+            DiagnosticDomain.parsing,
+            s"Invalid template parameter list: ${failure.trace().longAggregateMsg}",
+            Some(source)
+          )
+          None
+
+    def isPreludeDirective(line: String): Boolean =
+      val trimmed = line.trim
+      trimmed.isBlank || trimmed.startsWith("@import") || trimmed.startsWith("@asset") || trimmed.startsWith(
+        "@template"
+      )
+
+    val prelude = lines.zipWithIndex
       .dropWhile { case (line, _) => line.isBlank }
-      .takeWhile { case (line, _) => line.isBlank || line.trim.startsWith("@import") }
+      .takeWhile { case (line, _) => isPreludeDirective(line) }
+
+    val imports = prelude
       .collect {
         case (line, idx) if line.trim.startsWith("@import") =>
           ImportDirective(line.trim.stripPrefix("@import").trim, sourceAt(idx))
       }
       .toList
+
+    val assetPattern = raw"^@asset\s+(\S+)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*$$".r
+    val templatePattern = raw"^@template\s+(\S+)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)(\(.*\))\s*$$".r
+
+    val assets = ListBuffer.empty[RawAssetDef]
+    val templates = ListBuffer.empty[RawTemplateDef]
+    val generatedCallables = ListBuffer.empty[(String, SourceRef)]
+
+    prelude.foreach { case (line, idx) =>
+      val trimmed = line.trim
+      val source = sourceAt(idx)
+      trimmed match
+        case assetPattern(path, name) =>
+          assets += RawAssetDef(name, path)
+          generatedCallables += name -> source
+        case templatePattern(path, name, portsText) =>
+          parsePorts(portsText, source).foreach { ports =>
+            templates += RawTemplateDef(name, path, ports)
+            generatedCallables += name -> source
+          }
+        case other if other.startsWith("@asset") =>
+          diagnostics += Diagnostic(
+            DiagnosticDomain.parsing,
+            "Invalid asset directive; expected '@asset <path> as <name>'",
+            Some(source)
+          )
+        case other if other.startsWith("@template") =>
+          diagnostics += Diagnostic(
+            DiagnosticDomain.parsing,
+            "Invalid template directive; expected '@template <path> as <name>(<params>)'",
+            Some(source)
+          )
+        case _ => ()
+    }
 
     val structs = ListBuffer.empty[(String, SourceRef)]
     val blocks = ListBuffer.empty[(String, SourceRef)]
@@ -237,14 +329,18 @@ object Parser:
 
     SourceLayout(
       imports = imports,
+      assets = assets.toList,
+      templates = templates.toList,
       sources = ProgramSources(
         structs = structs.toMap,
         blocks = blocks.toMap,
         builtins = builtins.toMap,
+        generatedCallables = generatedCallables.toMap,
         flows = flows.toMap,
         tests = tests.toMap
       ),
-      callableBodyStartLines = bodyStarts.toMap
+      callableBodyStartLines = bodyStarts.toMap,
+      diagnostics = diagnostics.toList
     )
 
   private def parseExceptionToDiagnostic(
@@ -288,7 +384,9 @@ object Parser:
     case FlowExpr.Index(target, index) =>
       collectExprCallees(target) ++ collectExprCallees(index)
     case FlowExpr.Call(_, calleeName, args) =>
-      Set(calleeName) ++ args.flatMap(collectExprCallees)
+      (if CompilerIntrinsics.isIntrinsic(calleeName) then Set.empty else Set(calleeName)) ++ args.flatMap(
+        collectExprCallees
+      )
     case FlowExpr.Do(region) =>
       region.statements.flatMap(collectStmtCallees).toSet ++ collectExprCallees(region.result)
     case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
@@ -325,11 +423,12 @@ object Parser:
     * in scope during flow desugaring.
     */
   private[lang] def buildProgramDef(raw: RawProgramDef): Result[ProgramDef] =
-    val RawProgramDef(structs, blocks, builtins, rawFlows, sources) = raw
+    val RawProgramDef(structs, blocks, builtins, rawFlows, assets, templates, sources) = raw
     val diagnostics = ListBuffer.empty[Diagnostic]
 
     def blockSource(name: String): Option[SourceRef] = sources.blocks.get(name)
     def builtinSource(name: String): Option[SourceRef] = sources.builtins.get(name)
+    def generatedSource(name: String): Option[SourceRef] = sources.generatedCallables.get(name)
     def flowSource(name: String): Option[SourceRef] = sources.flows.get(name)
     def structSource(name: String): Option[SourceRef] = sources.structs.get(name)
 
@@ -355,6 +454,43 @@ object Parser:
 
     val structNames = structs.map(_.name).toSet
     val structMap = structs.map(s => s.name -> s).toMap
+
+    val generatedCallables =
+      assets.flatMap { asset =>
+        asset.content match
+          case Some(content) => Some(GeneratedCallableDef.Asset(asset.name, asset.path, content))
+          case None =>
+            add(
+              DiagnosticDomain.parsing,
+              s"Asset '${asset.name}' cannot be loaded when parsing source text without a file path",
+              generatedSource(asset.name)
+            )
+            None
+      } ++ templates.flatMap { template =>
+        template.inputs.foreach { port =>
+          if port.tpe == FormosaType.Unit then
+            add(
+              DiagnosticDomain.parsing,
+              s"'unit' is not a valid input type in template '${template.name}.${port.name}'",
+              generatedSource(template.name)
+            )
+          if !FormosaType.isKnownType(port.tpe, structNames) then
+            add(
+              DiagnosticDomain.parsing,
+              s"Unknown type '${port.tpe}' in template '${template.name}'",
+              generatedSource(template.name)
+            )
+        }
+        template.content match
+          case Some(content) => Some(GeneratedCallableDef.Template(template.name, template.path, template.inputs, content))
+          case None =>
+            add(
+              DiagnosticDomain.parsing,
+              s"Template '${template.name}' cannot be loaded when parsing source text without a file path",
+              generatedSource(template.name)
+            )
+            None
+      }
 
     def rejectBytesInBlockSignature(block: BlockDef): Unit =
       block.inputs.foreach { port =>
@@ -453,6 +589,15 @@ object Parser:
 
     val blockMap = blocksWithEffects.map(block => block.name -> block).toMap
     val builtinMap = builtins.map(builtin => builtin.name -> builtin).toMap
+    val generatedMap = generatedCallables.map(generated => generated.name -> generated).toMap
+
+    generatedCallables.foreach {
+      case template: GeneratedCallableDef.Template =>
+        WebSourceGenerator.validateTemplate(template, structs).foreach { message =>
+          add(DiagnosticDomain.parsing, message, generatedSource(template.name))
+        }
+      case _ => ()
+    }
 
     val flows = rawFlows.flatMap { rawFlow =>
       try Some(FlowParser.toFlowSource(rawFlow))
@@ -484,16 +629,20 @@ object Parser:
             validateExpr(index, flowName, visibleFlows, insideLoop)
         case FlowExpr.Call(_, calleeName, args) =>
           val callErrors =
-            if calleeName.equalsIgnoreCase("Main") then
+            if CompilerIntrinsics.isIntrinsic(calleeName) then
+              if calleeName == CompilerIntrinsics.ToJson && args.length != 1 then
+                Vector(flowDiagnostic(flowName, s"Intrinsic 'toJson' expects 1 argument, got ${args.length}"))
+              else Vector.empty
+            else if calleeName.equalsIgnoreCase("Main") then
               Vector(flowDiagnostic(flowName, s"Flow 'Main' cannot be called from flow '$flowName'"))
-            else if !blockMap.contains(calleeName) && !builtinMap.contains(calleeName) && !visibleFlows.contains(
+            else if !blockMap.contains(calleeName) && !builtinMap.contains(calleeName) && !generatedMap.contains(
                 calleeName
-              )
+              ) && !visibleFlows.contains(calleeName)
             then
               Vector(
                 flowDiagnostic(
                   flowName,
-                  s"Unknown block, builtin, or flow '$calleeName' referenced in flow '$flowName'"
+                  s"Unknown block, builtin, generated callable, or flow '$calleeName' referenced in flow '$flowName'"
                 )
               )
             else Vector.empty
@@ -709,7 +858,7 @@ object Parser:
 
     Result.fromDiagnostics(
       diagnostics.toList,
-      ProgramDef(structs, blocksWithEffects, builtins, flowsWithEffects, orderedFlows, sources)
+      ProgramDef(structs, blocksWithEffects, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources)
     )
 
   def parseProgramDef(file: Path): Result[ProgramDef] =

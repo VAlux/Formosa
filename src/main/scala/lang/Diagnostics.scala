@@ -92,6 +92,7 @@ final case class ProgramSources(
     structs: Map[String, SourceRef] = Map.empty,
     blocks: Map[String, SourceRef] = Map.empty,
     builtins: Map[String, SourceRef] = Map.empty,
+    generatedCallables: Map[String, SourceRef] = Map.empty,
     flows: Map[String, SourceRef] = Map.empty,
     tests: Map[(String, String), SourceRef] = Map.empty
 ):
@@ -100,6 +101,7 @@ final case class ProgramSources(
       structs = structs ++ other.structs,
       blocks = blocks ++ other.blocks,
       builtins = builtins ++ other.builtins,
+      generatedCallables = generatedCallables ++ other.generatedCallables,
       flows = flows ++ other.flows,
       tests = tests ++ other.tests
     )
@@ -109,11 +111,12 @@ final case class ProgramSources(
       case "Block"        => blocks.get(ownerName)
       case "Effect block" => blocks.get(ownerName)
       case "Builtin"      => builtins.get(ownerName)
+      case "Generated"    => generatedCallables.get(ownerName)
       case "Flow"         => flows.get(ownerName)
       case _              => None
 
   def callable(name: String): Option[SourceRef] =
-    blocks.get(name).orElse(builtins.get(name)).orElse(flows.get(name))
+    blocks.get(name).orElse(builtins.get(name)).orElse(generatedCallables.get(name)).orElse(flows.get(name))
 
 object ProgramSources:
   val empty: ProgramSources = ProgramSources()

@@ -13,6 +13,7 @@ final case class ProgramDef(
     structs: List[StructDef] = Nil,
     blocks: List[BlockDef],
     builtins: List[BuiltinDef] = Nil,
+    generatedCallables: List[GeneratedCallableDef] = Nil,
     flows: List[Flow] = Nil,
     orderedFlows: List[OrderedFlow] = Nil,
     sources: ProgramSources = ProgramSources.empty
