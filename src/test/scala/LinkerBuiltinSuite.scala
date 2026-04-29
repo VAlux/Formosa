@@ -122,23 +122,82 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     assert(output.contains("<h1>A &amp; B</h1>"), output)
     assert(output.contains("""seed={"title":"A & B","count":7}"""), output)
 
-  test("links toJson intrinsic for structs"):
+  test("links derived JSON encoder for structs"):
     val dir = Files.createTempDirectory("formosa-web-to-json-")
     val main = dir.resolve("main.md")
     Files.writeString(
       main,
       """## Struct: PageModel
+        |@derives json as pageModelToJson, pageModelFromJson
         |- title: string
         |- count: int
         |
         |### Flow: Main() -> body: string
         |model = {"title": "Quote \" here", "count": 7}
-        |body = toJson(model)
+        |body = pageModelToJson(model)
         |""".stripMargin
     )
 
     val outputDir = linkFileProgram(main)
     assertEquals(runBinary(outputDir), """{"title":"Quote \" here","count":7}""")
+
+  test("links derived JSON decoder with validation"):
+    val dir = Files.createTempDirectory("formosa-json-decode-")
+    val main = dir.resolve("main.md")
+    Files.writeString(
+      main,
+      """## Struct: Counts
+        |- items: [int: 2]
+        |
+        |## Struct: PageModel
+        |@derives json as pageModelToJson, pageModelFromJson
+        |- title: string
+        |- count: int
+        |- flags: [bool: 2]
+        |- nested: Counts
+        |
+        |### Flow: Main() -> body: string
+        |decoded = pageModelFromJson("{\"title\":\"A\",\"count\":7,\"flags\":[true,false],\"nested\":{\"items\":[3,4]},\"extra\":1}")
+        |body = if decoded.ok then pageModelToJson(decoded.value) else decoded.error
+        |""".stripMargin
+    )
+
+    val outputDir = linkFileProgram(main)
+    assertEquals(runBinary(outputDir), """{"title":"A","count":7,"flags":[true,false],"nested":{"items":[3,4]}}""")
+
+  test("derived JSON decoder reports shape errors"):
+    val dir = Files.createTempDirectory("formosa-json-decode-error-")
+    val main = dir.resolve("main.md")
+    Files.writeString(
+      main,
+      """## Struct: PageModel
+        |@derives json as pageModelToJson, pageModelFromJson
+        |- title: string
+        |- count: int
+        |
+        |### Flow: Main() -> body: string
+        |decoded = pageModelFromJson("{\"title\":\"A\"}")
+        |body = if decoded.ok then pageModelToJson(decoded.value) else decoded.error
+        |""".stripMargin
+    )
+
+    val outputDir = linkFileProgram(main)
+    assert(runBinary(outputDir).contains("missing field 'count'"))
+
+  test("toJson is unresolved without a user-defined callable"):
+    val report = expectFailure(
+      Parser.parseProgramDef(
+        """## Struct: PageModel
+          |- title: string
+          |
+          |### Flow: Main() -> body: string
+          |model = {"title": "A"}
+          |body = toJson(model)
+          |""".stripMargin
+      )
+    )
+
+    assert(report.diagnostics.exists(_.message.contains("Unknown block, builtin, generated callable, or flow 'toJson'")))
 
   test("resolves bundled defaults for POSIX hosts"):
     assertEquals(ProviderSelector.implementationFor("time", "Linux"), "posix")

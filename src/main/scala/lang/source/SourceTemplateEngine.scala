@@ -8,6 +8,7 @@ import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port
 import prompt.CGenerationPrompt
 
 import scala.annotation.targetName
+import scala.collection.mutable
 
 object SourceTemplateEngine:
   private val BytesTypeName = "formosa_bytes"
@@ -33,25 +34,52 @@ object SourceTemplateEngine:
          |  return memcmp(left.data, right.data, (size_t)left.len) == 0;
          |}""".stripMargin
 
-  /** Renders C typedef definitions for all given structs in declaration order.
-    *
-    * Array wrapper typedefs are emitted first so structs may reference them in their field declarations.
-    */
+  /** Renders C typedef definitions for all given structs and fixed-size array wrappers in dependency order. */
   def renderStructTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
     val bytesSupport = renderBytesSupport(structs, extraTypes)
-    val arrayTypedefs = renderArrayTypedefs(structs, extraTypes)
+    val structByName = structs.map(struct => struct.name -> struct).toMap
+    val emittedStructs = mutable.Set.empty[String]
+    val visitingStructs = mutable.Set.empty[String]
+    val emittedArrays = mutable.Set.empty[FormosaType.Array]
+    val typedefs = mutable.ListBuffer.empty[String]
 
-    val structTypedefs =
-      structs
-        .map { struct =>
-          val fields = struct.fields.map(f => s"${mapType(f.tpe)} ${f.name};").mkString("\n")
-          s"""typedef struct {
-             |  $fields
-             |} ${struct.name};""".stripMargin
-        }
-        .mkString("\n")
+    def renderArrayTypedef(arrayType: FormosaType.Array): String =
+      s"""typedef struct {
+         |  ${mapType(arrayType.elementType)} data[${arrayType.size}];
+         |} ${arrayTypeName(arrayType)};""".stripMargin
 
-    List(bytesSupport, arrayTypedefs, structTypedefs).filter(_.nonEmpty).mkString("\n\n")
+    def renderStructTypedef(struct: StructDef): String =
+      val fields = struct.fields.map(f => s"${mapType(f.tpe)} ${f.name};").mkString("\n")
+      s"""typedef struct {
+         |  $fields
+         |} ${struct.name};""".stripMargin
+
+    def emitType(tpe: FormosaType): Unit =
+      tpe match
+        case arrayType: FormosaType.Array =>
+          emitType(arrayType.elementType)
+          if !emittedArrays.contains(arrayType) then
+            emittedArrays += arrayType
+            typedefs += renderArrayTypedef(arrayType)
+        case FormosaType.Named(name) =>
+          structByName.get(name).foreach(emitStruct)
+        case _ => ()
+
+    def emitStruct(struct: StructDef): Unit =
+      if emittedStructs.contains(struct.name) then ()
+      else if visitingStructs.contains(struct.name) then
+        sys.error(s"Recursive struct dependency involving '${struct.name}' cannot be emitted as C by-value typedefs")
+      else
+        visitingStructs += struct.name
+        struct.fields.foreach(field => emitType(field.tpe))
+        visitingStructs -= struct.name
+        emittedStructs += struct.name
+        typedefs += renderStructTypedef(struct)
+
+    extraTypes.foreach(emitType)
+    structs.foreach(emitStruct)
+
+    List(bytesSupport, typedefs.mkString("\n")).filter(_.nonEmpty).mkString("\n\n")
 
   /** Generates the shared `types.h` header containing all struct and array typedef definitions. */
   def renderTypesHeader(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =

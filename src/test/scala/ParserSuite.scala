@@ -57,6 +57,75 @@ class ParserSuite extends munit.FunSuite:
     assert(report.diagnostics.head.message.contains("must be string"), render(report))
     assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
 
+  test("parses json derive directives as generated callables with decode result struct"):
+    val p = parse(
+      """## Struct: Flight
+        |@derives json as flightToJson, flightFromJson
+        |- number: string
+        |
+        |### Flow: Main() -> body: string
+        |flight = {"number": "FM101"}
+        |body = flightToJson(flight)
+        |""".stripMargin
+    )
+
+    assertEquals(p.generatedCallables.map(_.name), List("flightToJson", "flightFromJson"))
+    assert(p.structs.exists(_.name == "FlightJsonResult"))
+
+  test("reports invalid json derive syntax"):
+    val report = expectFailure(
+      Parser.parseProgramDef(
+        """## Struct: Flight
+          |@derives json flightToJson, flightFromJson
+          |- number: string
+          |""".stripMargin
+      )
+    )
+
+    assert(report.diagnostics.exists(_.message.contains("Invalid derives directive")), render(report))
+
+  test("reports json derive target and generated name conflicts"):
+    val report = expectFailure(
+      Parser.parseProgramDef(
+        """## Struct: encode
+          |@derives json as encode, encode
+          |- value: string
+          |""".stripMargin
+      )
+    )
+
+    val rendered = render(report)
+    assert(report.diagnostics.exists(_.message.contains("must be distinct")), rendered)
+    assert(report.diagnostics.exists(_.message.contains("conflicts with an existing struct")), rendered)
+
+  test("reports json derive result struct conflicts"):
+    val report = expectFailure(
+      Parser.parseProgramDef(
+        """## Struct: Flight
+          |@derives json as flightToJson, flightFromJson
+          |- number: string
+          |
+          |## Struct: FlightJsonResult
+          |- ok: bool
+          |""".stripMargin
+      )
+    )
+
+    assert(report.diagnostics.exists(_.message.contains("FlightJsonResult")), render(report))
+
+  test("reports derives directives outside structs"):
+    val report = expectFailure(
+      Parser.parseProgramDef(
+        """@derives json as flightToJson, flightFromJson
+          |
+          |## Struct: Flight
+          |- number: string
+          |""".stripMargin
+      )
+    )
+
+    assert(report.diagnostics.exists(_.message.contains("may only appear inside a struct")), render(report))
+
   test("parseProgramDef aggregates multiple semantic diagnostics with source refs"):
     val report = expectFailure(
       Parser.parseProgramDef(

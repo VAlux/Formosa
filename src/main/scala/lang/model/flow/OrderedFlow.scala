@@ -34,7 +34,7 @@ object OrderedFlow:
     def valueCallees(value: OrderedValue): Set[String] = value match
       case OrderedValue.Atom(atom)            => atomCallees(atom)
       case OrderedValue.Call(_, callee, args) =>
-        (if CompilerIntrinsics.isIntrinsic(callee) then Set.empty else Set(callee)) ++ args.flatMap(atomCallees).toSet
+        Set(callee) ++ args.flatMap(atomCallees).toSet
       case OrderedValue.Yield(value)          => valueCallees(value)
       case OrderedValue.Recur(args)           => args.flatMap(atomCallees).toSet
       case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>

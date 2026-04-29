@@ -6,6 +6,22 @@
 Shared deterministic business rules and seed data for the native Formosa flight
 control example. All flight management happens in browser memory.
 
+## Struct: Flight
+
+- id: int
+- flightNumber: string
+- origin: string
+- destination: string
+- departureTime: string
+- arrivalTime: string
+- status: string
+
+## Struct: FlightSeedData
+@derives json as flightSeedDataToJson, flightSeedDataFromJson
+
+- nextId: int
+- flights: [Flight: 6]
+
 ### Flow: isScheduled(statuses: FlightStatuses, status: string) -> result: bool
 
 result = eqString(status, statuses.scheduled)
@@ -40,23 +56,3 @@ toLanded = eqString(toStatus, statuses.landed)
 scheduledTarget = toDelayed or toDeparted or toCancelled
 delayedTarget = toDeparted or toCancelled
 result = if fromScheduled then scheduledTarget else if fromDelayed then delayedTarget else if fromDeparted then toInAir else if fromInAir then toLanded else false
-
-### seedFlightsJson(config: AppConfig) -> body: string
-
-Return the initial JSON document embedded into the browser module.
-The JSON must be compact and valid.
-Requirements:
-
-- generated C must not use unescaped literal percent signs in printf-style format strings; write `%%` for every
-  literal percent sign, or avoid printf-style formatting APIs
-- return an object with `${config.json.nextId}` and `${config.json.flights}`
-- include at least six flights
-- every flight has `${config.json.id}`, `${config.json.flightNumber}`, `${config.json.origin}`,
-  `${config.json.destination}`, `${config.json.departureTime}`, `${config.json.arrivalTime}`, and
-  `${config.json.status}`
-- use future-looking ISO-like local timestamps, for example `2031-05-10T08:30`
-- use status strings from `config.statuses`: `${config.statuses.scheduled}`, `${config.statuses.delayed}`,
-  `${config.statuses.departed}`, `${config.statuses.inAir}`, `${config.statuses.landed}`,
-  `${config.statuses.cancelled}`
-- include several statuses so the UI can show badges and available transitions
-- keep flight numbers unique

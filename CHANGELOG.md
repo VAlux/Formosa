@@ -1,5 +1,50 @@
 # Changelog
 
+## 2026-04-29
+
+### Struct-local JSON derivation and shared FmValue JSON runtime
+
+Formosa now derives JSON encoder and decoder callables from struct metadata instead of exposing JSON serialization as a
+compiler intrinsic. Struct declarations can opt in with `@derives json as <encoder>, <decoder>`, generated decoders
+return typed result structs, templates reuse the same internal JSON runtime path, and the flight-control example now
+ships typed seed data through an explicit derived encoder.
+
+#### Added
+- struct-local `@derives json as <encoder>, <decoder>` metadata for named structs
+- generated JSON encoder and decoder callables plus synthetic `<Type>JsonResult` result structs for derived decoders
+- internal `FmValue` JSON runtime support for generated stringify, parse, field lookup, type checks, arenas, and string
+  escaping
+- generated box/unbox adapters for scalars, strings, bytes, nested structs, and fixed-size arrays
+- flight-control seed data structs and a deterministic `seedFlightsJson` flow that call the derived JSON encoder
+
+#### Changed
+- removed the public `toJson(value)` compiler intrinsic; unresolved `toJson(...)` calls now behave like ordinary missing
+  callables unless the program defines one
+- template `{{ json ... }}` insertion now boxes values and stringifies through the shared `FmValue` JSON runtime
+- generated C typedefs for structs and fixed-size array wrappers are emitted in dependency order
+- JSON derivation validation now checks generated encoder, decoder, and result-struct names against normal top-level
+  declarations and other derived names
+
+#### Fixed
+- generated `types.h` no longer emits array wrapper typedefs such as `[Flight: 6]` before the referenced struct typedef
+- malformed JSON, missing fields, wrong JSON types, and fixed-size array length mismatches now fail derived decoders with
+  `ok = false` and an error string
+
+#### Verification
+```bash
+sbt "testOnly ParserSuite LinkerBuiltinSuite"
+# Passed: Total 165, Failed 0, Errors 0, Passed 165
+
+sbt "testOnly StructuredFlowCGeneratorSuite LinkerBuiltinSuite"
+# Passed: Total 36, Failed 0, Errors 0, Passed 36
+
+sbt "run parse examples/flight-control-system/main.md"
+# Passed
+
+sbt test
+# Passed: Total 235, Failed 0, Errors 0, Passed 235
+```
+
 ## 2026-04-28
 
 ### Native flight-control example, expanded runtime helpers, and stdlib cache precedence

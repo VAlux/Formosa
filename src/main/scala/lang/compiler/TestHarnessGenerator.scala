@@ -5,7 +5,7 @@ import lang.model.flow.Flow.{CallableTest, FlowBinding, StructDef}
 import lang.model.flow.{Flow, FlowStmt, OrderedFlow}
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
 import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
-import lang.source.{SourceTemplateEngine, WebSourceGenerator}
+import lang.source.SourceTemplateEngine
 import prompt.CGenerationPrompt
 
 import scala.collection.mutable.ListBuffer
@@ -25,10 +25,8 @@ object TestHarnessGenerator:
     val renderedTests = tests.zipWithIndex.map { case (test, idx) =>
       renderTestFunction(callableName, test, idx + 1, structMap, blockDefs, builtinDefs, generatedDefs, allFlows)
     }
-    val jsonTypes = renderedTests.flatMap(_.env.jsonTypes)
-    val localTypes = renderedTests.flatMap(_.env.types.values) ++ jsonTypes
+    val localTypes = renderedTests.flatMap(_.env.types.values)
     val typedefs = SourceTemplateEngine.renderStructTypedefs(structs, localTypes)
-    val jsonSupport = WebSourceGenerator.renderJsonSupport(jsonTypes, structs)
     val externCallees = renderedTests.flatMap(_.callees).distinct.sorted
     val externs =
       SourceTemplateEngine.externDecls(externCallees, blockDefs, allFlows, structMap.keySet, builtinDefs, generatedDefs)
@@ -52,7 +50,6 @@ object TestHarnessGenerator:
         |#include <string.h>
         |
         |$typedefs
-        |$jsonSupport
         |$externs
         |
         |$testFns

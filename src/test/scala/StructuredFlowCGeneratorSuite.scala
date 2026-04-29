@@ -1,8 +1,9 @@
-import lang.{Port, ProgramDef}
+import lang.{FieldDef, Port, ProgramDef, StructDef}
 import lang.compiler.StructuredFlowCGenerator
-import lang.model.BlockDef
+import lang.model.{BlockDef, FormosaType}
 import lang.model.flow.OrderedFlow
 import lang.parser.Parser
+import lang.source.SourceTemplateEngine
 import testsupport.TestSupport.*
 
 class StructuredFlowCGeneratorSuite extends munit.FunSuite:
@@ -16,6 +17,22 @@ class StructuredFlowCGeneratorSuite extends munit.FunSuite:
     val allFlows = program.orderedFlows.map(flow => flow.name -> flow).toMap
     val flow = allFlows.getOrElse(flowName, fail(s"Missing flow '$flowName'"))
     StructuredFlowCGenerator.renderFlow(flow, blockDefs, builtinDefs, allFlows - flowName, program.structs, includeTypes = "")
+
+  test("renders array typedefs after named element structs and before owning structs"):
+    val flight = StructDef("Flight", List(FieldDef("id", FormosaType.Int32)))
+    val seed = StructDef(
+      "FlightSeedData",
+      List(FieldDef("flights", FormosaType.Array(FormosaType.Named("Flight"), 6)))
+    )
+
+    val c = SourceTemplateEngine.renderStructTypedefs(List(flight, seed))
+    val flightIdx = c.indexOf("} Flight;")
+    val arrayIdx = c.indexOf("} __fm_arr_Flight_6;")
+    val seedIdx = c.indexOf("} FlightSeedData;")
+
+    assert(flightIdx >= 0, c)
+    assert(arrayIdx > flightIdx, c)
+    assert(seedIdx > arrayIdx, c)
 
   test("renders if expressions as structured C branches"):
     val src =

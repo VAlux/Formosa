@@ -108,6 +108,7 @@ object ImportResolver:
       rawFlows = incoming.rawFlows ++ acc.rawFlows,
       assets = incoming.assets ++ acc.assets,
       templates = incoming.templates ++ acc.templates,
+      jsonDerives = incoming.jsonDerives ++ acc.jsonDerives,
       sources = incoming.sources ++ acc.sources
     )
 
@@ -116,7 +117,10 @@ object ImportResolver:
     val existingBuiltinNames = existing.builtins.map(_.name).toSet
     val existingFlowNames = existing.rawFlows.map(_.name).toSet
     val existingStructNames = existing.structs.map(_.name).toSet
-    val existingGeneratedNames = (existing.assets.map(_.name) ++ existing.templates.map(_.name)).toSet
+    val existingGeneratedNames =
+      (existing.assets.map(_.name) ++ existing.templates.map(_.name) ++ existing.jsonDerives.flatMap(d =>
+        List(d.encoderName, d.decoderName)
+      )).toSet
     val diagnostics = ListBuffer.empty[Diagnostic]
 
     incoming.blocks.foreach { b =>
@@ -157,7 +161,9 @@ object ImportResolver:
           incoming.sources.structs.get(s.name)
         )
     }
-    (incoming.assets.map(_.name) ++ incoming.templates.map(_.name)).foreach { name =>
+    (incoming.assets.map(_.name) ++ incoming.templates.map(_.name) ++ incoming.jsonDerives.flatMap(d =>
+      List(d.encoderName, d.decoderName)
+    )).foreach { name =>
       if existingGeneratedNames.contains(name) || existingBlockNames.contains(name) || existingBuiltinNames.contains(
           name
         ) || existingFlowNames.contains(name)

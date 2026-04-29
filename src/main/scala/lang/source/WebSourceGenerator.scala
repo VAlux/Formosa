@@ -9,7 +9,7 @@ import prompt.CGenerationPrompt
 import java.nio.charset.StandardCharsets
 import scala.collection.mutable
 
-/** Deterministic C generation for file-backed web assets, templates, and JSON serialization intrinsics. */
+/** Deterministic C generation for file-backed web assets, templates, and derived JSON callables. */
 object WebSourceGenerator:
   private enum TemplateToken:
     case Literal(value: String)
@@ -50,29 +50,10 @@ object WebSourceGenerator:
       includeTypes: String
   ): String =
     generated match
-      case asset: GeneratedCallableDef.Asset       => renderAsset(asset)
-      case template: GeneratedCallableDef.Template => renderTemplate(template, structs, includeTypes)
-
-  def renderJsonSupport(types: Iterable[FormosaType], structs: List[StructDef]): String =
-    val requested = types.toList.distinct
-    if requested.isEmpty then ""
-    else
-      val structMap = structs.map(struct => struct.name -> struct).toMap
-      val allTypes = collectJsonTypes(requested, structMap)
-      List(
-        "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>",
-        renderStringBuilderSupport,
-        renderJsonBaseSupport,
-        renderJsonTypeFunctions(allTypes, structMap)
-      )
-        .filter(_.nonEmpty)
-        .mkString("\n\n") + "\n"
-
-  def jsonValueFunctionName(tpe: FormosaType): String =
-    s"__fm_to_json_${sanitizeTypeToken(tpe)}"
-
-  def jsonAppendFunctionName(tpe: FormosaType): String =
-    s"__fm_json_append_${sanitizeTypeToken(tpe)}"
+      case asset: GeneratedCallableDef.Asset          => renderAsset(asset)
+      case template: GeneratedCallableDef.Template    => renderTemplate(template, structs, includeTypes)
+      case encoder: GeneratedCallableDef.JsonEncoder => renderJsonEncoder(encoder, structs, includeTypes)
+      case decoder: GeneratedCallableDef.JsonDecoder => renderJsonDecoder(decoder, structs, includeTypes)
 
   private def renderAsset(asset: GeneratedCallableDef.Asset): String =
     val cName = CGenerationPrompt.sanitizeName(asset.name)
@@ -99,8 +80,8 @@ object WebSourceGenerator:
       List(
         renderStringBuilderSupport,
         Option.when(needsHtmlEscaping)(renderHtmlEscapeSupport).getOrElse(""),
-        Option.when(jsonTypes.nonEmpty)(renderJsonBaseSupport).getOrElse(""),
-        Option.when(jsonTypes.nonEmpty)(renderJsonTypeFunctions(collectJsonTypes(jsonTypes, structMap), structMap)).getOrElse("")
+        Option.when(jsonTypes.nonEmpty)(renderFmValueRuntimeSupport(includeParser = false)).getOrElse(""),
+        Option.when(jsonTypes.nonEmpty)(renderJsonAdapters(collectJsonTypes(jsonTypes, structMap), structMap)).getOrElse("")
       ).filter(_.nonEmpty).mkString("\n\n")
     val cName = CGenerationPrompt.sanitizeName(template.name)
     val params =
@@ -114,7 +95,17 @@ object WebSourceGenerator:
         List(s"__fm_sb_append(&__fm_sb, ${renderPath(path)});")
       case TemplateToken.Json(path) =>
         val tpe = resolvePathType(path, template.inputs, structMap)
-        List(s"${jsonAppendFunctionName(tpe)}(&__fm_sb, ${renderPath(path)});")
+        List(
+          "{",
+          "  FmArena __fm_json_arena;",
+          "  fm_arena_init(&__fm_json_arena);",
+          s"  FmValue* __fm_json_value = ${jsonBoxFunctionName(tpe)}(&__fm_json_arena, ${renderPath(path)});",
+          "  const char* __fm_json_text = fm_json_stringify(__fm_json_value);",
+          "  __fm_sb_append(&__fm_sb, __fm_json_text);",
+          "  free((void*)__fm_json_text);",
+          "  fm_arena_free(&__fm_json_arena);",
+          "}"
+        )
     }
     s"""|$includeTypes
         |#include <stdbool.h>
@@ -130,6 +121,87 @@ object WebSourceGenerator:
         |  __fm_sb_init(&__fm_sb);
         |  ${bodyLines.mkString("\n  ")}
         |  return __fm_sb_finish(&__fm_sb);
+        |}""".stripMargin
+
+  private def renderJsonEncoder(
+      encoder: GeneratedCallableDef.JsonEncoder,
+      structs: List[StructDef],
+      includeTypes: String
+  ): String =
+    val targetType = FormosaType.Named(encoder.targetType)
+    val structMap = structs.map(struct => struct.name -> struct).toMap
+    val cName = CGenerationPrompt.sanitizeName(encoder.name)
+    val support = List(
+      renderStringBuilderSupport,
+      renderFmValueRuntimeSupport(includeParser = false),
+      renderJsonAdapters(collectJsonTypes(List(targetType), structMap), structMap)
+    ).filter(_.nonEmpty).mkString("\n\n")
+    s"""|$includeTypes
+        |#include <stdbool.h>
+        |#include <stddef.h>
+        |#include <stdint.h>
+        |#include <stdio.h>
+        |#include <stdlib.h>
+        |#include <string.h>
+        |
+        |$support
+        |
+        |const char* $cName(${mapType(targetType)} in_value) {
+        |  FmArena arena;
+        |  fm_arena_init(&arena);
+        |  FmValue* value = ${jsonBoxFunctionName(targetType)}(&arena, in_value);
+        |  const char* json = fm_json_stringify(value);
+        |  fm_arena_free(&arena);
+        |  return json;
+        |}""".stripMargin
+
+  private def renderJsonDecoder(
+      decoder: GeneratedCallableDef.JsonDecoder,
+      structs: List[StructDef],
+      includeTypes: String
+  ): String =
+    val targetType = FormosaType.Named(decoder.targetType)
+    val resultType = FormosaType.Named(decoder.resultType)
+    val structMap = structs.map(struct => struct.name -> struct).toMap
+    val cName = CGenerationPrompt.sanitizeName(decoder.name)
+    val support = List(
+      renderStringBuilderSupport,
+      renderFmValueRuntimeSupport(includeParser = true),
+      renderJsonAdapters(collectJsonTypes(List(targetType), structMap), structMap)
+    ).filter(_.nonEmpty).mkString("\n\n")
+    s"""|$includeTypes
+        |#include <stdbool.h>
+        |#include <stddef.h>
+        |#include <stdint.h>
+        |#include <stdio.h>
+        |#include <stdlib.h>
+        |#include <string.h>
+        |
+        |$support
+        |
+        |${mapType(resultType)} $cName(const char* in_json) {
+        |  ${mapType(resultType)} result;
+        |  memset(&result, 0, sizeof(result));
+        |  FmArena arena;
+        |  fm_arena_init(&arena);
+        |  char error[256] = {0};
+        |  FmValue* root = fm_json_parse(&arena, in_json, error, sizeof(error));
+        |  if (!root) {
+        |    result.ok = false;
+        |    result.error = __fm_json_strdup(error[0] ? error : "malformed JSON");
+        |    fm_arena_free(&arena);
+        |    return result;
+        |  }
+        |  if (!${jsonUnboxFunctionName(targetType)}(root, &result.value, error, sizeof(error))) {
+        |    result.ok = false;
+        |    result.error = __fm_json_strdup(error[0] ? error : "invalid JSON shape");
+        |    fm_arena_free(&arena);
+        |    return result;
+        |  }
+        |  result.ok = true;
+        |  result.error = __fm_json_strdup("");
+        |  fm_arena_free(&arena);
+        |  return result;
         |}""".stripMargin
 
   private def parseTemplate(content: String): Either[String, List[TemplateToken]] =
@@ -214,84 +286,133 @@ object WebSourceGenerator:
 
   private def collectJsonTypes(types: Iterable[FormosaType], structMap: Map[String, StructDef]): List[FormosaType] =
     val seen = mutable.LinkedHashSet.empty[FormosaType]
+    val visiting = mutable.Set.empty[FormosaType]
     def visit(tpe: FormosaType): Unit =
-      if !seen.contains(tpe) then
-        seen += tpe
+      if !seen.contains(tpe) && !visiting.contains(tpe) then
+        visiting += tpe
         tpe match
           case FormosaType.Named(name) =>
             structMap.get(name).foreach(_.fields.foreach(field => visit(field.tpe)))
           case FormosaType.Array(elementType, _) =>
             visit(elementType)
           case _ => ()
+        visiting -= tpe
+        seen += tpe
     types.foreach(visit)
-    seen.toList.reverse
+    seen.toList
 
-  private def renderJsonTypeFunctions(types: List[FormosaType], structMap: Map[String, StructDef]): String =
-    types.map(renderJsonTypeFunction(_, structMap)).mkString("\n\n")
+  private def jsonBoxFunctionName(tpe: FormosaType): String =
+    s"__fm_box_${sanitizeTypeToken(tpe)}"
 
-  private def renderJsonTypeFunction(tpe: FormosaType, structMap: Map[String, StructDef]): String =
-    val appendName = jsonAppendFunctionName(tpe)
-    val valueName = jsonValueFunctionName(tpe)
+  private def jsonUnboxFunctionName(tpe: FormosaType): String =
+    s"__fm_unbox_${sanitizeTypeToken(tpe)}"
+
+  private def renderJsonAdapters(types: List[FormosaType], structMap: Map[String, StructDef]): String =
+    types.map(tpe => renderJsonAdapter(tpe, structMap)).mkString("\n\n")
+
+  private def renderJsonAdapter(tpe: FormosaType, structMap: Map[String, StructDef]): String =
+    val boxName = jsonBoxFunctionName(tpe)
+    val unboxName = jsonUnboxFunctionName(tpe)
     val cType = mapType(tpe)
-    val appendBody = tpe match
-      case FormosaType.Int32 =>
-        """char __fm_tmp[32];
-          |  snprintf(__fm_tmp, sizeof(__fm_tmp), "%d", value);
-          |  __fm_sb_append(sb, __fm_tmp);""".stripMargin
-      case FormosaType.Int64 =>
-        """char __fm_tmp[32];
-          |  snprintf(__fm_tmp, sizeof(__fm_tmp), "%lld", (long long)value);
-          |  __fm_sb_append(sb, __fm_tmp);""".stripMargin
-      case FormosaType.Float32 =>
-        """char __fm_tmp[64];
-          |  snprintf(__fm_tmp, sizeof(__fm_tmp), "%.9g", (double)value);
-          |  __fm_sb_append(sb, __fm_tmp);""".stripMargin
-      case FormosaType.Float64 =>
-        """char __fm_tmp[64];
-          |  snprintf(__fm_tmp, sizeof(__fm_tmp), "%.17g", value);
-          |  __fm_sb_append(sb, __fm_tmp);""".stripMargin
-      case FormosaType.String =>
-        "__fm_json_append_escaped_string(sb, value);"
+    val boxBody = tpe match
+      case FormosaType.Int32 | FormosaType.Int64 | FormosaType.Float32 | FormosaType.Float64 =>
+        "return fm_value_number(arena, (double)value);"
       case FormosaType.Bool =>
-        """__fm_sb_append(sb, value ? "true" : "false");"""
+        "return fm_value_bool(arena, value);"
+      case FormosaType.String =>
+        "return fm_value_string(arena, value ? value : \"\");"
       case FormosaType.Bytes =>
-        """__fm_sb_append_char(sb, '[');
-          |  for (int64_t __fm_i = 0; __fm_i < value.len; ++__fm_i) {
-          |    if (__fm_i > 0) __fm_sb_append_char(sb, ',');
-          |    char __fm_tmp[8];
-          |    snprintf(__fm_tmp, sizeof(__fm_tmp), "%u", (unsigned int)value.data[__fm_i]);
-          |    __fm_sb_append(sb, __fm_tmp);
-          |  }
-          |  __fm_sb_append_char(sb, ']');""".stripMargin
+        """|FmValue* arr = fm_value_array(arena);
+           |  for (int64_t i = 0; i < value.len; ++i) {
+           |    fm_array_add(arena, arr, fm_value_number(arena, (double)value.data[i]));
+           |  }
+           |  return arr;""".stripMargin
       case FormosaType.Named(name) =>
         val struct = structMap.getOrElse(name, sys.error(s"Unknown struct '$name' during JSON generation"))
-        val lines = mutable.ListBuffer[String]("__fm_sb_append_char(sb, '{');")
-        struct.fields.zipWithIndex.foreach { case (field, idx) =>
-          if idx > 0 then lines += "__fm_sb_append_char(sb, ',');"
-          lines ++= appendLiteralLines("sb", "\"" + field.name + "\":")
-          lines += s"${jsonAppendFunctionName(field.tpe)}(sb, value.${field.name});"
+        val lines = mutable.ListBuffer[String]("FmValue* obj = fm_value_object(arena);")
+        struct.fields.foreach { field =>
+          lines += s"""  fm_object_add(arena, obj, "${field.name}", ${jsonBoxFunctionName(field.tpe)}(arena, value.${field.name}));"""
         }
-        lines += "__fm_sb_append_char(sb, '}');"
-        lines.mkString("\n  ")
+        lines += "  return obj;"
+        lines.mkString("\n")
       case arrayType: FormosaType.Array =>
-        val lines = mutable.ListBuffer[String]("__fm_sb_append_char(sb, '[');")
-        lines += s"for (int32_t __fm_i = 0; __fm_i < ${arrayType.size}; ++__fm_i) {"
-        lines += "  if (__fm_i > 0) __fm_sb_append_char(sb, ',');"
-        lines += s"  ${jsonAppendFunctionName(arrayType.elementType)}(sb, value.data[__fm_i]);"
-        lines += "}"
-        lines += "__fm_sb_append_char(sb, ']');"
-        lines.mkString("\n  ")
+        s"""|FmValue* arr = fm_value_array(arena);
+            |  for (int32_t i = 0; i < ${arrayType.size}; ++i) {
+            |    fm_array_add(arena, arr, ${jsonBoxFunctionName(arrayType.elementType)}(arena, value.data[i]));
+            |  }
+            |  return arr;""".stripMargin
       case FormosaType.Unit =>
         sys.error("JSON serialization does not support unit")
-    s"""|static void $appendName(__fm_string_builder* sb, $cType value) {
-        |  ${appendBody.linesIterator.mkString("\n  ")}
+    val unboxBody = tpe match
+      case FormosaType.Int32 =>
+        """|if (!value || value->kind != FM_VALUE_NUMBER) return fm_set_error(error, error_cap, "expected number");
+           |  *out = (int32_t)value->as.number;
+           |  return true;""".stripMargin
+      case FormosaType.Int64 =>
+        """|if (!value || value->kind != FM_VALUE_NUMBER) return fm_set_error(error, error_cap, "expected number");
+           |  *out = (int64_t)value->as.number;
+           |  return true;""".stripMargin
+      case FormosaType.Float32 =>
+        """|if (!value || value->kind != FM_VALUE_NUMBER) return fm_set_error(error, error_cap, "expected number");
+           |  *out = (float)value->as.number;
+           |  return true;""".stripMargin
+      case FormosaType.Float64 =>
+        """|if (!value || value->kind != FM_VALUE_NUMBER) return fm_set_error(error, error_cap, "expected number");
+           |  *out = value->as.number;
+           |  return true;""".stripMargin
+      case FormosaType.Bool =>
+        """|if (!value || value->kind != FM_VALUE_BOOL) return fm_set_error(error, error_cap, "expected bool");
+           |  *out = value->as.boolean;
+           |  return true;""".stripMargin
+      case FormosaType.String =>
+        """|if (!value || value->kind != FM_VALUE_STRING) return fm_set_error(error, error_cap, "expected string");
+           |  *out = __fm_json_strdup(value->as.string ? value->as.string : "");
+           |  if (!*out) return fm_set_error(error, error_cap, "allocation failed");
+           |  return true;""".stripMargin
+      case FormosaType.Bytes =>
+        """|if (!value || value->kind != FM_VALUE_ARRAY) return fm_set_error(error, error_cap, "expected array");
+           |  out->len = (int64_t)value->as.array.len;
+           |  out->data = NULL;
+           |  if (out->len > 0) {
+           |    out->data = (uint8_t*)malloc((size_t)out->len);
+           |    if (!out->data) return fm_set_error(error, error_cap, "allocation failed");
+           |  }
+           |  for (size_t i = 0; i < value->as.array.len; ++i) {
+           |    FmValue* item = value->as.array.items[i];
+           |    if (!item || item->kind != FM_VALUE_NUMBER || item->as.number < 0 || item->as.number > 255) {
+           |      return fm_set_error(error, error_cap, "expected byte array");
+           |    }
+           |    out->data[i] = (uint8_t)item->as.number;
+           |  }
+           |  return true;""".stripMargin
+      case FormosaType.Named(name) =>
+        val struct = structMap.getOrElse(name, sys.error(s"Unknown struct '$name' during JSON generation"))
+        val lines = mutable.ListBuffer[String](
+          "if (!value || value->kind != FM_VALUE_OBJECT) return fm_set_error(error, error_cap, \"expected object\");",
+          s"  *out = ($name){0};"
+        )
+        struct.fields.foreach { field =>
+          lines += s"""  FmValue* field_${field.name} = fm_object_get(value, "${field.name}");"""
+          lines += s"""  if (!field_${field.name}) return fm_set_error(error, error_cap, "missing field '${field.name}'");"""
+          lines += s"""  if (!${jsonUnboxFunctionName(field.tpe)}(field_${field.name}, &out->${field.name}, error, error_cap)) return false;"""
+        }
+        lines += "  return true;"
+        lines.mkString("\n")
+      case arrayType: FormosaType.Array =>
+        s"""|if (!value || value->kind != FM_VALUE_ARRAY) return fm_set_error(error, error_cap, "expected array");
+            |  if (value->as.array.len != ${arrayType.size}) return fm_set_error(error, error_cap, "array length mismatch");
+            |  for (size_t i = 0; i < ${arrayType.size}; ++i) {
+            |    if (!${jsonUnboxFunctionName(arrayType.elementType)}(value->as.array.items[i], &out->data[i], error, error_cap)) return false;
+            |  }
+            |  return true;""".stripMargin
+      case FormosaType.Unit =>
+        sys.error("JSON decoding does not support unit")
+    s"""|static FmValue* $boxName(FmArena* arena, $cType value) {
+        |  ${boxBody.linesIterator.mkString("\n  ")}
         |}
         |
-        |static const char* $valueName($cType value) {
-        |  __fm_string_builder sb;
-        |  __fm_sb_init(&sb);
-        |  $appendName(&sb, value);
-        |  return __fm_sb_finish(&sb);
+        |static bool $unboxName(FmValue* value, $cType* out, char* error, size_t error_cap) {
+        |  ${unboxBody.linesIterator.mkString("\n  ")}
         |}""".stripMargin
 
   private def renderStringBuilderSupport: String =
@@ -357,6 +478,434 @@ object WebSourceGenerator:
        |    }
        |  }
        |}""".stripMargin
+
+  private def renderFmValueRuntimeSupport(includeParser: Boolean): String =
+    val parser =
+      if !includeParser then ""
+      else
+        """
+          |
+          |typedef struct {
+          |  const char* input;
+          |  size_t pos;
+          |  FmArena* arena;
+          |  char* error;
+          |  size_t error_cap;
+          |} FmJsonParser;
+          |
+          |static void fm_json_skip_ws(FmJsonParser* p) {
+          |  while (p->input[p->pos] == ' ' || p->input[p->pos] == '\n' || p->input[p->pos] == '\r' || p->input[p->pos] == '\t') p->pos++;
+          |}
+          |
+          |static bool fm_json_match(FmJsonParser* p, const char* text) {
+          |  size_t len = strlen(text);
+          |  if (strncmp(p->input + p->pos, text, len) == 0) {
+          |    p->pos += len;
+          |    return true;
+          |  }
+          |  return false;
+          |}
+          |
+          |static char* fm_json_parse_string_raw(FmJsonParser* p) {
+          |  if (p->input[p->pos] != '"') {
+          |    fm_set_error(p->error, p->error_cap, "expected string");
+          |    return NULL;
+          |  }
+          |  p->pos++;
+          |  __fm_string_builder sb;
+          |  __fm_sb_init(&sb);
+          |  while (p->input[p->pos] && p->input[p->pos] != '"') {
+          |    unsigned char ch = (unsigned char)p->input[p->pos++];
+          |    if (ch == '\\') {
+          |      char esc = p->input[p->pos++];
+          |      switch (esc) {
+          |        case '"': __fm_sb_append_char(&sb, '"'); break;
+          |        case '\\': __fm_sb_append_char(&sb, '\\'); break;
+          |        case '/': __fm_sb_append_char(&sb, '/'); break;
+          |        case 'b': __fm_sb_append_char(&sb, '\b'); break;
+          |        case 'f': __fm_sb_append_char(&sb, '\f'); break;
+          |        case 'n': __fm_sb_append_char(&sb, '\n'); break;
+          |        case 'r': __fm_sb_append_char(&sb, '\r'); break;
+          |        case 't': __fm_sb_append_char(&sb, '\t'); break;
+          |        case 'u':
+          |          for (int i = 0; i < 4 && p->input[p->pos]; ++i) p->pos++;
+          |          __fm_sb_append_char(&sb, '?');
+          |          break;
+          |        default:
+          |          free((void*)__fm_sb_finish(&sb));
+          |          fm_set_error(p->error, p->error_cap, "invalid string escape");
+          |          return NULL;
+          |      }
+          |    } else {
+          |      if (ch < 0x20) {
+          |        free((void*)__fm_sb_finish(&sb));
+          |        fm_set_error(p->error, p->error_cap, "invalid string control character");
+          |        return NULL;
+          |      }
+          |      __fm_sb_append_char(&sb, (char)ch);
+          |    }
+          |  }
+          |  if (p->input[p->pos] != '"') {
+          |    free((void*)__fm_sb_finish(&sb));
+          |    fm_set_error(p->error, p->error_cap, "unterminated string");
+          |    return NULL;
+          |  }
+          |  p->pos++;
+          |  const char* tmp = __fm_sb_finish(&sb);
+          |  char* out = fm_arena_strdup(p->arena, tmp);
+          |  free((void*)tmp);
+          |  return out;
+          |}
+          |
+          |static FmValue* fm_json_parse_value_internal(FmJsonParser* p);
+          |
+          |static FmValue* fm_json_parse_array(FmJsonParser* p) {
+          |  p->pos++;
+          |  FmValue* arr = fm_value_array(p->arena);
+          |  fm_json_skip_ws(p);
+          |  if (p->input[p->pos] == ']') {
+          |    p->pos++;
+          |    return arr;
+          |  }
+          |  while (p->input[p->pos]) {
+          |    FmValue* item = fm_json_parse_value_internal(p);
+          |    if (!item) return NULL;
+          |    fm_array_add(p->arena, arr, item);
+          |    fm_json_skip_ws(p);
+          |    if (p->input[p->pos] == ']') {
+          |      p->pos++;
+          |      return arr;
+          |    }
+          |    if (p->input[p->pos] != ',') {
+          |      fm_set_error(p->error, p->error_cap, "expected array comma");
+          |      return NULL;
+          |    }
+          |    p->pos++;
+          |  }
+          |  fm_set_error(p->error, p->error_cap, "unterminated array");
+          |  return NULL;
+          |}
+          |
+          |static FmValue* fm_json_parse_object(FmJsonParser* p) {
+          |  p->pos++;
+          |  FmValue* obj = fm_value_object(p->arena);
+          |  fm_json_skip_ws(p);
+          |  if (p->input[p->pos] == '}') {
+          |    p->pos++;
+          |    return obj;
+          |  }
+          |  while (p->input[p->pos]) {
+          |    fm_json_skip_ws(p);
+          |    char* key = fm_json_parse_string_raw(p);
+          |    if (!key) return NULL;
+          |    fm_json_skip_ws(p);
+          |    if (p->input[p->pos] != ':') {
+          |      fm_set_error(p->error, p->error_cap, "expected object colon");
+          |      return NULL;
+          |    }
+          |    p->pos++;
+          |    FmValue* item = fm_json_parse_value_internal(p);
+          |    if (!item) return NULL;
+          |    fm_object_add(p->arena, obj, key, item);
+          |    fm_json_skip_ws(p);
+          |    if (p->input[p->pos] == '}') {
+          |      p->pos++;
+          |      return obj;
+          |    }
+          |    if (p->input[p->pos] != ',') {
+          |      fm_set_error(p->error, p->error_cap, "expected object comma");
+          |      return NULL;
+          |    }
+          |    p->pos++;
+          |  }
+          |  fm_set_error(p->error, p->error_cap, "unterminated object");
+          |  return NULL;
+          |}
+          |
+          |static FmValue* fm_json_parse_number(FmJsonParser* p) {
+          |  char* end = NULL;
+          |  double number = strtod(p->input + p->pos, &end);
+          |  if (end == p->input + p->pos) {
+          |    fm_set_error(p->error, p->error_cap, "expected number");
+          |    return NULL;
+          |  }
+          |  p->pos = (size_t)(end - p->input);
+          |  return fm_value_number(p->arena, number);
+          |}
+          |
+          |static FmValue* fm_json_parse_value_internal(FmJsonParser* p) {
+          |  fm_json_skip_ws(p);
+          |  char ch = p->input[p->pos];
+          |  if (ch == '"') {
+          |    char* text = fm_json_parse_string_raw(p);
+          |    return text ? fm_value_string_borrowed(p->arena, text) : NULL;
+          |  }
+          |  if (ch == '{') return fm_json_parse_object(p);
+          |  if (ch == '[') return fm_json_parse_array(p);
+          |  if (ch == '-' || (ch >= '0' && ch <= '9')) return fm_json_parse_number(p);
+          |  if (fm_json_match(p, "true")) return fm_value_bool(p->arena, true);
+          |  if (fm_json_match(p, "false")) return fm_value_bool(p->arena, false);
+          |  if (fm_json_match(p, "null")) return fm_value_null(p->arena);
+          |  fm_set_error(p->error, p->error_cap, "unexpected JSON token");
+          |  return NULL;
+          |}
+          |
+          |static FmValue* fm_json_parse(FmArena* arena, const char* input, char* error, size_t error_cap) {
+          |  if (!input) {
+          |    fm_set_error(error, error_cap, "JSON input is null");
+          |    return NULL;
+          |  }
+          |  FmJsonParser parser = { .input = input, .pos = 0, .arena = arena, .error = error, .error_cap = error_cap };
+          |  FmValue* value = fm_json_parse_value_internal(&parser);
+          |  if (!value) return NULL;
+          |  fm_json_skip_ws(&parser);
+          |  if (parser.input[parser.pos] != '\0') {
+          |    fm_set_error(error, error_cap, "trailing JSON content");
+          |    return NULL;
+          |  }
+          |  return value;
+          |}
+          |""".stripMargin
+    s"""|$renderJsonBaseSupport
+        |
+        |typedef struct FmArenaChunk {
+        |  struct FmArenaChunk* next;
+        |  size_t used;
+        |  size_t cap;
+        |  unsigned char data[];
+        |} FmArenaChunk;
+        |
+        |typedef struct {
+        |  FmArenaChunk* chunks;
+        |} FmArena;
+        |
+        |typedef enum {
+        |  FM_VALUE_NULL,
+        |  FM_VALUE_BOOL,
+        |  FM_VALUE_NUMBER,
+        |  FM_VALUE_STRING,
+        |  FM_VALUE_ARRAY,
+        |  FM_VALUE_OBJECT
+        |} FmValueKind;
+        |
+        |typedef struct FmValue FmValue;
+        |
+        |typedef struct FmObjectField {
+        |  const char* key;
+        |  FmValue* value;
+        |  struct FmObjectField* next;
+        |} FmObjectField;
+        |
+        |typedef struct {
+        |  size_t len;
+        |  size_t cap;
+        |  FmValue** items;
+        |} FmArray;
+        |
+        |typedef struct {
+        |  FmObjectField* first;
+        |  FmObjectField* last;
+        |} FmObject;
+        |
+        |struct FmValue {
+        |  FmValueKind kind;
+        |  union {
+        |    bool boolean;
+        |    double number;
+        |    const char* string;
+        |    FmArray array;
+        |    FmObject object;
+        |  } as;
+        |};
+        |
+        |static void fm_arena_init(FmArena* arena) {
+        |  arena->chunks = NULL;
+        |}
+        |
+        |static void fm_arena_free(FmArena* arena) {
+        |  FmArenaChunk* chunk = arena->chunks;
+        |  while (chunk) {
+        |    FmArenaChunk* next = chunk->next;
+        |    free(chunk);
+        |    chunk = next;
+        |  }
+        |  arena->chunks = NULL;
+        |}
+        |
+        |static void* fm_arena_alloc(FmArena* arena, size_t size) {
+        |  size_t aligned = (size + 7u) & ~((size_t)7u);
+        |  FmArenaChunk* chunk = arena->chunks;
+        |  if (!chunk || chunk->used + aligned > chunk->cap) {
+        |    size_t cap = aligned > 4096u ? aligned : 4096u;
+        |    chunk = (FmArenaChunk*)malloc(sizeof(FmArenaChunk) + cap);
+        |    if (!chunk) abort();
+        |    chunk->next = arena->chunks;
+        |    chunk->used = 0;
+        |    chunk->cap = cap;
+        |    arena->chunks = chunk;
+        |  }
+        |  void* ptr = chunk->data + chunk->used;
+        |  chunk->used += aligned;
+        |  memset(ptr, 0, size);
+        |  return ptr;
+        |}
+        |
+        |static char* fm_arena_strdup(FmArena* arena, const char* text) {
+        |  size_t len = text ? strlen(text) : 0;
+        |  char* copy = (char*)fm_arena_alloc(arena, len + 1);
+        |  if (len > 0) memcpy(copy, text, len);
+        |  copy[len] = '\\0';
+        |  return copy;
+        |}
+        |
+        |static char* __fm_json_strdup(const char* text) {
+        |  size_t len = text ? strlen(text) : 0;
+        |  char* copy = (char*)malloc(len + 1);
+        |  if (!copy) return NULL;
+        |  if (len > 0) memcpy(copy, text, len);
+        |  copy[len] = '\\0';
+        |  return copy;
+        |}
+        |
+        |static bool fm_set_error(char* error, size_t cap, const char* message) {
+        |  if (error && cap > 0) {
+        |    snprintf(error, cap, "%s", message ? message : "JSON error");
+        |  }
+        |  return false;
+        |}
+        |
+        |static FmValue* fm_value_new(FmArena* arena, FmValueKind kind) {
+        |  FmValue* value = (FmValue*)fm_arena_alloc(arena, sizeof(FmValue));
+        |  value->kind = kind;
+        |  return value;
+        |}
+        |
+        |static FmValue* fm_value_null(FmArena* arena) {
+        |  return fm_value_new(arena, FM_VALUE_NULL);
+        |}
+        |
+        |static FmValue* fm_value_bool(FmArena* arena, bool boolean) {
+        |  FmValue* value = fm_value_new(arena, FM_VALUE_BOOL);
+        |  value->as.boolean = boolean;
+        |  return value;
+        |}
+        |
+        |static FmValue* fm_value_number(FmArena* arena, double number) {
+        |  FmValue* value = fm_value_new(arena, FM_VALUE_NUMBER);
+        |  value->as.number = number;
+        |  return value;
+        |}
+        |
+        |static FmValue* fm_value_string_borrowed(FmArena* arena, const char* text) {
+        |  FmValue* value = fm_value_new(arena, FM_VALUE_STRING);
+        |  value->as.string = text ? text : "";
+        |  return value;
+        |}
+        |
+        |static FmValue* fm_value_string(FmArena* arena, const char* text) {
+        |  return fm_value_string_borrowed(arena, fm_arena_strdup(arena, text ? text : ""));
+        |}
+        |
+        |static FmValue* fm_value_array(FmArena* arena) {
+        |  FmValue* value = fm_value_new(arena, FM_VALUE_ARRAY);
+        |  value->as.array.len = 0;
+        |  value->as.array.cap = 0;
+        |  value->as.array.items = NULL;
+        |  return value;
+        |}
+        |
+        |static FmValue* fm_value_object(FmArena* arena) {
+        |  FmValue* value = fm_value_new(arena, FM_VALUE_OBJECT);
+        |  value->as.object.first = NULL;
+        |  value->as.object.last = NULL;
+        |  return value;
+        |}
+        |
+        |static void fm_array_add(FmArena* arena, FmValue* array, FmValue* item) {
+        |  if (array->as.array.len == array->as.array.cap) {
+        |    size_t next_cap = array->as.array.cap == 0 ? 4 : array->as.array.cap * 2;
+        |    FmValue** next = (FmValue**)fm_arena_alloc(arena, sizeof(FmValue*) * next_cap);
+        |    if (array->as.array.items && array->as.array.len > 0) {
+        |      memcpy(next, array->as.array.items, sizeof(FmValue*) * array->as.array.len);
+        |    }
+        |    array->as.array.items = next;
+        |    array->as.array.cap = next_cap;
+        |  }
+        |  array->as.array.items[array->as.array.len++] = item;
+        |}
+        |
+        |static void fm_object_add(FmArena* arena, FmValue* object, const char* key, FmValue* item) {
+        |  FmObjectField* field = (FmObjectField*)fm_arena_alloc(arena, sizeof(FmObjectField));
+        |  field->key = fm_arena_strdup(arena, key);
+        |  field->value = item;
+        |  field->next = NULL;
+        |  if (object->as.object.last) object->as.object.last->next = field;
+        |  else object->as.object.first = field;
+        |  object->as.object.last = field;
+        |}
+        |
+        |static FmValue* fm_object_get(FmValue* object, const char* key) {
+        |  if (!object || object->kind != FM_VALUE_OBJECT) return NULL;
+        |  for (FmObjectField* field = object->as.object.first; field; field = field->next) {
+        |    if (strcmp(field->key, key) == 0) return field->value;
+        |  }
+        |  return NULL;
+        |}
+        |
+        |static void fm_json_append_value(__fm_string_builder* sb, FmValue* value);
+        |
+        |static void fm_json_append_value(__fm_string_builder* sb, FmValue* value) {
+        |  if (!value) {
+        |    __fm_sb_append(sb, "null");
+        |    return;
+        |  }
+        |  switch (value->kind) {
+        |    case FM_VALUE_NULL:
+        |      __fm_sb_append(sb, "null");
+        |      break;
+        |    case FM_VALUE_BOOL:
+        |      __fm_sb_append(sb, value->as.boolean ? "true" : "false");
+        |      break;
+        |    case FM_VALUE_NUMBER: {
+        |      char tmp[64];
+        |      snprintf(tmp, sizeof(tmp), "%.17g", value->as.number);
+        |      __fm_sb_append(sb, tmp);
+        |      break;
+        |    }
+        |    case FM_VALUE_STRING:
+        |      __fm_json_append_escaped_string(sb, value->as.string);
+        |      break;
+        |    case FM_VALUE_ARRAY:
+        |      __fm_sb_append_char(sb, '[');
+        |      for (size_t i = 0; i < value->as.array.len; ++i) {
+        |        if (i > 0) __fm_sb_append_char(sb, ',');
+        |        fm_json_append_value(sb, value->as.array.items[i]);
+        |      }
+        |      __fm_sb_append_char(sb, ']');
+        |      break;
+        |    case FM_VALUE_OBJECT: {
+        |      __fm_sb_append_char(sb, '{');
+        |      bool first = true;
+        |      for (FmObjectField* field = value->as.object.first; field; field = field->next) {
+        |        if (!first) __fm_sb_append_char(sb, ',');
+        |        first = false;
+        |        __fm_json_append_escaped_string(sb, field->key);
+        |        __fm_sb_append_char(sb, ':');
+        |        fm_json_append_value(sb, field->value);
+        |      }
+        |      __fm_sb_append_char(sb, '}');
+        |      break;
+        |    }
+        |  }
+        |}
+        |
+        |static const char* fm_json_stringify(FmValue* value) {
+        |  __fm_string_builder sb;
+        |  __fm_sb_init(&sb);
+        |  fm_json_append_value(&sb, value);
+        |  return __fm_sb_finish(&sb);
+        |}
+        |$parser""".stripMargin
 
   private def renderJsonBaseSupport: String =
     """|static void __fm_json_append_escaped_string(__fm_string_builder* sb, const char* text) {

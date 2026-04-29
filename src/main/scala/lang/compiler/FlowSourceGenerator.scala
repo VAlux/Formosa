@@ -6,10 +6,7 @@ import lang.model.*
 import lang.model.flow.Flow.{OrderedBinding, OrderedRegion, StructDef}
 import lang.model.flow.OrderedFlow
 import lang.source.SourceTemplateEngine
-import lang.source.WebSourceGenerator
 import prompt.CGenerationPrompt
-
-import scala.collection.mutable
 
 object FlowSourceGenerator:
   /** Placeholder expected type used while inferring loop bodies that may terminate with `recur` before `yield`. */
@@ -31,8 +28,7 @@ object FlowSourceGenerator:
       builtinDefs: Map[String, BuiltinDef],
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
-      loop: Option[LoopContext],
-      jsonTypes: mutable.LinkedHashSet[FormosaType]
+      loop: Option[LoopContext]
   )
 
   def initialEnv(
@@ -52,8 +48,7 @@ object FlowSourceGenerator:
       builtinDefs = builtinDefs,
       generatedDefs = generatedDefs,
       allFlows = allFlows,
-      loop = None,
-      jsonTypes = mutable.LinkedHashSet.empty[FormosaType]
+      loop = None
     )
 
   def emitStatements(statements: List[OrderedStmt], env: Env): (List[String], Env) =
@@ -79,14 +74,13 @@ object FlowSourceGenerator:
     val declaredTypes = structs.flatMap(_.fields.map(_.tpe)) ++ signatureTypes
     val localArrayTypes =
       FormosaType
-        .collectArrayTypes(finalEnv.types.values ++ finalEnv.jsonTypes)
+        .collectArrayTypes(finalEnv.types.values)
         .diff(FormosaType.collectArrayTypes(declaredTypes))
     if localArrayTypes.isEmpty then ""
     else SourceTemplateEngine.renderTypesHeader(Nil, localArrayTypes) + "\n"
 
   /** Resolves the output type of a block, builtin, or sub-flow referenced from structured codegen. */
   private def callableOutputType(name: String, env: Env): FormosaType =
-    if name == CompilerIntrinsics.ToJson then return FormosaType.String
     env.blockDefs
       .get(name)
       .map(_.output.tpe)
@@ -97,7 +91,6 @@ object FlowSourceGenerator:
 
   /** Resolves the formal input ports of a callable referenced from structured codegen. */
   private def callableInputPorts(name: String, env: Env): List[Port] =
-    if name == CompilerIntrinsics.ToJson then return Nil
     env.blockDefs
       .get(name)
       .map(_.inputs)
@@ -288,21 +281,15 @@ object FlowSourceGenerator:
       case OrderedValue.Atom(atom) =>
         inferAtomType(atom, expectedType, env)
       case OrderedValue.Call(_, callee, args) =>
-        if callee == CompilerIntrinsics.ToJson then
-          if args.length != 1 then sys.error(s"Intrinsic 'toJson' expects 1 argument, got ${args.length}")
-          val jsonType = inferAtomType(args.head, None, env)
-          if jsonType == FormosaType.Unit then sys.error("JSON serialization does not support unit")
-          FormosaType.String
-        else
-          val inputPorts = callableInputPorts(callee, env)
-          args.zipAll(inputPorts, null, null).foreach {
-            case (arg, port) if arg != null && port != null =>
-              val argType = inferAtomType(arg, Some(port.tpe), env)
-              if argType != port.tpe then
-                sys.error(s"Call to '$callee' expected '${port.tpe.render}' for '${port.name}', got '${argType.render}'")
-            case _ => ()
-          }
-          callableOutputType(callee, env)
+        val inputPorts = callableInputPorts(callee, env)
+        args.zipAll(inputPorts, null, null).foreach {
+          case (arg, port) if arg != null && port != null =>
+            val argType = inferAtomType(arg, Some(port.tpe), env)
+            if argType != port.tpe then
+              sys.error(s"Call to '$callee' expected '${port.tpe.render}' for '${port.name}', got '${argType.render}'")
+          case _ => ()
+        }
+        callableOutputType(callee, env)
       case OrderedValue.Yield(inner) =>
         env.loop match
           case Some(loopCtx) =>
@@ -459,19 +446,10 @@ object FlowSourceGenerator:
     val resultLines = emitLoopControl(region.result, regionEnv)
     List("{") ++ indent(stmtLines ++ resultLines) ++ List("}")
 
-  private def renderToJsonCall(args: List[OrderedAtom], env: Env): String =
-    if args.length != 1 then sys.error(s"Intrinsic 'toJson' expects 1 argument, got ${args.length}")
-    val jsonType = inferAtomType(args.head, None, env)
-    if jsonType == FormosaType.Unit then sys.error("JSON serialization does not support unit")
-    env.jsonTypes += jsonType
-    s"${WebSourceGenerator.jsonValueFunctionName(jsonType)}(${renderAtom(args.head, Some(jsonType), env)})"
-
   private def emitDiscard(value: OrderedValue, env: Env): List[String] = value match
     case OrderedValue.Atom(atom) =>
       val atomType = inferAtomType(atom, None, env)
       if atomType == FormosaType.Unit then Nil else List(s"(void)(${renderAtom(atom, Some(atomType), env)});")
-    case OrderedValue.Call(_, callee, args) if callee == CompilerIntrinsics.ToJson =>
-      List(s"(void)${renderToJsonCall(args, env)};")
     case OrderedValue.Call(_, callee, args) =>
       val retType = callableOutputType(callee, env)
       val cName = CGenerationPrompt.sanitizeName(callee)
@@ -536,16 +514,14 @@ object FlowSourceGenerator:
       case OrderedValue.Atom(atom) =>
         assign(renderAtom(atom, Some(targetType), env))
       case OrderedValue.Call(_, callee, args) =>
-        if callee == CompilerIntrinsics.ToJson then assign(renderToJsonCall(args, env))
-        else
-          val cName = CGenerationPrompt.sanitizeName(callee)
-          val argExprs = callableInputPorts(callee, env)
-            .zip(args)
-            .map { case (port, arg) =>
-              renderAtom(arg, Some(port.tpe), env)
-            }
-            .mkString(", ")
-          assign(s"$cName($argExprs)")
+        val cName = CGenerationPrompt.sanitizeName(callee)
+        val argExprs = callableInputPorts(callee, env)
+          .zip(args)
+          .map { case (port, arg) =>
+            renderAtom(arg, Some(port.tpe), env)
+          }
+          .mkString(", ")
+        assign(s"$cName($argExprs)")
       case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
         val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)
         val decl = if declare then List(s"$cType $targetVar;") else Nil

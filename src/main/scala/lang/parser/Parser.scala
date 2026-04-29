@@ -71,6 +71,12 @@ private[lang] case class RawTemplateDef(
     content: Option[String] = None
 )
 
+private[lang] case class RawJsonDeriveDef(
+    targetType: String,
+    encoderName: String,
+    decoderName: String
+)
+
 /** Parsed legacy/source-compatible flow before normalization. */
 private[lang] case class RawFlow(
     name: String,
@@ -89,6 +95,7 @@ private[lang] case class RawProgramDef(
     rawFlows: List[RawFlow],
     assets: List[RawAssetDef] = Nil,
     templates: List[RawTemplateDef] = Nil,
+    jsonDerives: List[RawJsonDeriveDef] = Nil,
     sources: ProgramSources = ProgramSources.empty
 )
 
@@ -127,6 +134,7 @@ object Parser:
                 rawFlows = rawFlows,
                 assets = layout.assets,
                 templates = layout.templates,
+                jsonDerives = layout.jsonDerives,
                 sources = layout.sources
               )
             )
@@ -171,6 +179,7 @@ object Parser:
       imports: List[ImportDirective],
       assets: List[RawAssetDef],
       templates: List[RawTemplateDef],
+      jsonDerives: List[RawJsonDeriveDef],
       sources: ProgramSources,
       callableBodyStartLines: Map[(String, String), Int],
       diagnostics: List[Diagnostic]
@@ -217,6 +226,8 @@ object Parser:
 
     val assetPattern = raw"^@asset\s+(\S+)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*$$".r
     val templatePattern = raw"^@template\s+(\S+)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)(\(.*\))\s*$$".r
+    val jsonDerivePattern =
+      raw"^@derives\s+json\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*$$".r
 
     val assets = ListBuffer.empty[RawAssetDef]
     val templates = ListBuffer.empty[RawTemplateDef]
@@ -250,6 +261,7 @@ object Parser:
     }
 
     val structs = ListBuffer.empty[(String, SourceRef)]
+    val jsonDerives = ListBuffer.empty[RawJsonDeriveDef]
     val blocks = ListBuffer.empty[(String, SourceRef)]
     val builtins = ListBuffer.empty[(String, SourceRef)]
     val flows = ListBuffer.empty[(String, SourceRef)]
@@ -263,13 +275,41 @@ object Parser:
       trimmed.stripPrefix(prefix).takeWhile(_ != '(').trim
 
     var idx = 0
+    var currentStruct: Option[String] = None
     while idx < lines.length do
       val trimmed = lines(idx).trim
       if trimmed.startsWith("## Struct:") then
         val name = trimmed.stripPrefix("## Struct:").trim
-        if name.nonEmpty then structs += name -> sourceAt(idx)
+        if name.nonEmpty then
+          structs += name -> sourceAt(idx)
+          currentStruct = Some(name)
+        idx += 1
+      else if trimmed.startsWith("##") && !trimmed.startsWith("###") then
+        currentStruct = None
+        idx += 1
+      else if trimmed.startsWith("@derives") then
+        currentStruct match
+          case Some(structName) =>
+            trimmed match
+              case jsonDerivePattern(encoderName, decoderName) =>
+                jsonDerives += RawJsonDeriveDef(structName, encoderName, decoderName)
+                generatedCallables += encoderName -> sourceAt(idx)
+                generatedCallables += decoderName -> sourceAt(idx)
+              case _ =>
+                diagnostics += Diagnostic(
+                  DiagnosticDomain.parsing,
+                  "Invalid derives directive; expected '@derives json as <encoder>, <decoder>'",
+                  Some(sourceAt(idx))
+                )
+          case None =>
+            diagnostics += Diagnostic(
+              DiagnosticDomain.parsing,
+              "'@derives' may only appear inside a struct declaration",
+              Some(sourceAt(idx))
+            )
         idx += 1
       else if trimmed.startsWith("### Builtin:") then
+        currentStruct = None
         val name = callableName(trimmed, "### Builtin:")
         if name.nonEmpty then
           builtins += name -> sourceAt(idx)
@@ -286,6 +326,7 @@ object Parser:
           idx = inner
         else idx += 1
       else if trimmed.startsWith("### Flow:") then
+        currentStruct = None
         val name = callableName(trimmed, "### Flow:")
         if name.nonEmpty then
           flows += name -> sourceAt(idx)
@@ -302,6 +343,7 @@ object Parser:
           idx = inner
         else idx += 1
       else if trimmed.startsWith("### Effect:") then
+        currentStruct = None
         val name = callableName(trimmed, "### Effect:")
         if name.nonEmpty then
           blocks += name -> sourceAt(idx)
@@ -310,6 +352,7 @@ object Parser:
           bodyStarts += ("Effect block" -> name) -> (bodyStart + 1)
         idx += 1
       else if trimmed.startsWith("###") && !trimmed.startsWith("####") then
+        currentStruct = None
         val name = callableName(trimmed, "###")
         if name.nonEmpty then
           blocks += name -> sourceAt(idx)
@@ -331,6 +374,7 @@ object Parser:
       imports = imports,
       assets = assets.toList,
       templates = templates.toList,
+      jsonDerives = jsonDerives.toList,
       sources = ProgramSources(
         structs = structs.toMap,
         blocks = blocks.toMap,
@@ -384,9 +428,7 @@ object Parser:
     case FlowExpr.Index(target, index) =>
       collectExprCallees(target) ++ collectExprCallees(index)
     case FlowExpr.Call(_, calleeName, args) =>
-      (if CompilerIntrinsics.isIntrinsic(calleeName) then Set.empty else Set(calleeName)) ++ args.flatMap(
-        collectExprCallees
-      )
+      Set(calleeName) ++ args.flatMap(collectExprCallees)
     case FlowExpr.Do(region) =>
       region.statements.flatMap(collectStmtCallees).toSet ++ collectExprCallees(region.result)
     case FlowExpr.IfThenElse(cond, thenBranch, elseBranch) =>
@@ -423,7 +465,7 @@ object Parser:
     * in scope during flow desugaring.
     */
   private[lang] def buildProgramDef(raw: RawProgramDef): Result[ProgramDef] =
-    val RawProgramDef(structs, blocks, builtins, rawFlows, assets, templates, sources) = raw
+    val RawProgramDef(structs, blocks, builtins, rawFlows, assets, templates, jsonDerives, sources) = raw
     val diagnostics = ListBuffer.empty[Diagnostic]
 
     def blockSource(name: String): Option[SourceRef] = sources.blocks.get(name)
@@ -455,6 +497,20 @@ object Parser:
     val structNames = structs.map(_.name).toSet
     val structMap = structs.map(s => s.name -> s).toMap
 
+    val generatedJsonResultStructs = jsonDerives.map(derive =>
+      StructDef(
+        s"${derive.targetType}JsonResult",
+        List(
+          FieldDef("ok", FormosaType.Bool),
+          FieldDef("value", FormosaType.Named(derive.targetType)),
+          FieldDef("error", FormosaType.String)
+        )
+      )
+    )
+    val allStructs = structs ++ generatedJsonResultStructs
+    val allStructNames = allStructs.map(_.name).toSet
+    val allStructMap = allStructs.map(s => s.name -> s).toMap
+
     val generatedCallables =
       assets.flatMap { asset =>
         asset.content match
@@ -474,7 +530,7 @@ object Parser:
               s"'unit' is not a valid input type in template '${template.name}.${port.name}'",
               generatedSource(template.name)
             )
-          if !FormosaType.isKnownType(port.tpe, structNames) then
+          if !FormosaType.isKnownType(port.tpe, allStructNames) then
             add(
               DiagnosticDomain.parsing,
               s"Unknown type '${port.tpe}' in template '${template.name}'",
@@ -490,18 +546,83 @@ object Parser:
               generatedSource(template.name)
             )
             None
+      } ++ jsonDerives.flatMap { derive =>
+        val resultName = s"${derive.targetType}JsonResult"
+        if !structMap.contains(derive.targetType) then
+          add(
+            DiagnosticDomain.parsing,
+            s"JSON derive target '${derive.targetType}' must be a known struct",
+            generatedSource(derive.encoderName).orElse(generatedSource(derive.decoderName))
+          )
+          Nil
+        else
+          List(
+            GeneratedCallableDef.JsonEncoder(derive.encoderName, derive.targetType),
+            GeneratedCallableDef.JsonDecoder(derive.decoderName, derive.targetType, resultName)
+          )
       }
+
+    jsonDerives.foreach { derive =>
+      val resultName = s"${derive.targetType}JsonResult"
+      if structMap.contains(resultName) then
+        add(
+          DiagnosticDomain.parsing,
+          s"JSON derive result struct '$resultName' conflicts with an existing struct",
+          generatedSource(derive.decoderName).orElse(generatedSource(derive.encoderName))
+        )
+      if derive.encoderName == derive.decoderName then
+        add(
+          DiagnosticDomain.parsing,
+          s"JSON derive generated names must be distinct: '${derive.encoderName}'",
+          generatedSource(derive.encoderName)
+        )
+    }
+
+    val generatedNames = assets.map(_.name) ++ templates.map(_.name) ++ jsonDerives.flatMap(d =>
+      List(d.encoderName, d.decoderName)
+    )
+    val userCallableNames = blocks.map(_.name).toSet ++ builtins.map(_.name).toSet ++ rawFlows.map(_.name).toSet
+    generatedNames.groupBy(identity).foreach { case (name, occurrences) =>
+      if occurrences.size > 1 then
+        add(DiagnosticDomain.parsing, s"Generated callable '$name' is defined more than once", generatedSource(name))
+    }
+    generatedNames.foreach { name =>
+      if userCallableNames.contains(name) then
+        add(
+          DiagnosticDomain.parsing,
+          s"Generated callable '$name' conflicts with an existing block, builtin, or flow",
+          generatedSource(name)
+        )
+      if structMap.contains(name) then
+        add(
+          DiagnosticDomain.parsing,
+          s"Generated callable '$name' conflicts with an existing struct",
+          generatedSource(name)
+        )
+    }
+    val jsonResultNames = jsonDerives.map(d => s"${d.targetType}JsonResult")
+    jsonResultNames.groupBy(identity).foreach { case (name, occurrences) =>
+      if occurrences.size > 1 then
+        add(DiagnosticDomain.parsing, s"JSON derive result struct '$name' is defined more than once")
+    }
+    jsonResultNames.foreach { name =>
+      if userCallableNames.contains(name) || generatedNames.contains(name) then
+        add(
+          DiagnosticDomain.parsing,
+          s"JSON derive result struct '$name' conflicts with an existing callable or generated name"
+        )
+    }
 
     def rejectBytesInBlockSignature(block: BlockDef): Unit =
       block.inputs.foreach { port =>
-        if FormosaType.containsBytes(port.tpe, structMap) then
+        if FormosaType.containsBytes(port.tpe, allStructMap) then
           add(
             DiagnosticDomain.parsing,
             s"Block '${block.name}' cannot use 'bytes' in input '${port.name}' in V1",
             blockSource(block.name)
           )
       }
-      if FormosaType.containsBytes(block.output.tpe, structMap) then
+      if FormosaType.containsBytes(block.output.tpe, allStructMap) then
         add(
           DiagnosticDomain.parsing,
           s"Block '${block.name}' cannot use 'bytes' in output '${block.output.name}' in V1",
@@ -517,10 +638,10 @@ object Parser:
             s"'unit' is not a valid input type in block '${block.name}.${port.name}'",
             blockSource(block.name)
           )
-        if !FormosaType.isKnownType(port.tpe, structNames) then
+        if !FormosaType.isKnownType(port.tpe, allStructNames) then
           add(DiagnosticDomain.parsing, s"Unknown type '${port.tpe}' in block '${block.name}'", blockSource(block.name))
       }
-      if !FormosaType.isKnownType(block.output.tpe, structNames) then
+      if !FormosaType.isKnownType(block.output.tpe, allStructNames) then
         add(
           DiagnosticDomain.parsing,
           s"Unknown type '${block.output.tpe}' in block '${block.name}'",
@@ -544,14 +665,14 @@ object Parser:
             s"'unit' is not a valid input type in builtin '${builtin.name}.${port.name}'",
             builtinSource(builtin.name)
           )
-        if !FormosaType.isKnownType(port.tpe, structNames) then
+        if !FormosaType.isKnownType(port.tpe, allStructNames) then
           add(
             DiagnosticDomain.parsing,
             s"Unknown type '${port.tpe}' in builtin '${builtin.name}'",
             builtinSource(builtin.name)
           )
       }
-      if !FormosaType.isKnownType(builtin.output.tpe, structNames) then
+      if !FormosaType.isKnownType(builtin.output.tpe, allStructNames) then
         add(
           DiagnosticDomain.parsing,
           s"Unknown type '${builtin.output.tpe}' in builtin '${builtin.name}'",
@@ -593,7 +714,7 @@ object Parser:
 
     generatedCallables.foreach {
       case template: GeneratedCallableDef.Template =>
-        WebSourceGenerator.validateTemplate(template, structs).foreach { message =>
+        WebSourceGenerator.validateTemplate(template, allStructs).foreach { message =>
           add(DiagnosticDomain.parsing, message, generatedSource(template.name))
         }
       case _ => ()
@@ -629,11 +750,7 @@ object Parser:
             validateExpr(index, flowName, visibleFlows, insideLoop)
         case FlowExpr.Call(_, calleeName, args) =>
           val callErrors =
-            if CompilerIntrinsics.isIntrinsic(calleeName) then
-              if calleeName == CompilerIntrinsics.ToJson && args.length != 1 then
-                Vector(flowDiagnostic(flowName, s"Intrinsic 'toJson' expects 1 argument, got ${args.length}"))
-              else Vector.empty
-            else if calleeName.equalsIgnoreCase("Main") then
+            if calleeName.equalsIgnoreCase("Main") then
               Vector(flowDiagnostic(flowName, s"Flow 'Main' cannot be called from flow '$flowName'"))
             else if !blockMap.contains(calleeName) && !builtinMap.contains(calleeName) && !generatedMap.contains(
                 calleeName
@@ -800,9 +917,9 @@ object Parser:
           blockSource(block.name)
         )
       if block.tests.nonEmpty && (block.inputs.exists(port =>
-          FormosaType.containsBytes(port.tpe, structMap)
+          FormosaType.containsBytes(port.tpe, allStructMap)
         ) || FormosaType
-          .containsBytes(block.output.tpe, structMap))
+          .containsBytes(block.output.tpe, allStructMap))
       then
         add(
           DiagnosticDomain.parsing,
@@ -847,18 +964,18 @@ object Parser:
             s"'unit' is not a valid input type in flow '${f.name}.${p.name}'",
             flowSource(f.name)
           )
-        if !FormosaType.isKnownType(p.tpe, structNames) then
+        if !FormosaType.isKnownType(p.tpe, allStructNames) then
           add(DiagnosticDomain.parsing, s"Unknown type '${p.tpe}' in flow '${f.name}'", flowSource(f.name))
       }
       List(f.output).foreach { p =>
-        if !FormosaType.isKnownType(p.tpe, structNames) then
+        if !FormosaType.isKnownType(p.tpe, allStructNames) then
           add(DiagnosticDomain.parsing, s"Unknown type '${p.tpe}' in flow '${f.name}'", flowSource(f.name))
       }
     }
 
     Result.fromDiagnostics(
       diagnostics.toList,
-      ProgramDef(structs, blocksWithEffects, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources)
+      ProgramDef(allStructs, blocksWithEffects, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources)
     )
 
   def parseProgramDef(file: Path): Result[ProgramDef] =
