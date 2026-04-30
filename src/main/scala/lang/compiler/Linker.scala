@@ -7,7 +7,7 @@ import lang.compiler.LinkerContextValidator.LinkerValidationError
 import lang.model.flow.Flow.StructDef
 import lang.model.flow.OrderedFlow
 import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
-import lang.source.{SourceTemplateEngine, WebSourceGenerator}
+import lang.source.SourceTemplateEngine
 import prompt.CGenerationPrompt
 import runtime.{ProviderManifest, ProviderSelector}
 import shared.CompositeProcessLogger
@@ -181,7 +181,7 @@ class Linker(clangPath: String = "clang"):
 
     val generatedFiles = context.generatedDefs.map { case (name, generated) =>
       val file = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}_generated.c")
-      Files.writeString(file, WebSourceGenerator.renderGeneratedCallable(generated, context.structs, includeTypes))
+      Files.writeString(file, SourceTemplateEngine.renderGeneratedCallable(generated, context.structs, includeTypes))
       file
     }.toSeq
 

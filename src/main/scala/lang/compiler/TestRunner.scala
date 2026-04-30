@@ -5,7 +5,7 @@ import lang.*
 import lang.model.Block
 import lang.model.flow.OrderedFlow
 import lang.parser.Parser
-import lang.source.{SourceTemplateEngine, WebSourceGenerator}
+import lang.source.SourceTemplateEngine
 import logging.Logger
 import prompt.CGenerationPrompt
 
@@ -101,7 +101,7 @@ object TestRunner:
         }
         val generatedSources = generatedMap.values.toList.sortBy(_.name).map { generated =>
           s"${CGenerationPrompt.sanitizeName(generated.name)}_generated.c" ->
-            WebSourceGenerator.renderGeneratedCallable(generated, program.structs, includeTypes)
+            SourceTemplateEngine.renderGeneratedCallable(generated, program.structs, includeTypes)
         }
         val blockSources = crystallizedBlocks.values.toList.sortBy(_.definition.name).map { block =>
           s"${CGenerationPrompt.sanitizeName(block.definition.name)}.c" -> block.cSource

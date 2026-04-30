@@ -2,6 +2,31 @@
 
 ## 2026-04-30
 
+### Resource-backed generated C templates and source fragments
+
+Generated C support code now lives in reusable resource files instead of large Scala string literals. The source
+template layer can load dependency-aware C fragments and strict `${placeholder}` templates, while generated assets,
+flows, main entrypoints, validation harnesses, and JSON runtime support keep the same emitted behavior.
+
+#### Added
+- generic C source resource loader with strict `${placeholder}` template validation
+- reusable C fragments for string building, HTML escaping, JSON escaping, `FmValue` runtime support, and JSON parsing
+- resource-backed generated C templates for assets, flows, main entrypoints, and validation harnesses
+
+#### Changed
+- merged generated asset rendering and validation into `SourceTemplateEngine` and removed `WebSourceGenerator`
+- routed linker, parser, test-runner, and JSON serialization code through the shared source template engine/resources
+- native-image resource configuration now includes the packaged `c/` template and fragment resources
+
+#### Verification
+```bash
+sbt compile
+# Passed
+
+sbt test
+# Passed: Total 241, Failed 0, Errors 0, Passed 241
+```
+
 ### Generic derives syntax and encode-only JSON derivation
 
 Formosa now parses `@derives` directives as format-aware metadata while keeping JSON as the only implemented codec

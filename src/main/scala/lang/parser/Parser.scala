@@ -8,7 +8,7 @@ import lang.model.flow.Flow.{CallableTest, FlowBinding, FlowRegion, LoopBody, St
 import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt}
 import lang.model.test.{TestAssertion, TestStmt}
 import lang.parser.ParserShared.*
-import lang.source.WebSourceGenerator
+import lang.source.SourceTemplateEngine
 
 import java.nio.file.Path
 import scala.collection.mutable.ListBuffer
@@ -717,7 +717,7 @@ object Parser:
 
     generatedCallables.foreach {
       case asset: GeneratedCallableDef.Asset if asset.templated =>
-        WebSourceGenerator.validateAsset(asset, allStructs).foreach { message =>
+        SourceTemplateEngine.validateAsset(asset, allStructs).foreach { message =>
           add(DiagnosticDomain.parsing, message, generatedSource(asset.name))
         }
       case _ => ()

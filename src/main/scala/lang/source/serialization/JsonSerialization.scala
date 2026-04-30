@@ -3,7 +3,7 @@ package lang.source.serialization
 import lang.FormosaTypeMapping.{mapType, sanitizeTypeToken}
 import lang.model.flow.Flow.StructDef
 import lang.model.{FormosaType, GeneratedCallableDef}
-import lang.source.WebSourceGenerator.{renderFmValueRuntimeSupport, renderStringBuilderSupport}
+import lang.source.{CFragment, CSourceResources}
 import prompt.CGenerationPrompt
 
 import scala.collection.mutable
@@ -18,8 +18,7 @@ object JsonSerialization:
     val structMap = structs.map(struct => struct.name -> struct).toMap
     val cName = CGenerationPrompt.sanitizeName(encoder.name)
     val support = List(
-      renderStringBuilderSupport,
-      renderFmValueRuntimeSupport(includeParser = false),
+      CSourceResources.renderFragments(List(CFragment.FmValueRuntime)),
       renderJsonAdapters(collectJsonTypes(List(targetType), structMap), structMap)
     ).filter(_.nonEmpty).mkString("\n\n")
     s"""|$includeTypes
@@ -51,8 +50,7 @@ object JsonSerialization:
     val structMap = structs.map(struct => struct.name -> struct).toMap
     val cName = CGenerationPrompt.sanitizeName(decoder.name)
     val support = List(
-      renderStringBuilderSupport,
-      renderFmValueRuntimeSupport(includeParser = true),
+      CSourceResources.renderFragments(List(CFragment.FmJsonParser)),
       renderJsonAdapters(collectJsonTypes(List(targetType), structMap), structMap)
     ).filter(_.nonEmpty).mkString("\n\n")
     s"""|$includeTypes
@@ -243,26 +241,4 @@ object JsonSerialization:
       case _                                 => Right(())
 
   def renderJsonBaseSupport: String =
-    """|static void __fm_json_append_escaped_string(__fm_string_builder* sb, const char* text) {
-       |  __fm_sb_append_char(sb, '"');
-       |  if (text) {
-       |    for (const unsigned char* p = (const unsigned char*)text; *p; ++p) {
-       |      switch (*p) {
-       |        case '"': __fm_sb_append(sb, "\\\""); break;
-       |        case '\\': __fm_sb_append(sb, "\\\\"); break;
-       |        case '\n': __fm_sb_append(sb, "\\n"); break;
-       |        case '\r': __fm_sb_append(sb, "\\r"); break;
-       |        case '\t': __fm_sb_append(sb, "\\t"); break;
-       |        default:
-       |          if (*p < 0x20) {
-       |            char tmp[8];
-       |            snprintf(tmp, sizeof(tmp), "\\u%04x", (unsigned int)*p);
-       |            __fm_sb_append(sb, tmp);
-       |          } else {
-       |            __fm_sb_append_char(sb, (char)*p);
-       |          }
-       |      }
-       |    }
-       |  }
-       |  __fm_sb_append_char(sb, '"');
-       |}""".stripMargin
+    CSourceResources.fragment(CFragment.JsonBase)

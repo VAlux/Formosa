@@ -4,14 +4,244 @@ import lang.*
 import lang.FormosaTypeMapping.{arrayTypeName, getFormat, mapType, parseArgument}
 import lang.model.flow.Flow.StructDef
 import lang.model.flow.OrderedFlow
-import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
+import lang.model.GeneratedCallableDef.*
+import lang.model.{BlockDef, BuiltinDef, DeriveFormat, FormosaType, GeneratedCallableDef, Port}
+import lang.source.serialization.JsonSerialization
 import prompt.CGenerationPrompt
 
+import java.nio.charset.StandardCharsets
 import scala.annotation.targetName
 import scala.collection.mutable
 
 object SourceTemplateEngine:
   private val BytesTypeName = "formosa_bytes"
+
+  private enum TemplateToken:
+    case Literal(value: String)
+    case Escaped(path: List[String])
+    case Raw(path: List[String])
+    case Json(path: List[String])
+
+  def validateAsset(asset: Asset, structs: List[StructDef]): List[String] =
+    parseTemplate(asset.content) match
+      case Left(message) => List(message)
+      case Right(tokens) =>
+        val structMap = structs.map(struct => struct.name -> struct).toMap
+        tokens.flatMap {
+          case TemplateToken.Literal(_) => Nil
+          case TemplateToken.Escaped(path) =>
+            validatePath(path, asset.inputs, structMap)
+              .flatMap { tpe =>
+                Either.cond(
+                  tpe == FormosaType.String,
+                  (),
+                  s"Asset '${asset.name}' placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
+                )
+              }
+              .left
+              .toOption
+              .toList
+          case TemplateToken.Raw(path) =>
+            validatePath(path, asset.inputs, structMap)
+              .flatMap { tpe =>
+                Either.cond(
+                  tpe == FormosaType.String,
+                  (),
+                  s"Asset '${asset.name}' raw placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
+                )
+              }
+              .left
+              .toOption
+              .toList
+          case TemplateToken.Json(path) =>
+            validatePath(path, asset.inputs, structMap)
+              .flatMap(tpe => JsonSerialization.validateJsonType(tpe, structMap))
+              .left
+              .toOption
+              .toList
+        }
+
+  def renderGeneratedCallable(
+      generated: GeneratedCallableDef,
+      structs: List[StructDef],
+      includeTypes: String
+  ): String =
+    generated match
+      case asset: Asset if asset.templated => renderTemplatedAsset(asset, structs, includeTypes)
+      case asset: Asset                    => renderAsset(asset)
+      case encoder: DerivedEncoder if encoder.format == DeriveFormat.Json =>
+        JsonSerialization.renderJsonEncoder(encoder, structs, includeTypes)
+      case decoder: DerivedDecoder if decoder.format == DeriveFormat.Json =>
+        JsonSerialization.renderJsonDecoder(decoder, structs, includeTypes)
+      case other =>
+        sys.error(s"Unsupported generated derive format '${other.path}'")
+
+  private def renderAsset(asset: Asset): String =
+    val literal =
+      cStringLiteralChunks(asset.content) match
+        case Nil          => "\"\""
+        case chunk :: Nil => s""""$chunk""""
+        case chunks       => chunks.map(chunk => s""""$chunk"""").mkString("\n    ")
+    CSourceResources.renderTemplate(
+      "generated_asset_static.c.tmpl",
+      Map(
+        "functionName" -> CGenerationPrompt.sanitizeName(asset.name),
+        "literal" -> literal
+      )
+    )
+
+  private def renderTemplatedAsset(
+      asset: Asset,
+      structs: List[StructDef],
+      includeTypes: String
+  ): String =
+    val tokens = parseTemplate(asset.content).fold(message => sys.error(message), identity)
+    val structMap = structs.map(struct => struct.name -> struct).toMap
+    val jsonTypes = tokens.collect { case TemplateToken.Json(path) => resolvePathType(path, asset.inputs, structMap) }
+    val needsHtmlEscaping = tokens.exists {
+      case TemplateToken.Escaped(_) => true
+      case _                        => false
+    }
+    val supportFragments =
+      List(CFragment.StringBuilder) ++
+        Option.when(needsHtmlEscaping)(CFragment.HtmlEscape).toList ++
+        Option.when(jsonTypes.nonEmpty)(CFragment.FmValueRuntime).toList
+    val support =
+      List(
+        CSourceResources.renderFragments(supportFragments),
+        Option
+          .when(jsonTypes.nonEmpty)(
+            JsonSerialization.renderJsonAdapters(JsonSerialization.collectJsonTypes(jsonTypes, structMap), structMap)
+          )
+          .getOrElse("")
+      ).filter(_.nonEmpty).mkString("\n\n")
+    val cName = CGenerationPrompt.sanitizeName(asset.name)
+    val params =
+      if asset.inputs.isEmpty then "void"
+      else asset.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
+    val bodyLines = tokens.flatMap {
+      case TemplateToken.Literal(value) => appendLiteralLines("&__fm_sb", value)
+      case TemplateToken.Escaped(path) =>
+        List(s"__fm_sb_append_html_escaped(&__fm_sb, ${renderPath(path)});")
+      case TemplateToken.Raw(path) =>
+        List(s"__fm_sb_append(&__fm_sb, ${renderPath(path)});")
+      case TemplateToken.Json(path) =>
+        val tpe = resolvePathType(path, asset.inputs, structMap)
+        List(
+          "{",
+          "  FmArena __fm_json_arena;",
+          "  fm_arena_init(&__fm_json_arena);",
+          s"  FmValue* __fm_json_value = ${JsonSerialization.jsonBoxFunctionName(tpe)}(&__fm_json_arena, ${renderPath(path)});",
+          "  const char* __fm_json_text = fm_json_stringify(__fm_json_value);",
+          "  __fm_sb_append(&__fm_sb, __fm_json_text);",
+          "  free((void*)__fm_json_text);",
+          "  fm_arena_free(&__fm_json_arena);",
+          "}"
+        )
+    }
+    CSourceResources.renderTemplate(
+      "generated_asset_templated.c.tmpl",
+      Map(
+        "includeTypes" -> includeTypes,
+        "support" -> support,
+        "functionName" -> cName,
+        "params" -> params,
+        "body" -> bodyLines.mkString("\n  ")
+      )
+    )
+
+  private def parseTemplate(content: String): Either[String, List[TemplateToken]] =
+    val tokens = mutable.ListBuffer.empty[TemplateToken]
+    var idx = 0
+    while idx < content.length do
+      val nextDouble = content.indexOf("{{", idx)
+      if nextDouble < 0 then
+        if idx < content.length then tokens += TemplateToken.Literal(content.substring(idx))
+        idx = content.length
+      else
+        if nextDouble > idx then tokens += TemplateToken.Literal(content.substring(idx, nextDouble))
+        if content.startsWith("{{{", nextDouble) then
+          val end = content.indexOf("}}}", nextDouble + 3)
+          if end < 0 then return Left("Unclosed raw asset placeholder")
+          val inner = content.substring(nextDouble + 3, end).trim
+          parsePath(inner) match
+            case Left(error) => return Left(error)
+            case Right(path) => tokens += TemplateToken.Raw(path)
+          idx = end + 3
+        else
+          val end = content.indexOf("}}", nextDouble + 2)
+          if end < 0 then return Left("Unclosed asset placeholder")
+          val inner = content.substring(nextDouble + 2, end).trim
+          if inner.startsWith("json ") then
+            parsePath(inner.stripPrefix("json").trim) match
+              case Left(error) => return Left(error)
+              case Right(path) => tokens += TemplateToken.Json(path)
+          else
+            parsePath(inner) match
+              case Left(error) => return Left(error)
+              case Right(path) => tokens += TemplateToken.Escaped(path)
+          idx = end + 2
+    Right(tokens.toList)
+
+  private val pathPattern = "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$".r
+
+  private def parsePath(text: String): Either[String, List[String]] =
+    if text.isEmpty then Left("Empty asset placeholder")
+    else if pathPattern.pattern.matcher(text).matches() then Right(text.split('.').toList)
+    else Left(s"Invalid asset placeholder path '$text'")
+
+  private def validatePath(
+      path: List[String],
+      inputs: List[Port],
+      structMap: Map[String, StructDef]
+  ): Either[String, FormosaType] =
+    Either.cond(path.nonEmpty, (), "Asset placeholder path is empty").flatMap { _ =>
+      inputs.find(_.name == path.head) match
+        case None => Left(s"Unknown asset input '${path.head}'")
+        case Some(root) =>
+          path.tail.foldLeft[Either[String, FormosaType]](Right(root.tpe)) {
+            case (Right(FormosaType.Named(structName)), fieldName) =>
+              structMap
+                .get(structName)
+                .flatMap(_.fields.find(_.name == fieldName).map(_.tpe))
+                .toRight(s"Struct '$structName' has no field '$fieldName'")
+            case (Right(other), fieldName) =>
+              Left(s"Cannot access field '$fieldName' on non-struct type '${other.render}'")
+            case (left @ Left(_), _) => left
+          }
+    }
+
+  private def resolvePathType(path: List[String], inputs: List[Port], structMap: Map[String, StructDef]): FormosaType =
+    validatePath(path, inputs, structMap).fold(message => sys.error(message), identity)
+
+  private def renderPath(path: List[String]): String =
+    path.tail.foldLeft(s"in_${path.head}")((expr, field) => s"($expr).$field")
+
+  private def appendLiteralLines(builderExpr: String, value: String): List[String] =
+    cStringLiteralChunks(value).map(chunk => s"""__fm_sb_append($builderExpr, "$chunk");""")
+
+  private def cStringLiteralChunks(value: String, maxRawBytes: Int = 3000): List[String] =
+    if value.isEmpty then Nil
+    else
+      val bytes = value.getBytes(StandardCharsets.UTF_8)
+      bytes.grouped(maxRawBytes).map(chunk => escapeCStringBytes(chunk)).toList
+
+  private def escapeCStringBytes(bytes: Array[Byte]): String =
+    bytes
+      .map(_ & 0xff)
+      .map {
+        case 0x08                        => "\\b"
+        case 0x09                        => "\\t"
+        case 0x0a                        => "\\n"
+        case 0x0c                        => "\\f"
+        case 0x0d                        => "\\r"
+        case 0x22                        => "\\\""
+        case 0x5c                        => "\\\\"
+        case b if b >= 0x20 && b <= 0x7e => b.toChar.toString
+        case b                           => f"\\x$b%02x"
+      }
+      .mkString
+
 
   private def structMap(structs: List[StructDef]): Map[String, StructDef] =
     structs.map(structDef => structDef.name -> structDef).toMap
@@ -103,25 +333,18 @@ object SourceTemplateEngine:
       calls: String,
       output: String
   ): String =
-    s"""|$includeTypes
-        |#include <stdio.h>
-        |#include <stdlib.h>
-        |#include <string.h>
-        |
-        |$externs
-        |
-        |int main(int argc, char** argv) {
-        |  if (argc != $expectedArgc) {
-        |    fprintf(stderr, "Usage: %s $usageArgs\\n", argv[0]);
-        |    return 1;
-        |  }
-        |
-        |  $inputDecls
-        |  $calls
-        |  $output
-        |
-        |  return 0;
-        |}""".stripMargin
+    CSourceResources.renderTemplate(
+      "generated_main.c.tmpl",
+      Map(
+        "includeTypes" -> includeTypes,
+        "expectedArgc" -> expectedArgc.toString,
+        "externs" -> externs,
+        "usageArgs" -> usageArgs,
+        "inputDecls" -> inputDecls,
+        "calls" -> calls,
+        "output" -> output
+      )
+    )
 
   /** Render sub-flow as a corresponding C file content. `returnSrc` is None for void flows. */
   def renderFlow(
@@ -136,14 +359,17 @@ object SourceTemplateEngine:
     val body = returnSrc match
       case Some(src) => s"$calls\n  return $src;"
       case None      => calls
-    s"""|$includeTypes
-        |#include <string.h>
-        |
-        |$externs
-        |
-        |$retType $cName($params) {
-        |  $body
-        |}""".stripMargin
+    CSourceResources.renderTemplate(
+      "generated_flow.c.tmpl",
+      Map(
+        "includeTypes" -> includeTypes,
+        "externs" -> externs,
+        "returnType" -> retType,
+        "functionName" -> cName,
+        "params" -> params,
+        "body" -> body
+      )
+    )
 
   /** Renders CLI usage placeholders for an ordered structured flow. */
   def renderUsageArgs(flow: OrderedFlow, structNames: Set[String]): String =
@@ -278,16 +504,19 @@ object SourceTemplateEngine:
       tests: String,
       check: String
   ): String =
-    s"""|#include <stdint.h>
-        |#include <stdio.h>
-        |$extraIncludes
-        |
-        |$typeTypedefs$retType $cName($params);
-        |
-        |int main(void) {
-        |  $decl$tests$check
-        |  return 0;
-        |}""".stripMargin
+    CSourceResources.renderTemplate(
+      "validation_harness.c.tmpl",
+      Map(
+        "extraIncludes" -> extraIncludes,
+        "typeTypedefs" -> typeTypedefs,
+        "returnType" -> retType,
+        "functionName" -> cName,
+        "params" -> params,
+        "declarations" -> decl,
+        "tests" -> tests,
+        "check" -> check
+      )
+    )
 
   /** Renders a C call statement. For void functions emits a bare call; otherwise assigns to the provided wire variable
     * name.
