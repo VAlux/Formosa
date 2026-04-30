@@ -23,7 +23,7 @@ object Crystalliser:
       try
         val blockResults = reachableBlocks.map(crystallizeBlock(structs, _, programDef.sources)(core))
         Result.sequence(blockResults).flatMap { blocks =>
-          val blockSources: Map[String, String] = blocks.map(block => block.definition.name -> block.cSource).toMap
+          val blockSources: Map[String, String] = blocks.map(block => block.definition.name -> block.goSource).toMap
           val blockDefs: Map[String, BlockDef] = blocks.map(block => block.definition.name -> block.definition).toMap
           val builtinDefs: Map[String, BuiltinDef] = programTrace.builtins
           val binaryDir = core.formosaBaseDir.resolve("build")
@@ -133,16 +133,16 @@ object Crystalliser:
       .generate(blockDef, structs, buildDir)
       .map {
         case Left(report) => Left(report)
-        case Right(cSource) =>
+        case Right(goSource) =>
           buildDir.foreach { dir =>
             Files.createDirectories(dir)
-            val artifact = dir.resolve(s"${blockDef.name}.c")
-            Files.writeString(artifact, cSource)
+            val artifact = dir.resolve(s"${blockDef.name}.go")
+            Files.writeString(artifact, goSource)
             Logger.debug("crystallise", s"artifact written ->  $artifact")
           }
 
-          Logger.info("crystallise", s"'${blockDef.name}' crystallized (${cSource.linesIterator.length} lines of C)")
-          Right(Block(blockDef.copy(state = BlockState.Crystallized), cSource = cSource))
+          Logger.info("crystallise", s"'${blockDef.name}' crystallized (${goSource.linesIterator.length} lines of Go)")
+          Right(Block(blockDef.copy(state = BlockState.Crystallized), goSource = goSource))
       }
 
   private def logRunSummary(report: CrystallizationRunReport): Unit =

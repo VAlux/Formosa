@@ -16,8 +16,8 @@ final case class Snapshot(block: Block, metadata: BlockVersionMetadata, defHash:
 
 /** Content-addressed storage for crystallized blocks and their definition digests.
   *
-  * The repository stores generated C by implementation digest while also tracking a separate definition digest derived
-  * from the parsed block specification plus dependent struct shapes. That split lets crystallization reuse compiled C
+  * The repository stores generated Go by implementation digest while also tracking a separate definition digest derived
+  * from the parsed block specification plus dependent struct shapes. That split lets crystallization reuse generated Go
   * only when the user-visible block contract is unchanged.
   */
 class CasRepository(private val root: Path):
@@ -42,7 +42,7 @@ class CasRepository(private val root: Path):
       val tempDir = dir.resolveSibling(s"${dir.getFileName}.partial")
       Files.createDirectories(tempDir)
       Files.writeString(tempDir.resolve("block.md"), snapshot.block.definition.show())
-      Files.writeString(tempDir.resolve("block.c"), snapshot.block.cSource)
+      Files.writeString(tempDir.resolve("block.go"), snapshot.block.goSource)
       Files.writeString(tempDir.resolve("metadata.json"), snapshot.metadata.asJson.render(2))
       try Files.move(tempDir, dir, StandardCopyOption.ATOMIC_MOVE)
       catch case _: FileAlreadyExistsException => () // concurrent commit; our copy is redundant
@@ -57,11 +57,11 @@ class CasRepository(private val root: Path):
     Files.writeString(lock, json.render(2))
 
   private def appendHistory(blockId: String, ref: String, s: Snapshot): Unit =
-    val cBytes = s.block.cSource.getBytes("UTF-8")
+    val goBytes = s.block.goSource.getBytes("UTF-8")
     val line = Obj(
       "ref" -> ref,
       "timestamp" -> Instant.now.toString,
-      "c" -> Obj("size" -> cBytes.length, "sha256" -> sha256Hex(cBytes)),
+      "go" -> Obj("size" -> goBytes.length, "sha256" -> sha256Hex(goBytes)),
       "toolchain" -> s.metadata.toolchain.asJson
     )
     s.metadata.llm.foreach(llm => line("llm") = llm.asJson)
@@ -81,11 +81,11 @@ class CasRepository(private val root: Path):
   private def shardDir(digest: String): Path =
     cas.resolve(digest.substring(0, 2)).resolve(digest.substring(2, 4)).resolve(digest)
 
-  /** Hashes the full crystallized snapshot, including both the normalized definition and emitted C source. */
+  /** Hashes the full crystallized snapshot, including both the normalized definition and emitted Go source. */
   private def sha256Hex(s: Snapshot): String =
     val md = MessageDigest.getInstance("SHA-256")
     md.update(normalizeBlock(s.block.definition).getBytes("UTF-8"))
-    md.update(s.block.cSource.getBytes("UTF-8"))
+    md.update(s.block.goSource.getBytes("UTF-8"))
     bytesToHex(md.digest)
 
   private def bytesToHex(bs: Array[Byte]): String =
@@ -131,6 +131,6 @@ class CasRepository(private val root: Path):
   def defDigest(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
     BlockDigests.defDigest(blockDef, structs)
 
-  def loadC(ref: String): String =
+  def loadGo(ref: String): String =
     val digest = ref.stripPrefix("sha256:")
-    Files.readString(shardDir(digest).resolve("block.c"))
+    Files.readString(shardDir(digest).resolve("block.go"))

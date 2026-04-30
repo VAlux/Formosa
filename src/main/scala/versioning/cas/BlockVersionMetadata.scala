@@ -3,11 +3,11 @@ package versioning.cas
 import http.TokenUsage
 import ujson.{Obj, Value}
 
-final case class ToolchainMetadata(clang: String):
-  def asJson: Value = Obj("clang" -> clang)
+final case class ToolchainMetadata(go: String):
+  def asJson: Value = Obj("go" -> go)
 
 object ToolchainMetadata:
-  val System: ToolchainMetadata = ToolchainMetadata(clang = "system")
+  val System: ToolchainMetadata = ToolchainMetadata(go = "system")
 
 final case class LlmUsageMetadata(
     provider: String,

@@ -38,7 +38,7 @@ class CLI(val core: Core, val context: CliContext):
   }
 
   private val crystallizeCmd: Command[Result[Unit]] =
-    Command("crystallize", "Compile blocks via LLM + clang and link into a native binary") {
+    Command("crystallize", "Compile blocks via LLM + Go and link into a native binary") {
       file.map(context.crystallize.path)
     }
 

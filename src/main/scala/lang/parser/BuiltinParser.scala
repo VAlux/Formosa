@@ -19,13 +19,13 @@ private[lang] object BuiltinParser:
         val (desc, _) = TestParser.parseCallableSection("Builtin", name, section, allowTests = false)
         val effects = meta.declaredEffects.getOrElse(sys.error(s"Builtin '$name' must declare @effects"))
         val families = effects.map(_.takeWhile(_ != '.')).filter(_.nonEmpty).toList.distinct
-        val provider = families match
+        val runtimeFamily = families match
           case family :: Nil => family
-          case Nil           => sys.error(s"Builtin '$name': cannot infer provider from empty effect names")
+          case Nil           => sys.error(s"Builtin '$name': cannot infer runtime family from empty effect names")
           case many =>
-            sys.error(s"Builtin '$name': effects span multiple provider families: ${many.sorted.mkString(", ")}")
+            sys.error(s"Builtin '$name': effects span multiple runtime families: ${many.sorted.mkString(", ")}")
 
-        BuiltinDef(name, inputs, output, desc, provider, effects)
+        BuiltinDef(name, inputs, output, desc, runtimeFamily, effects)
     )
 
   /** Parses `### Builtin: name(params) -> [name:]type`. */

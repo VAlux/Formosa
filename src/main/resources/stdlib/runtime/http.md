@@ -35,7 +35,7 @@ Returns the empty string when no body was sent or parsing fails.
 ### Builtin: httpSend(conn: int, status: int, contentType: string, body: string) -> unit
 @effects http.write
 Writes a minimal HTTP/1.1 response to `conn`.
-The provider should send a `Connection: close` header.
+The runtime sends a `Connection: close` header.
 
 ### Builtin: httpClose(conn: int) -> unit
 @effects http.close

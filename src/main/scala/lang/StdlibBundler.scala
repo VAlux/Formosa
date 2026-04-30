@@ -71,12 +71,12 @@ final class StdlibBundler(
 
     Files.createDirectories(bundledDir.resolve("blocks"))
     val manifestBlocks = blocks.values.toList.sortBy(_._3.definition.name).map { case (modulePath, _, block) =>
-      val cResource = s"stdlib/bundled/blocks/${block.definition.name}.c"
-      Files.writeString(bundledDir.resolve("blocks").resolve(s"${block.definition.name}.c"), block.cSource)
+      val goResource = s"stdlib/bundled/blocks/${block.definition.name}.go"
+      Files.writeString(bundledDir.resolve("blocks").resolve(s"${block.definition.name}.go"), block.goSource)
       ujson.Obj(
         "name" -> block.definition.name,
         "module" -> modulePath,
-        "cResource" -> cResource
+        "goResource" -> goResource
       )
     }
 

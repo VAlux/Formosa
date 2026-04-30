@@ -18,9 +18,11 @@ class BlockStorageSuite extends munit.FunSuite:
         tests = Nil,
         inferredEffects = EffectSet.empty
       ),
-      cSource =
-        s"""int $name(int x) {
-           |  return x + 1;
+      goSource =
+        s"""package main
+           |
+           |func $name(x int32) int32 {
+           |  return x + 1
            |}
            |""".stripMargin
     )
@@ -55,7 +57,7 @@ class BlockStorageSuite extends munit.FunSuite:
     val historyLine = Files.readAllLines(root.resolve("history").resolve("add1.log")).get(0)
     val historyJson = ujson.read(historyLine)
 
-    assertEquals(metadataJson("toolchain")("clang").str, "system")
+    assertEquals(metadataJson("toolchain")("go").str, "system")
     assertEquals(metadataJson("llm")("provider").str, "openai-compatible")
     assertEquals(metadataJson("llm")("attempts").num.toInt, 3)
     assertEquals(metadataJson("llm")("usage")("inputTokens").num.toInt, 40)

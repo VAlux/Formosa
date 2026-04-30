@@ -1,16 +1,16 @@
 package lang.compiler
 
 import lang.*
+import lang.FormosaGoTypeMapping.quoteGoString
 import lang.model.flow.Flow.{CallableTest, FlowBinding, StructDef}
 import lang.model.flow.{Flow, FlowStmt, OrderedFlow}
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
 import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
 import lang.source.SourceTemplateEngine
-import prompt.CGenerationPrompt
 
 import scala.collection.mutable.ListBuffer
 
-/** Emits C test harnesses for callable-local tests. */
+/** Emits Go test harnesses for callable-local tests. */
 object TestHarnessGenerator:
   def renderCallableTests(
       callableName: String,
@@ -25,75 +25,66 @@ object TestHarnessGenerator:
     val renderedTests = tests.zipWithIndex.map { case (test, idx) =>
       renderTestFunction(callableName, test, idx + 1, structMap, blockDefs, builtinDefs, generatedDefs, allFlows)
     }
-    val localTypes = renderedTests.flatMap(_.env.types.values)
-    val typedefs = SourceTemplateEngine.renderStructTypedefs(structs, localTypes)
-    val externCallees = renderedTests.flatMap(_.callees).distinct.sorted
-    val externs =
-      SourceTemplateEngine.externDecls(externCallees, blockDefs, allFlows, structMap.keySet, builtinDefs, generatedDefs)
+    val imports = Set("fmt", "os") ++ renderedTests.flatMap(_.imports)
     val testFns = renderedTests.zipWithIndex
       .map { case (rendered, idx) =>
-        val fnName = s"__formosa_test_${CGenerationPrompt.sanitizeName(callableName)}_${idx + 1}"
-        s"""|static int $fnName(void) {
-          |  int failed = 0;
-          |  ${rendered.lines.mkString("\n  ")}
-          |  return failed;
-          |}""".stripMargin
+        val fnName = s"__formosa_test_${lang.FormosaGoTypeMapping.sanitizeName(callableName)}_${idx + 1}"
+        s"""|func $fnName() int {
+            |  failed := 0
+            |  ${rendered.lines.mkString("\n  ")}
+            |  return failed
+            |}""".stripMargin
       }
       .mkString("\n\n")
     val runners = renderedTests.indices
-      .map(idx => s"failed += __formosa_test_${CGenerationPrompt.sanitizeName(callableName)}_${idx + 1}();")
+      .map(idx => s"failed += __formosa_test_${lang.FormosaGoTypeMapping.sanitizeName(callableName)}_${idx + 1}()")
       .mkString("\n  ")
-    s"""|#include <stdbool.h>
-        |#include <stdint.h>
-        |#include <stdio.h>
-        |#include <stdlib.h>
-        |#include <string.h>
-        |
-        |$typedefs
-        |$externs
-        |
-        |$testFns
-        |
-        |int main(void) {
-        |  int failed = 0;
-        |  $runners
-        |  if (failed) return 1;
-        |  printf("OK");
-        |  return 0;
-        |}""".stripMargin
+    SourceTemplateEngine.renderGoFile(
+      imports,
+      s"""|$testFns
+          |
+          |func main() {
+          |  failed := 0
+          |  $runners
+          |  if failed != 0 {
+          |    os.Exit(1)
+          |  }
+          |  fmt.Print("OK")
+          |}""".stripMargin
+    )
 
   private def syntheticFlow(name: String, statements: List[FlowStmt]): OrderedFlow =
     FlowNormalizer
       .normalize(Flow(name, Nil, Port("_", FormosaType.Unit), statements))
-      .fold(
-        report => sys.error(report.diagnostics.map(_.message).mkString("\n")),
-        identity
-      )
+      .fold(report => sys.error(report.diagnostics.map(_.message).mkString("\n")), identity)
 
   private def renderEquality(
       lhsSrc: String,
       rhsSrc: String,
       tpe: FormosaType,
       structMap: Map[String, StructDef]
-  ): String = tpe match
-    case FormosaType.String =>
-      s"strcmp($lhsSrc, $rhsSrc) == 0"
+  ): RenderedCondition = tpe match
     case FormosaType.Bytes =>
-      s"formosa_bytes_equal($lhsSrc, $rhsSrc)"
+      RenderedCondition(s"bytes.Equal($lhsSrc, $rhsSrc)", Set("bytes"))
     case FormosaType.Named(name) if structMap.contains(name) =>
       val checks = structMap(name).fields.map(field =>
-        renderEquality(s"($lhsSrc).${field.name}", s"($rhsSrc).${field.name}", field.tpe, structMap)
+        renderEquality(
+          s"$lhsSrc.${lang.FormosaGoTypeMapping.fieldName(field.name)}",
+          s"$rhsSrc.${lang.FormosaGoTypeMapping.fieldName(field.name)}",
+          field.tpe,
+          structMap
+        )
       )
-      if checks.isEmpty then "1" else checks.mkString("(", " && ", ")")
+      RenderedCondition.combine(checks, "&&")
     case arrayType: FormosaType.Array =>
       val checks = (0 until arrayType.size).toList.map { idx =>
-        renderEquality(s"($lhsSrc).data[$idx]", s"($rhsSrc).data[$idx]", arrayType.elementType, structMap)
+        renderEquality(s"$lhsSrc[$idx]", s"$rhsSrc[$idx]", arrayType.elementType, structMap)
       }
-      if checks.isEmpty then "1" else checks.mkString("(", " && ", ")")
+      RenderedCondition.combine(checks, "&&")
     case FormosaType.Unit =>
       sys.error("Cannot compare unit in tests")
     case _ =>
-      s"(($lhsSrc) == ($rhsSrc))"
+      RenderedCondition(s"(($lhsSrc) == ($rhsSrc))", Set.empty)
 
   private def renderComparison(
       lhsSrc: String,
@@ -101,10 +92,12 @@ object TestHarnessGenerator:
       tpe: FormosaType,
       op: TestCompareOp,
       structMap: Map[String, StructDef]
-  ): String =
+  ): RenderedCondition =
     op match
-      case TestCompareOp.Eq  => renderEquality(lhsSrc, rhsSrc, tpe, structMap)
-      case TestCompareOp.Neq => s"!(${renderEquality(lhsSrc, rhsSrc, tpe, structMap)})"
+      case TestCompareOp.Eq => renderEquality(lhsSrc, rhsSrc, tpe, structMap)
+      case TestCompareOp.Neq =>
+        val equality = renderEquality(lhsSrc, rhsSrc, tpe, structMap)
+        equality.copy(condition = s"!(${equality.condition})")
       case TestCompareOp.Lt | TestCompareOp.Lte | TestCompareOp.Gt | TestCompareOp.Gte =>
         tpe match
           case FormosaType.Int32 | FormosaType.Int64 | FormosaType.Float32 | FormosaType.Float64 =>
@@ -114,7 +107,7 @@ object TestHarnessGenerator:
               case TestCompareOp.Gt  => ">"
               case TestCompareOp.Gte => ">="
               case _                 => sys.error("unreachable")
-            s"(($lhsSrc) $symbol ($rhsSrc))"
+            RenderedCondition(s"(($lhsSrc) $symbol ($rhsSrc))", Set.empty)
           case other =>
             sys.error(s"Ordering assertions require a numeric scalar type, got '${other.render}'")
 
@@ -128,15 +121,14 @@ object TestHarnessGenerator:
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow]
   ): RenderedTest =
-    var env = FlowSourceGenerator.initialEnv(Nil, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
+    var env = FlowGoSourceGenerator.initialEnv(Nil, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
     val lines = ListBuffer.empty[String]
-    var callees = Set.empty[String]
+    var imports = Set.empty[String]
     var assertionIdx = 0
 
     def emitSynthetic(flowName: String, statements: List[FlowStmt]): Unit =
       val ordered = syntheticFlow(flowName, statements)
-      callees ++= OrderedFlow.getCalleeNames(ordered)
-      val (stmtLines, nextEnv) = FlowSourceGenerator.emitStatements(ordered.statements, env)
+      val (stmtLines, nextEnv) = FlowGoSourceGenerator.emitStatements(ordered.statements, env)
       lines ++= stmtLines
       env = nextEnv
 
@@ -147,18 +139,13 @@ object TestHarnessGenerator:
         assertionIdx += 1
         assertion match
           case TestAssertion.Bool(expr) =>
-            emitSynthetic(
-              s"__assert_bool_${idx}_$assertionIdx",
-              List(FlowStmt.Let(FlowBinding("__assert_value", expr)))
-            )
-            val cName = env.names("__assert_value")
+            emitSynthetic(s"__assert_bool_${idx}_$assertionIdx", List(FlowStmt.Let(FlowBinding("__assert_value", expr))))
+            val goName = env.names("__assert_value")
             val valueType = env.types("__assert_value")
             if valueType != FormosaType.Bool then
               sys.error(s"Test '$source' in '$callableName' requires a bool expression, got '${valueType.render}'")
-            lines += s"""if (!$cName) { printf("FAIL %s :: %s :: %s\\n", "${callableName}", "${test.name.replace(
-                "\"",
-                "\\\""
-              )}", "${source.replace("\"", "\\\"")}"); failed = 1; }"""
+            lines +=
+              s"""if !$goName { fmt.Printf("FAIL %s :: %s :: %s\\n", ${quoteGoString(callableName)}, ${quoteGoString(test.name)}, ${quoteGoString(source)}); failed = 1 }"""
           case TestAssertion.Compare(lhs, op, rhs) =>
             emitSynthetic(s"__assert_lhs_${idx}_$assertionIdx", List(FlowStmt.Let(FlowBinding("__assert_lhs", lhs))))
             val lhsName = env.names("__assert_lhs")
@@ -171,17 +158,18 @@ object TestHarnessGenerator:
                 s"Test '$source' in '$callableName' compares incompatible types '${lhsType.render}' and '${rhsType.render}'"
               )
             val cond = renderComparison(lhsName, rhsName, lhsType, op, structMap)
-            lines += s"""if (!($cond)) { printf("FAIL %s :: %s :: %s\\n", "${callableName}", "${test.name.replace(
-                "\"",
-                "\\\""
-              )}", "${source.replace("\"", "\\\"")}"); failed = 1; }"""
+            imports ++= cond.imports
+            lines +=
+              s"""if !(${cond.condition}) { fmt.Printf("FAIL %s :: %s :: %s\\n", ${quoteGoString(callableName)}, ${quoteGoString(test.name)}, ${quoteGoString(source)}); failed = 1 }"""
     }
 
-    RenderedTest(test.name, lines.toList, env, callees)
+    RenderedTest(test.name, lines.toList, imports)
 
-  private final case class RenderedTest(
-      name: String,
-      lines: List[String],
-      env: FlowSourceGenerator.Env,
-      callees: Set[String]
-  )
+  private final case class RenderedCondition(condition: String, imports: Set[String])
+
+  private object RenderedCondition:
+    def combine(items: List[RenderedCondition], op: String): RenderedCondition =
+      if items.isEmpty then RenderedCondition("true", Set.empty)
+      else RenderedCondition(items.map(_.condition).mkString("(", s" $op ", ")"), items.flatMap(_.imports).toSet)
+
+  private final case class RenderedTest(name: String, lines: List[String], imports: Set[String])

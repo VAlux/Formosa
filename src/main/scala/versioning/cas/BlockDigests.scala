@@ -5,7 +5,7 @@ import lang.model.flow.Flow.{FlowBinding, StructDef}
 import lang.model.flow.{FlowExpr, FlowLiteral, FlowStmt}
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
 import lang.model.{BlockDef, FormosaType}
-import prompt.CGenerationPrompt
+import prompt.GoGenerationPrompt
 import ujson.{Arr, Obj}
 
 import java.security.MessageDigest
@@ -14,11 +14,11 @@ object BlockDigests:
   /** Stable JSON payload representing the public block contract plus dependent struct shapes. */
   def signaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
     val systemPrompt =
-      if blockDef.output.tpe == FormosaType.Unit then CGenerationPrompt.renderSystemForEffect
-      else CGenerationPrompt.renderSystem
+      if blockDef.output.tpe == FormosaType.Unit then GoGenerationPrompt.renderSystemForEffect
+      else GoGenerationPrompt.renderSystem
     val promptJson = Obj(
       "system" -> systemPrompt,
-      "user" -> CGenerationPrompt.renderUser(blockDef, structs)
+      "user" -> GoGenerationPrompt.renderUser(blockDef, structs)
     ).render()
     val structsJson = Arr
       .from(structs.map { s =>

@@ -1,26 +1,18 @@
 package lang.compiler
 
 import lang.*
-import lang.FormosaTypeMapping.*
-import lang.compiler.ClangCompiler.CompileResult
+import lang.compiler.GoToolchain.CompileResult
 import lang.compiler.LinkerContextValidator.LinkerValidationError
 import lang.model.flow.Flow.StructDef
 import lang.model.flow.OrderedFlow
 import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
 import lang.source.SourceTemplateEngine
-import prompt.CGenerationPrompt
-import runtime.{ProviderManifest, ProviderSelector}
+import runtime.GoRuntimeLibrary
 import shared.CompositeProcessLogger
 
 import java.nio.file.{Files, Path}
-import scala.sys.process.*
 
-/** All inputs required to link one Formosa program into a native binary.
-  *
-  * The selected [[flow]] is emitted as the native `main` entrypoint. [[allFlows]] contains non-Main ordered flows that
-  * must be emitted as C functions, [[blockSources]] contains crystallized block C, and bundled runtime providers are
-  * selected automatically from the host OS.
-  */
+/** All inputs required to build one Formosa program into a native binary. */
 case class LinkerContext(
     flow: OrderedFlow,
     blockDefs: Map[String, BlockDef],
@@ -34,7 +26,7 @@ case class LinkerContext(
     sources: ProgramSources = ProgramSources.empty
 )
 
-/** Validation hook for linker contexts before native C compilation. */
+/** Validation hook for linker contexts before native Go compilation. */
 trait LinkerContextValidator:
   def validate(context: LinkerContext): List[LinkerValidationError]
 
@@ -51,15 +43,10 @@ object LinkerContextValidator:
         else None
       }
 
-  /** Human-readable linker validation error. */
   case class LinkerValidationError(message: String)
 
-/** Links generated flow C, crystallized block C, and selected runtime provider C into one native binary.
-  *
-  * The linker emits structured C from [[OrderedFlow]], writes one translation unit for the Main flow and each non-Main
-  * sub-flow, copies crystallized block sources, resolves provider manifests for required builtins, then invokes clang.
-  */
-class Linker(clangPath: String = "clang"):
+/** Builds generated flow Go, crystallized block Go, generated helpers, and Go stdlib-backed runtime sources. */
+class Linker(goPath: String = GoToolchain.DefaultGoPath):
   def link(context: LinkerContext): Result[CompileResult] =
     try
       val result = linkUnsafe(context)
@@ -93,131 +80,53 @@ class Linker(clangPath: String = "clang"):
   private def linkUnsafe(context: LinkerContext): CompileResult =
     Files.createDirectories(context.outputDir)
 
-    val structMap = context.structs.map(struct => struct.name -> struct).toMap
-    val allProgramTypes =
-      context.structs.flatMap(_.fields.map(_.tpe)) ++
-        context.blockDefs.values.flatMap(block => block.inputs.map(_.tpe) :+ block.output.tpe) ++
-        context.builtinDefs.values.flatMap(block => block.inputs.map(_.tpe) :+ block.output.tpe) ++
-        context.generatedDefs.values.flatMap(generated => generated.inputs.map(_.tpe) :+ generated.output.tpe) ++
-        context.allFlows.values.flatMap(flow => flow.inputs.map(_.tpe) :+ flow.output.tpe) ++
-        context.flow.inputs.map(_.tpe) :+ context.flow.output.tpe
-    val needsTypesHeader =
-      context.structs.nonEmpty ||
-        FormosaType.collectArrayTypes(allProgramTypes).nonEmpty ||
-        FormosaType.containsBytes(allProgramTypes, structMap)
-
-    // Validate Main flow has no non-scalar typed inputs (no CLI composite parsing).
-    context.flow.inputs.foreach { p =>
-      if !FormosaType.scalarTypes.contains(p.tpe) then
+    context.flow.inputs.foreach { port =>
+      if !FormosaType.scalarTypes.contains(port.tpe) then
         sys.error(
-          s"""Main flow input '${p.name}' has unsupported type '${p.tpe}'.
+          s"""Main flow input '${port.name}' has unsupported type '${port.tpe}'.
              |Non-scalar inputs are not supported for the Main flow.""".stripMargin
         )
     }
 
-    // Write shared types header if there are any structs or array wrapper types.
-    val typesHeader = context.outputDir.resolve("types.h")
-    val renderedTypesHeader = SourceTemplateEngine.renderTypesHeader(context.structs, allProgramTypes)
-    Files.writeString(typesHeader, renderedTypesHeader)
-    val includeTypes = if needsTypesHeader then "#include \"types.h\"\n" else ""
+    Files.writeString(context.outputDir.resolve("types.go"), SourceTemplateEngine.renderTypesFile(context.structs))
 
     val referencedCallees =
       OrderedFlow.getCalleeNames(context.flow) ++ context.allFlows.values.flatMap(OrderedFlow.getCalleeNames)
     val requiredBuiltins = referencedCallees.toList.distinct.flatMap(context.builtinDefs.get)
-    val providerSources = requiredBuiltins
-      .groupBy(_.provider)
-      .flatMap { case (family, builtins) =>
-        val implementation = ProviderSelector.implementationFor(family)
-        val (manifest, sourcePaths) = ProviderManifest.materializeSources(family, implementation, context.outputDir)
-        builtins.foreach { builtin =>
-          if !manifest.builtins.exists(_.name == builtin.name) then
-            sys.error(
-              s"Provider '$family/$implementation' does not export builtin '${builtin.name}' required by the program"
-            )
-        }
-        sourcePaths
-      }
-      .toSeq
+    GoRuntimeLibrary.render(requiredBuiltins).foreach { source =>
+      Files.writeString(context.outputDir.resolve("runtime.go"), source)
+    }
 
-    val flowFiles = context.allFlows.map { case (name, subFlow) =>
-      val src = StructuredFlowCGenerator.renderFlow(
+    context.allFlows.foreach { case (name, subFlow) =>
+      val source = StructuredFlowGoGenerator.renderFlow(
         subFlow,
         context.blockDefs,
         context.builtinDefs,
         context.allFlows,
         context.structs,
-        includeTypes,
         context.generatedDefs
       )
-      val flowSourceFile = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}_flow.c")
-      Files.writeString(flowSourceFile, src)
-      flowSourceFile
-    }.toSeq
+      Files.writeString(context.outputDir.resolve(s"${lang.FormosaGoTypeMapping.sanitizeName(name)}_flow.go"), source)
+    }
 
-    val mainC = StructuredFlowCGenerator.renderMain(
+    val mainGo = StructuredFlowGoGenerator.renderMain(
       context.flow,
       context.blockDefs,
-        context.builtinDefs,
-        context.allFlows,
-        context.structs,
-        includeTypes,
-        context.generatedDefs
-      )
-    val mainFile = context.outputDir.resolve(s"${context.binaryName}_main.c")
-    Files.writeString(mainFile, mainC)
+      context.builtinDefs,
+      context.allFlows,
+      context.structs,
+      context.generatedDefs
+    )
+    Files.writeString(context.outputDir.resolve(s"${context.binaryName}_main.go"), mainGo)
 
-    // Write block source files. When structs or arrays are present, strip inline typedefs that were embedded during
-    // validation while preserving the block's own standard-library includes.
-    val inlineTypedefs = SourceTemplateEngine.renderStructTypedefs(context.structs, allProgramTypes)
-    val blockFiles = context.blockSources.map { case (name, src) =>
-      val file = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}.c")
-      val content =
-        if context.structs.nonEmpty
-        then normalizeBlockSource(src, includeTypes, inlineTypedefs)
-        else src
-      Files.writeString(file, content)
-      file
-    }.toSeq
+    context.blockSources.foreach { case (name, src) =>
+      Files.writeString(context.outputDir.resolve(s"${lang.FormosaGoTypeMapping.sanitizeName(name)}.go"), src)
+    }
 
-    val generatedFiles = context.generatedDefs.map { case (name, generated) =>
-      val file = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}_generated.c")
-      Files.writeString(file, SourceTemplateEngine.renderGeneratedCallable(generated, context.structs, includeTypes))
-      file
-    }.toSeq
+    context.generatedDefs.foreach { case (name, generated) =>
+      val source = SourceTemplateEngine.renderGeneratedCallable(generated, context.structs)
+      Files.writeString(context.outputDir.resolve(s"${lang.FormosaGoTypeMapping.sanitizeName(name)}_generated.go"), source)
+    }
 
     val binFile = context.outputDir.resolve(context.binaryName)
-    val allSources =
-      blockFiles.map(_.toString) ++ generatedFiles.map(_.toString) ++ flowFiles.map(_.toString) ++
-        providerSources.map(_.toString) :+ mainFile.toString
-
-    val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
-
-    val exitCode =
-      try
-        Process(
-          Seq(clangPath, "-std=c23", "-I", context.outputDir.toString) ++ allSources ++ Seq("-o", binFile.toString)
-        ).!(logger)
-      catch
-        case _: java.io.IOException =>
-          return CompileResult(
-            127,
-            "",
-            s"clang not found at '$clangPath'. Install Clang or set clang-path in .formosa/config.yaml"
-          )
-
-    CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
-
-  private def normalizeBlockSource(src: String, includeTypes: String, inlineTypedefs: String): String =
-    val preamble = normalizedBlockIncludes(src, includeTypes)
-    val strippedBody = LLMCompiler.stripKnownBoilerplate(src.replace(inlineTypedefs, ""), inlineTypedefs)
-    List(preamble, strippedBody).filter(_.nonEmpty).mkString("\n")
-
-  private def normalizedBlockIncludes(src: String, includeTypes: String): String =
-    val sharedTypeIncludes = includeTypes.linesIterator.map(_.trim).filter(_.nonEmpty).toList
-    val sourceIncludes = """(?m)^\s*#include\s+([<"][^>"]+[>"])\s*$""".r
-      .findAllMatchIn(src)
-      .map(_.matched.trim)
-      .filterNot(_ == "#include \"types.h\"")
-      .toList
-
-    (sharedTypeIncludes ++ sourceIncludes).distinct.mkString("\n")
+    GoToolchain.build(context.outputDir, binFile, goPath)

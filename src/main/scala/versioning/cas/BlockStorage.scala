@@ -42,10 +42,10 @@ class BlockStorage(private val repository: CasRepository):
     for
       (ref, storedDefHash) <- repository.pinnedEntry(blockDef.name)
       if storedDefHash.nonEmpty && storedDefHash == BlockDigests.defDigest(blockDef, structs)
-      cSource <- loadC(ref)
-    yield Block(blockDef.copy(state = BlockState.Crystallized), cSource)
+      goSource <- loadGo(ref)
+    yield Block(blockDef.copy(state = BlockState.Crystallized), goSource)
 
-  def loadC(versionRef: String): Option[String] =
-    Try(repository.loadC(versionRef)).toOption
+  def loadGo(versionRef: String): Option[String] =
+    Try(repository.loadGo(versionRef)).toOption
 
   case class StoredBlock(block: Block, versionRef: VersionRef)

@@ -6,5 +6,5 @@ enum BlockState derives CanEqual:
 
 final case class Block(
     definition: BlockDef,
-    cSource: String
+    goSource: String
 )

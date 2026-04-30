@@ -1,21 +1,17 @@
 package lang.source
 
-import lang.*
-import lang.FormosaTypeMapping.{arrayTypeName, getFormat, mapType, parseArgument}
+import lang.FormosaGoTypeMapping.*
+import lang.model.GeneratedCallableDef.*
 import lang.model.flow.Flow.StructDef
 import lang.model.flow.OrderedFlow
-import lang.model.GeneratedCallableDef.*
 import lang.model.{BlockDef, BuiltinDef, DeriveFormat, FormosaType, GeneratedCallableDef, Port}
-import lang.source.serialization.JsonSerialization
-import prompt.CGenerationPrompt
+import lang.source.serialization.GoJsonSerialization
 
 import java.nio.charset.StandardCharsets
 import scala.annotation.targetName
 import scala.collection.mutable
 
 object SourceTemplateEngine:
-  private val BytesTypeName = "formosa_bytes"
-
   private enum TemplateToken:
     case Literal(value: String)
     case Escaped(path: List[String])
@@ -31,31 +27,31 @@ object SourceTemplateEngine:
           case TemplateToken.Literal(_) => Nil
           case TemplateToken.Escaped(path) =>
             validatePath(path, asset.inputs, structMap)
-              .flatMap { tpe =>
+              .flatMap(tpe =>
                 Either.cond(
                   tpe == FormosaType.String,
                   (),
                   s"Asset '${asset.name}' placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
                 )
-              }
+              )
               .left
               .toOption
               .toList
           case TemplateToken.Raw(path) =>
             validatePath(path, asset.inputs, structMap)
-              .flatMap { tpe =>
+              .flatMap(tpe =>
                 Either.cond(
                   tpe == FormosaType.String,
                   (),
                   s"Asset '${asset.name}' raw placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
                 )
-              }
+              )
               .left
               .toOption
               .toList
           case TemplateToken.Json(path) =>
             validatePath(path, asset.inputs, structMap)
-              .flatMap(tpe => JsonSerialization.validateJsonType(tpe, structMap))
+              .flatMap(tpe => GoJsonSerialization.validateJsonType(tpe, structMap))
               .left
               .toOption
               .toList
@@ -63,92 +59,75 @@ object SourceTemplateEngine:
 
   def renderGeneratedCallable(
       generated: GeneratedCallableDef,
-      structs: List[StructDef],
-      includeTypes: String
+      structs: List[StructDef]
   ): String =
     generated match
-      case asset: Asset if asset.templated => renderTemplatedAsset(asset, structs, includeTypes)
+      case asset: Asset if asset.templated => renderTemplatedAsset(asset, structs)
       case asset: Asset                    => renderAsset(asset)
       case encoder: DerivedEncoder if encoder.format == DeriveFormat.Json =>
-        JsonSerialization.renderJsonEncoder(encoder, structs, includeTypes)
+        GoJsonSerialization.renderJsonEncoder(encoder)
       case decoder: DerivedDecoder if decoder.format == DeriveFormat.Json =>
-        JsonSerialization.renderJsonDecoder(decoder, structs, includeTypes)
+        GoJsonSerialization.renderJsonDecoder(decoder, structs)
       case other =>
         sys.error(s"Unsupported generated derive format '${other.path}'")
 
+  def renderGoFile(imports: Iterable[String], body: String): String =
+    val sortedImports = imports.toList.distinct.sorted
+    val importBlock =
+      sortedImports match
+        case Nil => ""
+        case one :: Nil =>
+          s"""import "$one"
+             |
+             |""".stripMargin
+        case many =>
+          many.map(name => s"""  "$name"""").mkString("import (\n", "\n", "\n)\n\n")
+    s"""|package main
+        |
+        |$importBlock${body.strip}
+        |""".stripMargin
+
   private def renderAsset(asset: Asset): String =
-    val literal =
-      cStringLiteralChunks(asset.content) match
-        case Nil          => "\"\""
-        case chunk :: Nil => s""""$chunk""""
-        case chunks       => chunks.map(chunk => s""""$chunk"""").mkString("\n    ")
-    CSourceResources.renderTemplate(
-      "generated_asset_static.c.tmpl",
-      Map(
-        "functionName" -> CGenerationPrompt.sanitizeName(asset.name),
-        "literal" -> literal
-      )
+    val params = renderGeneratedParams(asset.inputs)
+    val literal = goStringLiteral(asset.content)
+    renderGoFile(
+      Nil,
+      s"""|func ${sanitizeName(asset.name)}($params) string {
+          |  return $literal
+          |}""".stripMargin
     )
 
-  private def renderTemplatedAsset(
-      asset: Asset,
-      structs: List[StructDef],
-      includeTypes: String
-  ): String =
+  private def renderTemplatedAsset(asset: Asset, structs: List[StructDef]): String =
     val tokens = parseTemplate(asset.content).fold(message => sys.error(message), identity)
     val structMap = structs.map(struct => struct.name -> struct).toMap
-    val jsonTypes = tokens.collect { case TemplateToken.Json(path) => resolvePathType(path, asset.inputs, structMap) }
-    val needsHtmlEscaping = tokens.exists {
-      case TemplateToken.Escaped(_) => true
-      case _                        => false
-    }
-    val supportFragments =
-      List(CFragment.StringBuilder) ++
-        Option.when(needsHtmlEscaping)(CFragment.HtmlEscape).toList ++
-        Option.when(jsonTypes.nonEmpty)(CFragment.FmValueRuntime).toList
-    val support =
-      List(
-        CSourceResources.renderFragments(supportFragments),
-        Option
-          .when(jsonTypes.nonEmpty)(
-            JsonSerialization.renderJsonAdapters(JsonSerialization.collectJsonTypes(jsonTypes, structMap), structMap)
-          )
-          .getOrElse("")
-      ).filter(_.nonEmpty).mkString("\n\n")
-    val cName = CGenerationPrompt.sanitizeName(asset.name)
-    val params =
-      if asset.inputs.isEmpty then "void"
-      else asset.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
-    val bodyLines = tokens.flatMap {
-      case TemplateToken.Literal(value) => appendLiteralLines("&__fm_sb", value)
+    val imports = mutable.LinkedHashSet("strings")
+    val bodyLines = mutable.ListBuffer.empty[String]
+    tokens.foreach {
+      case TemplateToken.Literal(value) =>
+        if value.nonEmpty then bodyLines += s"__fm_sb.WriteString(${goStringLiteral(value)})"
       case TemplateToken.Escaped(path) =>
-        List(s"__fm_sb_append_html_escaped(&__fm_sb, ${renderPath(path)});")
+        imports += "html"
+        bodyLines += s"__fm_sb.WriteString(html.EscapeString(${renderPath(path)}))"
       case TemplateToken.Raw(path) =>
-        List(s"__fm_sb_append(&__fm_sb, ${renderPath(path)});")
+        bodyLines += s"__fm_sb.WriteString(${renderPath(path)})"
       case TemplateToken.Json(path) =>
-        val tpe = resolvePathType(path, asset.inputs, structMap)
-        List(
-          "{",
-          "  FmArena __fm_json_arena;",
-          "  fm_arena_init(&__fm_json_arena);",
-          s"  FmValue* __fm_json_value = ${JsonSerialization.jsonBoxFunctionName(tpe)}(&__fm_json_arena, ${renderPath(path)});",
-          "  const char* __fm_json_text = fm_json_stringify(__fm_json_value);",
-          "  __fm_sb_append(&__fm_sb, __fm_json_text);",
-          "  free((void*)__fm_json_text);",
-          "  fm_arena_free(&__fm_json_arena);",
-          "}"
-        )
+        imports += "encoding/json"
+        val varName = "__fm_json_" + path.mkString("_")
+        bodyLines += s"$varName, _ := json.Marshal(${renderPath(path)})"
+        bodyLines += s"__fm_sb.Write($varName)"
     }
-    CSourceResources.renderTemplate(
-      "generated_asset_templated.c.tmpl",
-      Map(
-        "includeTypes" -> includeTypes,
-        "support" -> support,
-        "functionName" -> cName,
-        "params" -> params,
-        "body" -> bodyLines.mkString("\n  ")
-      )
+    val params = renderGeneratedParams(asset.inputs)
+    renderGoFile(
+      imports,
+      s"""|func ${sanitizeName(asset.name)}($params) string {
+          |  var __fm_sb strings.Builder
+          |  ${bodyLines.mkString("\n  ")}
+          |  return __fm_sb.String()
+          |}""".stripMargin
     )
+
+  private def renderGeneratedParams(inputs: List[Port]): String =
+    inputs.map(port => s"in_${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
 
   private def parseTemplate(content: String): Either[String, List[TemplateToken]] =
     val tokens = mutable.ListBuffer.empty[TemplateToken]
@@ -200,400 +179,195 @@ object SourceTemplateEngine:
         case None => Left(s"Unknown asset input '${path.head}'")
         case Some(root) =>
           path.tail.foldLeft[Either[String, FormosaType]](Right(root.tpe)) {
-            case (Right(FormosaType.Named(structName)), fieldName) =>
+            case (Right(FormosaType.Named(structName)), field) =>
               structMap
                 .get(structName)
-                .flatMap(_.fields.find(_.name == fieldName).map(_.tpe))
-                .toRight(s"Struct '$structName' has no field '$fieldName'")
-            case (Right(other), fieldName) =>
-              Left(s"Cannot access field '$fieldName' on non-struct type '${other.render}'")
+                .flatMap(_.fields.find(_.name == field).map(_.tpe))
+                .toRight(s"Struct '$structName' has no field '$field'")
+            case (Right(other), field) =>
+              Left(s"Cannot access field '$field' on non-struct type '${other.render}'")
             case (left @ Left(_), _) => left
           }
     }
 
-  private def resolvePathType(path: List[String], inputs: List[Port], structMap: Map[String, StructDef]): FormosaType =
-    validatePath(path, inputs, structMap).fold(message => sys.error(message), identity)
-
   private def renderPath(path: List[String]): String =
-    path.tail.foldLeft(s"in_${path.head}")((expr, field) => s"($expr).$field")
+    path.tail.foldLeft(s"in_${sanitizeName(path.head)}")((expr, field) => s"$expr.${fieldName(field)}")
 
-  private def appendLiteralLines(builderExpr: String, value: String): List[String] =
-    cStringLiteralChunks(value).map(chunk => s"""__fm_sb_append($builderExpr, "$chunk");""")
-
-  private def cStringLiteralChunks(value: String, maxRawBytes: Int = 3000): List[String] =
-    if value.isEmpty then Nil
+  private def goStringLiteral(value: String): String =
+    val bytes = value.getBytes(StandardCharsets.UTF_8)
+    if bytes.length <= 3000 then quoteGoString(value)
     else
-      val bytes = value.getBytes(StandardCharsets.UTF_8)
-      bytes.grouped(maxRawBytes).map(chunk => escapeCStringBytes(chunk)).toList
+      bytes
+        .grouped(3000)
+        .map(chunk => quoteGoString(new String(chunk, StandardCharsets.UTF_8)))
+        .mkString("", " +\n    ", "")
 
-  private def escapeCStringBytes(bytes: Array[Byte]): String =
-    bytes
-      .map(_ & 0xff)
-      .map {
-        case 0x08                        => "\\b"
-        case 0x09                        => "\\t"
-        case 0x0a                        => "\\n"
-        case 0x0c                        => "\\f"
-        case 0x0d                        => "\\r"
-        case 0x22                        => "\\\""
-        case 0x5c                        => "\\\\"
-        case b if b >= 0x20 && b <= 0x7e => b.toChar.toString
-        case b                           => f"\\x$b%02x"
-      }
-      .mkString
+  def renderTypeDefinitions(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
+    structs.map(renderStructDefinition).mkString("\n\n")
 
+  def renderTypesFile(structs: List[StructDef]): String =
+    val body = renderTypeDefinitions(structs)
+    renderGoFile(Nil, if body.isBlank then "func formosaUnit() {}" else body + "\n\nfunc formosaUnit() {}")
 
-  private def structMap(structs: List[StructDef]): Map[String, StructDef] =
-    structs.map(structDef => structDef.name -> structDef).toMap
-
-  private def needsBytesSupport(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): Boolean =
-    val allTypes = structs.flatMap(_.fields.map(_.tpe)) ++ extraTypes
-    FormosaType.containsBytes(allTypes, structMap(structs))
-
-  private def renderBytesSupport(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
-    if !needsBytesSupport(structs, extraTypes) then ""
-    else s"""typedef struct {
-         |  int64_t len;
-         |  uint8_t* data;
-         |} $BytesTypeName;
-         |
-         |static inline bool formosa_bytes_equal($BytesTypeName left, $BytesTypeName right) {
-         |  if (left.len != right.len) return false;
-         |  if (left.len == 0) return true;
-         |  if (left.data == NULL || right.data == NULL) return false;
-         |  return memcmp(left.data, right.data, (size_t)left.len) == 0;
-         |}""".stripMargin
-
-  /** Renders C typedef definitions for all given structs and fixed-size array wrappers in dependency order. */
-  def renderStructTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
-    val bytesSupport = renderBytesSupport(structs, extraTypes)
-    val structByName = structs.map(struct => struct.name -> struct).toMap
-    val emittedStructs = mutable.Set.empty[String]
-    val visitingStructs = mutable.Set.empty[String]
-    val emittedArrays = mutable.Set.empty[FormosaType.Array]
-    val typedefs = mutable.ListBuffer.empty[String]
-
-    def renderArrayTypedef(arrayType: FormosaType.Array): String =
-      s"""typedef struct {
-         |  ${mapType(arrayType.elementType)} data[${arrayType.size}];
-         |} ${arrayTypeName(arrayType)};""".stripMargin
-
-    def renderStructTypedef(struct: StructDef): String =
-      val fields = struct.fields.map(f => s"${mapType(f.tpe)} ${f.name};").mkString("\n")
-      s"""typedef struct {
-         |  $fields
-         |} ${struct.name};""".stripMargin
-
-    def emitType(tpe: FormosaType): Unit =
-      tpe match
-        case arrayType: FormosaType.Array =>
-          emitType(arrayType.elementType)
-          if !emittedArrays.contains(arrayType) then
-            emittedArrays += arrayType
-            typedefs += renderArrayTypedef(arrayType)
-        case FormosaType.Named(name) =>
-          structByName.get(name).foreach(emitStruct)
-        case _ => ()
-
-    def emitStruct(struct: StructDef): Unit =
-      if emittedStructs.contains(struct.name) then ()
-      else if visitingStructs.contains(struct.name) then
-        sys.error(s"Recursive struct dependency involving '${struct.name}' cannot be emitted as C by-value typedefs")
+  private def renderStructDefinition(struct: StructDef): String =
+    val fields =
+      if struct.fields.isEmpty then ""
       else
-        visitingStructs += struct.name
-        struct.fields.foreach(field => emitType(field.tpe))
-        visitingStructs -= struct.name
-        emittedStructs += struct.name
-        typedefs += renderStructTypedef(struct)
+        struct.fields
+          .map(field => s"  ${fieldName(field.name)} ${mapType(field.tpe)} ${jsonFieldTag(field.name)}")
+          .mkString("\n")
+    s"""|type ${sanitizeTypeName(struct.name)} struct {
+        |$fields
+        |}""".stripMargin
 
-    extraTypes.foreach(emitType)
-    structs.foreach(emitStruct)
-
-    List(bytesSupport, typedefs.mkString("\n")).filter(_.nonEmpty).mkString("\n\n")
-
-  /** Generates the shared `types.h` header containing all struct and array typedef definitions. */
-  def renderTypesHeader(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
-    val typedefs = renderStructTypedefs(structs, extraTypes)
-    if typedefs.isEmpty then "#pragma once\n"
-    else s"""#pragma once
-         |#include <stdbool.h>
-         |#include <stddef.h>
-         |#include <stdint.h>
-         |#include <string.h>
-         |
-         |$typedefs""".stripMargin
-
-  /** Renders main C function as a final program entrypoint */
   def renderMain(
-      includeTypes: String,
       expectedArgc: Int,
-      externs: String,
       usageArgs: String,
       inputDecls: String,
       calls: String,
       output: String
   ): String =
-    CSourceResources.renderTemplate(
-      "generated_main.c.tmpl",
-      Map(
-        "includeTypes" -> includeTypes,
-        "expectedArgc" -> expectedArgc.toString,
-        "externs" -> externs,
-        "usageArgs" -> usageArgs,
-        "inputDecls" -> inputDecls,
-        "calls" -> calls,
-        "output" -> output
-      )
-    )
+    val body =
+      s"""|func main() {
+          |  if len(os.Args) != $expectedArgc {
+          |    fmt.Fprintf(os.Stderr, "usage: %s $usageArgs\\n", os.Args[0])
+          |    os.Exit(1)
+          |  }
+          |  ${indentBody(inputDecls)}
+          |  ${indentBody(calls)}
+          |  ${indentBody(output)}
+          |}
+          |
+          |func formosaParseInt32Arg(idx int) int32 {
+          |  value, err := strconv.ParseInt(os.Args[idx], 10, 32)
+          |  if err != nil {
+          |    return 0
+          |  }
+          |  return int32(value)
+          |}
+          |
+          |func formosaParseInt64Arg(idx int) int64 {
+          |  value, err := strconv.ParseInt(os.Args[idx], 10, 64)
+          |  if err != nil {
+          |    return 0
+          |  }
+          |  return value
+          |}
+          |
+          |func formosaParseFloat32Arg(idx int) float32 {
+          |  value, err := strconv.ParseFloat(os.Args[idx], 32)
+          |  if err != nil {
+          |    return 0
+          |  }
+          |  return float32(value)
+          |}
+          |
+          |func formosaParseFloat64Arg(idx int) float64 {
+          |  value, err := strconv.ParseFloat(os.Args[idx], 64)
+          |  if err != nil {
+          |    return 0
+          |  }
+          |  return value
+          |}
+          |
+          |func formosaParseBoolArg(idx int) bool {
+          |  if value, err := strconv.ParseBool(os.Args[idx]); err == nil {
+          |    return value
+          |  }
+          |  numeric, err := strconv.ParseInt(os.Args[idx], 10, 64)
+          |  return err == nil && numeric != 0
+          |}
+          |""".stripMargin
+    renderGoFile(List("fmt", "os", "strconv"), body)
 
-  /** Render sub-flow as a corresponding C file content. `returnSrc` is None for void flows. */
-  def renderFlow(
-      includeTypes: String,
-      cName: String,
-      retType: String,
-      params: String,
-      externs: String,
-      calls: String,
-      returnSrc: Option[String]
-  ): String =
-    val body = returnSrc match
-      case Some(src) => s"$calls\n  return $src;"
-      case None      => calls
-    CSourceResources.renderTemplate(
-      "generated_flow.c.tmpl",
-      Map(
-        "includeTypes" -> includeTypes,
-        "externs" -> externs,
-        "returnType" -> retType,
-        "functionName" -> cName,
-        "params" -> params,
-        "body" -> body
-      )
-    )
+  def renderFlow(cName: String, retType: String, params: String, calls: String, returnSrc: Option[String]): String =
+    val signature =
+      if retType.isBlank then s"func $cName($params)"
+      else s"func $cName($params) $retType"
+    val body =
+      returnSrc match
+        case Some(src) if calls.isBlank =>
+          s"""|$signature {
+              |  return $src
+              |}""".stripMargin
+        case Some(src) =>
+          s"""|$signature {
+              |  ${indentBody(calls)}
+              |  return $src
+              |}""".stripMargin
+        case None =>
+          s"""|$signature {
+              |  ${indentBody(calls)}
+              |}""".stripMargin
+    renderGoFile(Nil, body)
 
-  /** Renders CLI usage placeholders for an ordered structured flow. */
   def renderUsageArgs(flow: OrderedFlow, structNames: Set[String]): String =
     flow.inputs.map(p => s"<${p.name}:${p.tpe.render}>").mkString(" ")
 
-  /** Renders argv parsing declarations for an ordered structured flow's inputs. */
   def renderInputDeclarations(flow: OrderedFlow, structNames: Set[String]): String =
     flow.inputs.zipWithIndex
       .map { case (port, i) =>
-        s"${mapType(port.tpe)} in_${port.name} = ${parseArgument(port.tpe, i + 1)};"
+        s"in_${sanitizeName(port.name)} := ${parseArgument(port.tpe, i + 1)}"
       }
       .mkString("\n")
 
-  /** Produces `extern` forward declarations for blocks, builtins, and ordered sub-flows. */
-  @targetName("externDeclsOrdered")
-  def externDecls(
-      calleeNames: List[String],
-      blockDefs: Map[String, BlockDef],
-      allFlows: Map[String, OrderedFlow],
-      structNames: Set[String],
-      builtinDefs: Map[String, BuiltinDef],
-      generatedDefs: Map[String, GeneratedCallableDef] = Map.empty
-  ): String =
-    calleeNames
-      .flatMap { name =>
-        blockDefs
-          .get(name)
-          .map(block => renderExternDeclaration(structNames, name, block))
-          .orElse(builtinDefs.get(name).map(builtin => renderExternDeclaration(structNames, name, builtin)))
-          .orElse(generatedDefs.get(name).map(generated => renderExternDeclaration(structNames, name, generated)))
-          .orElse(allFlows.get(name).map(subFlow => renderExternDeclaration(structNames, name, subFlow)))
-      }
-      .mkString("\n")
+  @targetName("callableSignatureParams")
+  def getFlowParams(structNames: Set[String], flow: OrderedFlow): String =
+    flow.inputs.map(port => s"in_${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
 
-  /** Renders an `extern` declaration for an ordered structured sub-flow. */
-  def renderExternDeclaration(structNames: Set[String], name: String, flow: OrderedFlow): String =
-    val params: String = getFlowParams(structNames, flow)
-    val retType = mapType(flow.output.tpe)
-    val sanitizedName = CGenerationPrompt.sanitizeName(name)
-    s"extern $retType $sanitizedName($params);"
-
-  /** Renders C parameters for an ordered structured sub-flow. */
-  def getFlowParams(structNames: Set[String], subFlow: OrderedFlow): String =
-    subFlow.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
-
-  /** Renders an `extern` declaration for a crystallized block implementation. */
-  def renderExternDeclaration(structNames: Set[String], name: String, block: BlockDef): String =
-    val params = getBlockParams(block, structNames)
-    val retType = mapType(block.output.tpe)
-    val sanitizedName = CGenerationPrompt.sanitizeName(name)
-    s"extern $retType $sanitizedName($params);"
-
-  /** Renders C parameters for a crystallized block implementation. */
   def getBlockParams(block: BlockDef, structNames: Set[String] = Set.empty): String =
-    block.inputs.map(port => s"${mapType(port.tpe)} ${port.name}").mkString(", ")
+    block.inputs.map(port => s"${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
 
-  /** Renders an `extern` declaration for a runtime-backed builtin implementation. */
-  def renderExternDeclaration(structNames: Set[String], name: String, builtin: BuiltinDef): String =
-    val params = getBuiltinParams(builtin, structNames)
-    val retType = mapType(builtin.output.tpe)
-    val sanitizedName = CGenerationPrompt.sanitizeName(name)
-    s"extern $retType $sanitizedName($params);"
-
-  /** Renders C parameters for a runtime-backed builtin implementation. */
   def getBuiltinParams(builtin: BuiltinDef, structNames: Set[String] = Set.empty): String =
-    builtin.inputs.map(port => s"${mapType(port.tpe)} ${port.name}").mkString(", ")
+    builtin.inputs.map(port => s"${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
 
-  /** Renders an `extern` declaration for a deterministic generated callable. */
-  def renderExternDeclaration(structNames: Set[String], name: String, generated: GeneratedCallableDef): String =
-    val params =
-      if generated.inputs.isEmpty then "void"
-      else generated.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
-    val retType = mapType(generated.output.tpe)
-    val sanitizedName = CGenerationPrompt.sanitizeName(name)
-    s"extern $retType $sanitizedName($params);"
+  def getGeneratedParams(generated: GeneratedCallableDef): String =
+    generated.inputs.map(port => s"in_${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
 
-  /** Renders the C preamble prepended to a block source file (stdint.h, optional string.h, and struct/array typedefs).
-    */
-  def renderBlockPreamble(stringInclude: String, typeTypedefs: String): String =
-    s"#include <stdint.h>\n$stringInclude$typeTypedefs".stripSuffix("\n") + "\n\n"
-
-  /** Renders a C test case block for a struct-typed return value. */
-  def renderStructTestCase(
-      retType: String,
-      cName: String,
-      args: String,
-      expected: String,
-      fieldConds: String,
-      failFmt: String,
-      failPrintf: String,
-      i: Int
-  ): String =
-    s"""|{
-        |  $retType got = $cName($args);
-        |  $retType exp = $expected;
-        |  if ($fieldConds) {
-        |    printf("FAIL example $i: got {$failFmt}\\n", $failPrintf);
-        |    failed = 1;
-        |  }
-        |}
-        """.stripMargin
-
-  /** Renders a C test case block for a scalar-typed return value. */
-  def renderScalarTestCase(
-      retType: String,
-      cName: String,
-      args: String,
-      expected: String,
-      cond: String,
-      argsMsg: String,
-      expectedMsg: String,
-      format: String,
-      i: Int
-  ): String =
-    s"""|{
-        |  $retType got = $cName($args);
-        |  if ($cond) {
-        |    printf("FAIL example $i: $cName($argsMsg) expected $expectedMsg got $format\\n", got);
-        |    failed = 1;
-        |  }
-        |}
-        """.stripMargin
-
-  /** Renders a complete C validation harness file for a block. */
-  def renderValidationHarness(
-      typeTypedefs: String,
-      extraIncludes: String,
-      retType: String,
-      cName: String,
-      params: String,
-      decl: String,
-      tests: String,
-      check: String
-  ): String =
-    CSourceResources.renderTemplate(
-      "validation_harness.c.tmpl",
-      Map(
-        "extraIncludes" -> extraIncludes,
-        "typeTypedefs" -> typeTypedefs,
-        "returnType" -> retType,
-        "functionName" -> cName,
-        "params" -> params,
-        "declarations" -> decl,
-        "tests" -> tests,
-        "check" -> check
-      )
-    )
-
-  /** Renders a C call statement. For void functions emits a bare call; otherwise assigns to the provided wire variable
-    * name.
-    */
-  def renderCallAssignment(retType: String, wireName: String, cName: String, args: String): String =
-    if retType == "void" then s"$cName($args);"
-    else s"$retType $wireName = $cName($args);"
-
-  /** Renders the output printf statement for a flow's result port.
-    *
-    * Composite values are printed recursively in JSON-like form so structs and fixed-size arrays remain inspectable
-    * from the CLI without special-case code at call sites. Returns `""` for unit-typed ports.
-    */
   def renderOutputStatement(outPort: Port, outSrc: String, structMap: Map[String, StructDef]): String =
-    def renderScalarValue(tpe: FormosaType, src: String): String = tpe match
-      case FormosaType.String => s"""printf("%s", $src);"""
-      case FormosaType.Bytes =>
-        sys.error("Internal error: bytes must be rendered through renderValue")
-      case other => s"""printf("${getFormat(other)}", $src);"""
-
-    def renderValue(tpe: FormosaType, src: String): List[String] = tpe match
-      case FormosaType.Unit =>
-        Nil
-      case FormosaType.Bytes =>
-        List(
-          s"""|{
-              |  printf("{\"len\": %lld, \"data\": [", (long long)($src).len);
-              |  for (int64_t __fm_bytes_idx = 0; __fm_bytes_idx < ($src).len; ++__fm_bytes_idx) {
-              |    if (__fm_bytes_idx > 0) printf(", ");
-              |    printf("%u", (unsigned int)(unsigned char)($src).data[__fm_bytes_idx]);
-              |  }
-              |  printf("]}");
-              |}""".stripMargin
-        )
-      case named @ FormosaType.Named(name) if structMap.contains(name) =>
-        val sd = structMap(name)
-        val prefix = List("""printf("{");""")
-        val fieldLines = sd.fields.zipWithIndex.flatMap { case (field, idx) =>
-          val sep = if idx == 0 then "" else ", "
-          List(s"""printf("$sep\"${field.name}\": ");""") ++ renderValue(field.tpe, s"$src.${field.name}")
-        }
-        prefix ++ fieldLines ++ List("""printf("}");""")
-      case arrayType: FormosaType.Array =>
-        val prefix = List("""printf("[");""")
-        val itemLines = (0 until arrayType.size).toList.flatMap { idx =>
-          val sep = if idx == 0 then "" else ", "
-          List(s"""printf("$sep");""") ++ renderValue(arrayType.elementType, s"$src.data[$idx]")
-        }
-        prefix ++ itemLines ++ List("""printf("]");""")
-      case scalar =>
-        List(renderScalarValue(scalar, src))
-
     if outPort.tpe == FormosaType.Unit then return ""
-    (renderValue(outPort.tpe, outSrc) :+ """printf("\n");""").mkString("\n")
+    (renderPrintValue(outPort.tpe, outSrc, structMap) :+ "fmt.Println()").mkString("\n")
 
-  /** Returns the nesting depth of an array type so nested wrappers can be emitted inside-out. */
-  private def arrayDepth(tpe: FormosaType): Int = tpe match
-    case FormosaType.Array(elementType, _) => 1 + arrayDepth(elementType)
-    case _                                 => 0
-
-  /** Collects every array wrapper type that must be declared for the provided structs and extra signature types. */
-  private def referencedArrayTypes(
-      structs: List[StructDef],
-      extraTypes: Iterable[FormosaType] = Nil
-  ): List[FormosaType.Array] =
-    val structFieldTypes = structs.flatMap(_.fields.map(_.tpe))
-    FormosaType
-      .collectArrayTypes(structFieldTypes ++ extraTypes)
-      .toList
-      .sortBy(arrayType => (arrayDepth(arrayType.elementType), arrayType.render))
-
-  /** Renders generated C typedefs for all referenced array wrapper types. */
-  private def renderArrayTypedefs(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
-    referencedArrayTypes(structs, extraTypes)
-      .map { arrayType =>
-        s"""typedef struct {
-           |  ${mapType(arrayType.elementType)} data[${arrayType.size}];
-           |} ${arrayTypeName(arrayType)};""".stripMargin
+  def renderPrintValue(tpe: FormosaType, src: String, structMap: Map[String, StructDef]): List[String] = tpe match
+    case FormosaType.Unit => Nil
+    case FormosaType.String =>
+      List(s"fmt.Print($src)")
+    case FormosaType.Bool =>
+      List(s"if $src { fmt.Print(1) } else { fmt.Print(0) }")
+    case FormosaType.Bytes =>
+      List(
+        s"""|fmt.Print("{\\"len\\": ", len($src), ", \\"data\\": [")
+            |for __fm_i, __fm_b := range $src {
+            |  if __fm_i > 0 {
+            |    fmt.Print(", ")
+            |  }
+            |  fmt.Print(__fm_b)
+            |}
+            |fmt.Print("]}")
+            |""".stripMargin
+      )
+    case FormosaType.Named(name) if structMap.contains(name) =>
+      val struct = structMap(name)
+      val lines = mutable.ListBuffer("""fmt.Print("{")""")
+      struct.fields.zipWithIndex.foreach { case (field, idx) =>
+        val sep = if idx == 0 then "" else ", "
+        lines += s"""fmt.Print(${quoteGoString(sep + "\"" + field.name + "\": ")})"""
+        lines ++= renderPrintValue(field.tpe, s"$src.${fieldName(field.name)}", structMap)
       }
-      .mkString("\n")
+      lines += """fmt.Print("}")"""
+      lines.toList
+    case arrayType: FormosaType.Array =>
+      val lines = mutable.ListBuffer("""fmt.Print("[")""")
+      (0 until arrayType.size).foreach { idx =>
+        val sep = if idx == 0 then "" else ", "
+        lines += s"fmt.Print(${quoteGoString(sep)})"
+        lines ++= renderPrintValue(arrayType.elementType, s"$src[$idx]", structMap)
+      }
+      lines += """fmt.Print("]")"""
+      lines.toList
+    case _ =>
+      List(s"fmt.Print($src)")
+
+  def indentBody(code: String, spaces: Int = 2): String =
+    val prefix = " " * spaces
+    code.linesIterator.map(line => if line.isBlank then line else prefix + line).mkString("\n").stripPrefix(prefix)

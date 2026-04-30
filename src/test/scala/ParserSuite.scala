@@ -2353,7 +2353,7 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     intercept[RuntimeException](parse(src))
 
-  test("parses builtin heading and metadata, inferring provider from effects"):
+  test("parses builtin heading and metadata, inferring runtime family from effects"):
     val src =
       """### Builtin: sleepMs(ms: int) -> unit
         |@effects time.sleep
@@ -2363,7 +2363,7 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.builtins.head.name, "sleepMs")
     assertEquals(p.builtins.head.inputs, List(Port("ms", FormosaType.Int32)))
     assertEquals(p.builtins.head.output.tpe, FormosaType.Unit)
-    assertEquals(p.builtins.head.provider, "time")
+    assertEquals(p.builtins.head.runtimeFamily, "time")
     assertEquals(p.builtins.head.declaredEffects, Set("time.sleep"))
 
   test("flow inference includes builtin effects"):

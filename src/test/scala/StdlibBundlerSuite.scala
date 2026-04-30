@@ -34,4 +34,4 @@ class StdlibBundlerSuite extends munit.FunSuite:
     assertEquals(modules("inc"), "foundation/int.md")
     assertEquals(modules("concatString"), "foundation/string.md")
     assertEquals(modules("eqString"), "foundation/string.md")
-    assert(Files.exists(bundledDir.resolve("blocks").resolve("inc.c")))
+    assert(Files.exists(bundledDir.resolve("blocks").resolve("inc.go")))

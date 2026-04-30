@@ -15,7 +15,7 @@ class LLMCompilerSuite extends munit.FunSuite:
 
   test("renderValidationFailure includes stderr and stdout sections"):
     val rendered = LLMCompiler.renderValidationFailure(
-      ClangCompiler.CompileResult(
+      GoToolchain.CompileResult(
         exitCode = 1,
         stdout = "FAIL add1 :: adds one :: expect add1(1) == 2",
         stderr = "harness compilation failed"
@@ -60,14 +60,14 @@ class LLMCompilerSuite extends munit.FunSuite:
         calls match
           case 1 =>
             CompletionResult(
-              content = "int add1(int x) { return x + 2; }",
+              content = "func add1(x int32) int32 { return x + 2 }",
               usage = TokenUsage.Zero,
               provider = "openai-compatible",
               model = "gpt-5.4"
             )
           case 2 =>
             CompletionResult(
-              content = "int add1(int x) { return x + 1; }",
+              content = "func add1(x int32) int32 { return x + 1 }",
               usage = TokenUsage.Zero,
               provider = "openai-compatible",
               model = "gpt-5.4"
@@ -77,13 +77,13 @@ class LLMCompilerSuite extends munit.FunSuite:
     val compiler = new LLMCompiler(client)
     val generated = unwrap(Await.result(Crystalliser.crystallise(blockDef, compiler), 30.seconds))
 
-    assert(generated.cSource.contains("x + 1"))
+    assert(generated.goSource.contains("x + 1"))
     val retryMessage = retryMessages.headOption.getOrElse(fail("expected retry prompt"))
     assert(retryMessage.contains("The previous implementation failed validation:"))
     assert(retryMessage.contains("stdout:"))
     assert(retryMessage.contains("FAIL add1 :: adds one :: expect add1(1) == 2"))
 
-  test("compiler strips echoed includes and typedefs before validating struct blocks"):
+  test("compiler strips echoed package imports and type definitions before validating struct blocks"):
     Logger.setLevel(Logger.Level.Error)
 
     val parsed = unwrap(Parser.parseProgramDef(
@@ -105,13 +105,17 @@ class LLMCompilerSuite extends munit.FunSuite:
       override def complete(messages: Seq[ChatMessage], temperature: Double): CompletionResult =
         CompletionResult(
           content =
-            """#include <stdint.h>
-              |typedef struct {
-              |  const char* taskInput;
-              |} TodoDomIds;
+            """package main
               |
-              |const char* renderTodoShell(TodoDomIds ids) {
-              |  return "ok";
+              |import "fmt"
+              |
+              |type TodoDomIds struct {
+              |  TaskInput string `json:"taskInput"`
+              |}
+              |
+              |func renderTodoShell(ids TodoDomIds) string {
+              |  _ = fmt.Sprintf
+              |  return "ok"
               |}""".stripMargin,
           usage = TokenUsage.Zero,
           provider = "openai-compatible",
@@ -121,11 +125,11 @@ class LLMCompilerSuite extends munit.FunSuite:
     val compiler = new LLMCompiler(client)
     val generated = unwrap(Await.result(Crystalliser.crystallise(blockDef, compiler, structs = parsed.structs), 30.seconds))
 
-    assert(generated.cSource.contains("""const char* renderTodoShell(TodoDomIds ids)"""))
-    assertEquals(generated.cSource.split("typedef struct").length - 1, 1)
-    assert(!generated.cSource.contains(";#include"))
+    assert(generated.goSource.contains("""func renderTodoShell(ids TodoDomIds) string"""))
+    assert(!generated.goSource.contains("type TodoDomIds struct"))
+    assert(!generated.goSource.contains("package main\n\npackage main"))
 
-  test("shared type boilerplate stripper removes repeated typedefs after types header"):
+  test("shared type boilerplate stripper removes repeated Go type definitions after package/import boilerplate"):
     val parsed = unwrap(Parser.parseProgramDef(
       """## Struct: FlightStatuses
         |- scheduled: string
@@ -135,29 +139,33 @@ class LLMCompilerSuite extends munit.FunSuite:
         |- appName: string
         |""".stripMargin
     ))
-    val typedefs = SourceTemplateEngine.renderStructTypedefs(parsed.structs)
+    val typeDefs = SourceTemplateEngine.renderTypeDefinitions(parsed.structs)
     val source =
-      """#include "types.h"
-        |#include <stdio.h>
-        |typedef struct {
-        |  const char* appName;
-        |} AppText;
-        |typedef struct {
-        |  const char* scheduled;
-        |  const char* delayed;
-        |} FlightStatuses;
+      """package main
         |
-        |void printBanner(AppText text, int32_t port) {
-        |  printf("%s %d\n", text.appName, port);
+        |import "fmt"
+        |
+        |type AppText struct {
+        |  AppName string `json:"appName"`
+        |}
+        |
+        |type FlightStatuses struct {
+        |  Scheduled string `json:"scheduled"`
+        |  Delayed string `json:"delayed"`
+        |}
+        |
+        |func printBanner(text AppText, port int32) {
+        |  fmt.Printf("%s %d\n", text.AppName, port)
         |}
         |""".stripMargin
 
-    val stripped = LLMCompiler.stripKnownBoilerplate(source, typedefs)
+    val stripped = LLMCompiler.stripKnownBoilerplate(source, typeDefs)
 
-    assert(stripped.startsWith("""void printBanner(AppText text, int32_t port)"""), stripped)
-    assert(!stripped.contains("typedef struct"), stripped)
+    assert(stripped.startsWith("""func printBanner(text AppText, port int32)"""), stripped)
+    assert(!stripped.contains("type AppText struct"), stripped)
+    assert(!stripped.contains("type FlightStatuses struct"), stripped)
 
-  test("compiler strips leading known typedefs even when the model reformats them"):
+  test("compiler strips leading known Go type definitions even when the model reformats them"):
     Logger.setLevel(Logger.Level.Error)
 
     val parsed = unwrap(Parser.parseProgramDef(
@@ -179,13 +187,12 @@ class LLMCompilerSuite extends munit.FunSuite:
       override def complete(messages: Seq[ChatMessage], temperature: Double): CompletionResult =
         CompletionResult(
           content =
-            """#include <stdio.h>
-              |typedef struct TodoDomIds {
-              |  const char* taskInput;
-              |} TodoDomIds;
+            """package main
               |
-              |const char* renderTodoShell(TodoDomIds ids) {
-              |  return "ok";
+              |type TodoDomIds struct { TaskInput string `json:"taskInput"` }
+              |
+              |func renderTodoShell(ids TodoDomIds) string {
+              |  return "ok"
               |}""".stripMargin,
           usage = TokenUsage.Zero,
           provider = "openai-compatible",
@@ -195,5 +202,5 @@ class LLMCompilerSuite extends munit.FunSuite:
     val compiler = new LLMCompiler(client)
     val generated = unwrap(Await.result(Crystalliser.crystallise(blockDef, compiler, structs = parsed.structs), 30.seconds))
 
-    assert(generated.cSource.contains("""const char* renderTodoShell(TodoDomIds ids)"""))
-    assertEquals(generated.cSource.split("typedef struct").length - 1, 1)
+    assert(generated.goSource.contains("""func renderTodoShell(ids TodoDomIds) string"""))
+    assert(!generated.goSource.contains("type TodoDomIds struct"))

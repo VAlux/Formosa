@@ -6,7 +6,7 @@ import lang.model.flow.Flow.{CallId, FlowRegion, LoopBinding, LoopBody, MatchArm
 /** Source-level expression language for expression-oriented flows.
   *
   * This tree preserves the constructs users wrote: nested calls, field access, indexing, struct/array literals, `do`,
-  * `if`, and loop-carried `loop` expressions. It is normalized into [[OrderedValue]] before C generation.
+  * `if`, and loop-carried `loop` expressions. It is normalized into [[OrderedValue]] before Go generation.
   */
 sealed trait FlowExpr derives CanEqual
 
