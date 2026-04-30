@@ -16,34 +16,29 @@ object GeneratedCallableDef:
   final case class Asset(
       name: String,
       path: String,
-      content: String
-  ) extends GeneratedCallableDef:
-    override val inputs: List[Port] = Nil
-    override val output: Port = Port("body", FormosaType.String)
-
-  final case class Template(
-      name: String,
-      path: String,
-      inputs: List[Port],
-      content: String
+      content: String,
+      inputs: List[Port] = Nil,
+      templated: Boolean = false
   ) extends GeneratedCallableDef:
     override val output: Port = Port("body", FormosaType.String)
 
-  final case class JsonEncoder(
-      name: String,
-      targetType: String
-  ) extends GeneratedCallableDef:
-    override val path: String = s"$targetType @derives json"
-    override val content: String = ""
-    override val inputs: List[Port] = List(Port("value", FormosaType.Named(targetType)))
-    override val output: Port = Port("json", FormosaType.String)
-
-  final case class JsonDecoder(
+  final case class DerivedEncoder(
       name: String,
       targetType: String,
-      resultType: String
+      format: DeriveFormat
   ) extends GeneratedCallableDef:
-    override val path: String = s"$targetType @derives json"
+    override val path: String = s"$targetType @derives ${format.token}"
     override val content: String = ""
-    override val inputs: List[Port] = List(Port("json", FormosaType.String))
+    override val inputs: List[Port] = List(Port("value", FormosaType.Named(targetType)))
+    override val output: Port = Port(format.token, FormosaType.String)
+
+  final case class DerivedDecoder(
+      name: String,
+      targetType: String,
+      resultType: String,
+      format: DeriveFormat
+  ) extends GeneratedCallableDef:
+    override val path: String = s"$targetType @derives ${format.token}"
+    override val content: String = ""
+    override val inputs: List[Port] = List(Port(format.token, FormosaType.String))
     override val output: Port = Port("result", FormosaType.Named(resultType))

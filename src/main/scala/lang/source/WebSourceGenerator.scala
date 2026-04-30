@@ -1,15 +1,16 @@
 package lang.source
 
 import lang.FormosaTypeMapping.{mapType, sanitizeTypeToken}
-import lang.model.GeneratedCallableDef
+import lang.model.GeneratedCallableDef.*
 import lang.model.flow.Flow.StructDef
-import lang.model.{FormosaType, Port}
+import lang.model.{DeriveFormat, FormosaType, GeneratedCallableDef, Port}
+import lang.source.serialization.JsonSerialization
 import prompt.CGenerationPrompt
 
 import java.nio.charset.StandardCharsets
 import scala.collection.mutable
 
-/** Deterministic C generation for file-backed web assets, templates, and derived JSON callables. */
+/** Deterministic C generation for file-backed web assets and derived callables. */
 object WebSourceGenerator:
   private enum TemplateToken:
     case Literal(value: String)
@@ -17,31 +18,43 @@ object WebSourceGenerator:
     case Raw(path: List[String])
     case Json(path: List[String])
 
-  def validateTemplate(template: GeneratedCallableDef.Template, structs: List[StructDef]): List[String] =
-    parseTemplate(template.content) match
+  def validateAsset(asset: Asset, structs: List[StructDef]): List[String] =
+    parseTemplate(asset.content) match
       case Left(message) => List(message)
       case Right(tokens) =>
         val structMap = structs.map(struct => struct.name -> struct).toMap
         tokens.flatMap {
           case TemplateToken.Literal(_) => Nil
           case TemplateToken.Escaped(path) =>
-            validatePath(path, template.inputs, structMap).flatMap { tpe =>
-              Either.cond(
-                tpe == FormosaType.String,
-                (),
-                s"Template '${template.name}' placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
-              )
-            }.left.toOption.toList
+            validatePath(path, asset.inputs, structMap)
+              .flatMap { tpe =>
+                Either.cond(
+                  tpe == FormosaType.String,
+                  (),
+                  s"Asset '${asset.name}' placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
+                )
+              }
+              .left
+              .toOption
+              .toList
           case TemplateToken.Raw(path) =>
-            validatePath(path, template.inputs, structMap).flatMap { tpe =>
-              Either.cond(
-                tpe == FormosaType.String,
-                (),
-                s"Template '${template.name}' raw placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
-              )
-            }.left.toOption.toList
+            validatePath(path, asset.inputs, structMap)
+              .flatMap { tpe =>
+                Either.cond(
+                  tpe == FormosaType.String,
+                  (),
+                  s"Asset '${asset.name}' raw placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
+                )
+              }
+              .left
+              .toOption
+              .toList
           case TemplateToken.Json(path) =>
-            validatePath(path, template.inputs, structMap).flatMap(tpe => validateJsonType(tpe, structMap)).left.toOption.toList
+            validatePath(path, asset.inputs, structMap)
+              .flatMap(tpe => JsonSerialization.validateJsonType(tpe, structMap))
+              .left
+              .toOption
+              .toList
         }
 
   def renderGeneratedCallable(
@@ -50,12 +63,16 @@ object WebSourceGenerator:
       includeTypes: String
   ): String =
     generated match
-      case asset: GeneratedCallableDef.Asset          => renderAsset(asset)
-      case template: GeneratedCallableDef.Template    => renderTemplate(template, structs, includeTypes)
-      case encoder: GeneratedCallableDef.JsonEncoder => renderJsonEncoder(encoder, structs, includeTypes)
-      case decoder: GeneratedCallableDef.JsonDecoder => renderJsonDecoder(decoder, structs, includeTypes)
+      case asset: Asset if asset.templated => renderTemplatedAsset(asset, structs, includeTypes)
+      case asset: Asset                    => renderAsset(asset)
+      case encoder: DerivedEncoder if encoder.format == DeriveFormat.Json =>
+        JsonSerialization.renderJsonEncoder(encoder, structs, includeTypes)
+      case decoder: DerivedDecoder if decoder.format == DeriveFormat.Json =>
+        JsonSerialization.renderJsonDecoder(decoder, structs, includeTypes)
+      case other =>
+        sys.error(s"Unsupported generated derive format '${other.path}'")
 
-  private def renderAsset(asset: GeneratedCallableDef.Asset): String =
+  private def renderAsset(asset: Asset): String =
     val cName = CGenerationPrompt.sanitizeName(asset.name)
     val literal =
       cStringLiteralChunks(asset.content) match
@@ -68,10 +85,14 @@ object WebSourceGenerator:
         |  return $literal;
         |}""".stripMargin
 
-  private def renderTemplate(template: GeneratedCallableDef.Template, structs: List[StructDef], includeTypes: String): String =
-    val tokens = parseTemplate(template.content).fold(message => sys.error(message), identity)
+  private def renderTemplatedAsset(
+      asset: Asset,
+      structs: List[StructDef],
+      includeTypes: String
+  ): String =
+    val tokens = parseTemplate(asset.content).fold(message => sys.error(message), identity)
     val structMap = structs.map(struct => struct.name -> struct).toMap
-    val jsonTypes = tokens.collect { case TemplateToken.Json(path) => resolvePathType(path, template.inputs, structMap) }
+    val jsonTypes = tokens.collect { case TemplateToken.Json(path) => resolvePathType(path, asset.inputs, structMap) }
     val needsHtmlEscaping = tokens.exists {
       case TemplateToken.Escaped(_) => true
       case _                        => false
@@ -81,12 +102,16 @@ object WebSourceGenerator:
         renderStringBuilderSupport,
         Option.when(needsHtmlEscaping)(renderHtmlEscapeSupport).getOrElse(""),
         Option.when(jsonTypes.nonEmpty)(renderFmValueRuntimeSupport(includeParser = false)).getOrElse(""),
-        Option.when(jsonTypes.nonEmpty)(renderJsonAdapters(collectJsonTypes(jsonTypes, structMap), structMap)).getOrElse("")
+        Option
+          .when(jsonTypes.nonEmpty)(
+            JsonSerialization.renderJsonAdapters(JsonSerialization.collectJsonTypes(jsonTypes, structMap), structMap)
+          )
+          .getOrElse("")
       ).filter(_.nonEmpty).mkString("\n\n")
-    val cName = CGenerationPrompt.sanitizeName(template.name)
+    val cName = CGenerationPrompt.sanitizeName(asset.name)
     val params =
-      if template.inputs.isEmpty then "void"
-      else template.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
+      if asset.inputs.isEmpty then "void"
+      else asset.inputs.map(port => s"${mapType(port.tpe)} in_${port.name}").mkString(", ")
     val bodyLines = tokens.flatMap {
       case TemplateToken.Literal(value) => appendLiteralLines("&__fm_sb", value)
       case TemplateToken.Escaped(path) =>
@@ -94,12 +119,12 @@ object WebSourceGenerator:
       case TemplateToken.Raw(path) =>
         List(s"__fm_sb_append(&__fm_sb, ${renderPath(path)});")
       case TemplateToken.Json(path) =>
-        val tpe = resolvePathType(path, template.inputs, structMap)
+        val tpe = resolvePathType(path, asset.inputs, structMap)
         List(
           "{",
           "  FmArena __fm_json_arena;",
           "  fm_arena_init(&__fm_json_arena);",
-          s"  FmValue* __fm_json_value = ${jsonBoxFunctionName(tpe)}(&__fm_json_arena, ${renderPath(path)});",
+          s"  FmValue* __fm_json_value = ${JsonSerialization.jsonBoxFunctionName(tpe)}(&__fm_json_arena, ${renderPath(path)});",
           "  const char* __fm_json_text = fm_json_stringify(__fm_json_value);",
           "  __fm_sb_append(&__fm_sb, __fm_json_text);",
           "  free((void*)__fm_json_text);",
@@ -123,87 +148,6 @@ object WebSourceGenerator:
         |  return __fm_sb_finish(&__fm_sb);
         |}""".stripMargin
 
-  private def renderJsonEncoder(
-      encoder: GeneratedCallableDef.JsonEncoder,
-      structs: List[StructDef],
-      includeTypes: String
-  ): String =
-    val targetType = FormosaType.Named(encoder.targetType)
-    val structMap = structs.map(struct => struct.name -> struct).toMap
-    val cName = CGenerationPrompt.sanitizeName(encoder.name)
-    val support = List(
-      renderStringBuilderSupport,
-      renderFmValueRuntimeSupport(includeParser = false),
-      renderJsonAdapters(collectJsonTypes(List(targetType), structMap), structMap)
-    ).filter(_.nonEmpty).mkString("\n\n")
-    s"""|$includeTypes
-        |#include <stdbool.h>
-        |#include <stddef.h>
-        |#include <stdint.h>
-        |#include <stdio.h>
-        |#include <stdlib.h>
-        |#include <string.h>
-        |
-        |$support
-        |
-        |const char* $cName(${mapType(targetType)} in_value) {
-        |  FmArena arena;
-        |  fm_arena_init(&arena);
-        |  FmValue* value = ${jsonBoxFunctionName(targetType)}(&arena, in_value);
-        |  const char* json = fm_json_stringify(value);
-        |  fm_arena_free(&arena);
-        |  return json;
-        |}""".stripMargin
-
-  private def renderJsonDecoder(
-      decoder: GeneratedCallableDef.JsonDecoder,
-      structs: List[StructDef],
-      includeTypes: String
-  ): String =
-    val targetType = FormosaType.Named(decoder.targetType)
-    val resultType = FormosaType.Named(decoder.resultType)
-    val structMap = structs.map(struct => struct.name -> struct).toMap
-    val cName = CGenerationPrompt.sanitizeName(decoder.name)
-    val support = List(
-      renderStringBuilderSupport,
-      renderFmValueRuntimeSupport(includeParser = true),
-      renderJsonAdapters(collectJsonTypes(List(targetType), structMap), structMap)
-    ).filter(_.nonEmpty).mkString("\n\n")
-    s"""|$includeTypes
-        |#include <stdbool.h>
-        |#include <stddef.h>
-        |#include <stdint.h>
-        |#include <stdio.h>
-        |#include <stdlib.h>
-        |#include <string.h>
-        |
-        |$support
-        |
-        |${mapType(resultType)} $cName(const char* in_json) {
-        |  ${mapType(resultType)} result;
-        |  memset(&result, 0, sizeof(result));
-        |  FmArena arena;
-        |  fm_arena_init(&arena);
-        |  char error[256] = {0};
-        |  FmValue* root = fm_json_parse(&arena, in_json, error, sizeof(error));
-        |  if (!root) {
-        |    result.ok = false;
-        |    result.error = __fm_json_strdup(error[0] ? error : "malformed JSON");
-        |    fm_arena_free(&arena);
-        |    return result;
-        |  }
-        |  if (!${jsonUnboxFunctionName(targetType)}(root, &result.value, error, sizeof(error))) {
-        |    result.ok = false;
-        |    result.error = __fm_json_strdup(error[0] ? error : "invalid JSON shape");
-        |    fm_arena_free(&arena);
-        |    return result;
-        |  }
-        |  result.ok = true;
-        |  result.error = __fm_json_strdup("");
-        |  fm_arena_free(&arena);
-        |  return result;
-        |}""".stripMargin
-
   private def parseTemplate(content: String): Either[String, List[TemplateToken]] =
     val tokens = mutable.ListBuffer.empty[TemplateToken]
     var idx = 0
@@ -216,7 +160,7 @@ object WebSourceGenerator:
         if nextDouble > idx then tokens += TemplateToken.Literal(content.substring(idx, nextDouble))
         if content.startsWith("{{{", nextDouble) then
           val end = content.indexOf("}}}", nextDouble + 3)
-          if end < 0 then return Left("Unclosed raw template placeholder")
+          if end < 0 then return Left("Unclosed raw asset placeholder")
           val inner = content.substring(nextDouble + 3, end).trim
           parsePath(inner) match
             case Left(error) => return Left(error)
@@ -224,7 +168,7 @@ object WebSourceGenerator:
           idx = end + 3
         else
           val end = content.indexOf("}}", nextDouble + 2)
-          if end < 0 then return Left("Unclosed template placeholder")
+          if end < 0 then return Left("Unclosed asset placeholder")
           val inner = content.substring(nextDouble + 2, end).trim
           if inner.startsWith("json ") then
             parsePath(inner.stripPrefix("json").trim) match
@@ -240,19 +184,18 @@ object WebSourceGenerator:
   private val pathPattern = "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$".r
 
   private def parsePath(text: String): Either[String, List[String]] =
-    if text.isEmpty then Left("Empty template placeholder")
-    else
-      if pathPattern.pattern.matcher(text).matches() then Right(text.split('.').toList)
-      else Left(s"Invalid template placeholder path '$text'")
+    if text.isEmpty then Left("Empty asset placeholder")
+    else if pathPattern.pattern.matcher(text).matches() then Right(text.split('.').toList)
+    else Left(s"Invalid asset placeholder path '$text'")
 
   private def validatePath(
       path: List[String],
       inputs: List[Port],
       structMap: Map[String, StructDef]
   ): Either[String, FormosaType] =
-    Either.cond(path.nonEmpty, (), "Template placeholder path is empty").flatMap { _ =>
+    Either.cond(path.nonEmpty, (), "Asset placeholder path is empty").flatMap { _ =>
       inputs.find(_.name == path.head) match
-        case None => Left(s"Unknown template input '${path.head}'")
+        case None => Left(s"Unknown asset input '${path.head}'")
         case Some(root) =>
           path.tail.foldLeft[Either[String, FormosaType]](Right(root.tpe)) {
             case (Right(FormosaType.Named(structName)), fieldName) =>
@@ -264,7 +207,7 @@ object WebSourceGenerator:
               Left(s"Cannot access field '$fieldName' on non-struct type '${other.render}'")
             case (left @ Left(_), _) => left
           }
-      }
+    }
 
   private def resolvePathType(path: List[String], inputs: List[Port], structMap: Map[String, StructDef]): FormosaType =
     validatePath(path, inputs, structMap).fold(message => sys.error(message), identity)
@@ -272,150 +215,7 @@ object WebSourceGenerator:
   private def renderPath(path: List[String]): String =
     path.tail.foldLeft(s"in_${path.head}")((expr, field) => s"($expr).$field")
 
-  private def validateJsonType(tpe: FormosaType, structMap: Map[String, StructDef]): Either[String, Unit] =
-    tpe match
-      case FormosaType.Unit => Left("JSON serialization does not support unit")
-      case FormosaType.Named(name) if !structMap.contains(name) =>
-        Left(s"JSON serialization references unknown struct '$name'")
-      case FormosaType.Named(name) =>
-        structMap(name).fields.foldLeft[Either[String, Unit]](Right(())) { case (acc, field) =>
-          acc.flatMap(_ => validateJsonType(field.tpe, structMap))
-        }
-      case FormosaType.Array(elementType, _) => validateJsonType(elementType, structMap)
-      case _                                => Right(())
-
-  private def collectJsonTypes(types: Iterable[FormosaType], structMap: Map[String, StructDef]): List[FormosaType] =
-    val seen = mutable.LinkedHashSet.empty[FormosaType]
-    val visiting = mutable.Set.empty[FormosaType]
-    def visit(tpe: FormosaType): Unit =
-      if !seen.contains(tpe) && !visiting.contains(tpe) then
-        visiting += tpe
-        tpe match
-          case FormosaType.Named(name) =>
-            structMap.get(name).foreach(_.fields.foreach(field => visit(field.tpe)))
-          case FormosaType.Array(elementType, _) =>
-            visit(elementType)
-          case _ => ()
-        visiting -= tpe
-        seen += tpe
-    types.foreach(visit)
-    seen.toList
-
-  private def jsonBoxFunctionName(tpe: FormosaType): String =
-    s"__fm_box_${sanitizeTypeToken(tpe)}"
-
-  private def jsonUnboxFunctionName(tpe: FormosaType): String =
-    s"__fm_unbox_${sanitizeTypeToken(tpe)}"
-
-  private def renderJsonAdapters(types: List[FormosaType], structMap: Map[String, StructDef]): String =
-    types.map(tpe => renderJsonAdapter(tpe, structMap)).mkString("\n\n")
-
-  private def renderJsonAdapter(tpe: FormosaType, structMap: Map[String, StructDef]): String =
-    val boxName = jsonBoxFunctionName(tpe)
-    val unboxName = jsonUnboxFunctionName(tpe)
-    val cType = mapType(tpe)
-    val boxBody = tpe match
-      case FormosaType.Int32 | FormosaType.Int64 | FormosaType.Float32 | FormosaType.Float64 =>
-        "return fm_value_number(arena, (double)value);"
-      case FormosaType.Bool =>
-        "return fm_value_bool(arena, value);"
-      case FormosaType.String =>
-        "return fm_value_string(arena, value ? value : \"\");"
-      case FormosaType.Bytes =>
-        """|FmValue* arr = fm_value_array(arena);
-           |  for (int64_t i = 0; i < value.len; ++i) {
-           |    fm_array_add(arena, arr, fm_value_number(arena, (double)value.data[i]));
-           |  }
-           |  return arr;""".stripMargin
-      case FormosaType.Named(name) =>
-        val struct = structMap.getOrElse(name, sys.error(s"Unknown struct '$name' during JSON generation"))
-        val lines = mutable.ListBuffer[String]("FmValue* obj = fm_value_object(arena);")
-        struct.fields.foreach { field =>
-          lines += s"""  fm_object_add(arena, obj, "${field.name}", ${jsonBoxFunctionName(field.tpe)}(arena, value.${field.name}));"""
-        }
-        lines += "  return obj;"
-        lines.mkString("\n")
-      case arrayType: FormosaType.Array =>
-        s"""|FmValue* arr = fm_value_array(arena);
-            |  for (int32_t i = 0; i < ${arrayType.size}; ++i) {
-            |    fm_array_add(arena, arr, ${jsonBoxFunctionName(arrayType.elementType)}(arena, value.data[i]));
-            |  }
-            |  return arr;""".stripMargin
-      case FormosaType.Unit =>
-        sys.error("JSON serialization does not support unit")
-    val unboxBody = tpe match
-      case FormosaType.Int32 =>
-        """|if (!value || value->kind != FM_VALUE_NUMBER) return fm_set_error(error, error_cap, "expected number");
-           |  *out = (int32_t)value->as.number;
-           |  return true;""".stripMargin
-      case FormosaType.Int64 =>
-        """|if (!value || value->kind != FM_VALUE_NUMBER) return fm_set_error(error, error_cap, "expected number");
-           |  *out = (int64_t)value->as.number;
-           |  return true;""".stripMargin
-      case FormosaType.Float32 =>
-        """|if (!value || value->kind != FM_VALUE_NUMBER) return fm_set_error(error, error_cap, "expected number");
-           |  *out = (float)value->as.number;
-           |  return true;""".stripMargin
-      case FormosaType.Float64 =>
-        """|if (!value || value->kind != FM_VALUE_NUMBER) return fm_set_error(error, error_cap, "expected number");
-           |  *out = value->as.number;
-           |  return true;""".stripMargin
-      case FormosaType.Bool =>
-        """|if (!value || value->kind != FM_VALUE_BOOL) return fm_set_error(error, error_cap, "expected bool");
-           |  *out = value->as.boolean;
-           |  return true;""".stripMargin
-      case FormosaType.String =>
-        """|if (!value || value->kind != FM_VALUE_STRING) return fm_set_error(error, error_cap, "expected string");
-           |  *out = __fm_json_strdup(value->as.string ? value->as.string : "");
-           |  if (!*out) return fm_set_error(error, error_cap, "allocation failed");
-           |  return true;""".stripMargin
-      case FormosaType.Bytes =>
-        """|if (!value || value->kind != FM_VALUE_ARRAY) return fm_set_error(error, error_cap, "expected array");
-           |  out->len = (int64_t)value->as.array.len;
-           |  out->data = NULL;
-           |  if (out->len > 0) {
-           |    out->data = (uint8_t*)malloc((size_t)out->len);
-           |    if (!out->data) return fm_set_error(error, error_cap, "allocation failed");
-           |  }
-           |  for (size_t i = 0; i < value->as.array.len; ++i) {
-           |    FmValue* item = value->as.array.items[i];
-           |    if (!item || item->kind != FM_VALUE_NUMBER || item->as.number < 0 || item->as.number > 255) {
-           |      return fm_set_error(error, error_cap, "expected byte array");
-           |    }
-           |    out->data[i] = (uint8_t)item->as.number;
-           |  }
-           |  return true;""".stripMargin
-      case FormosaType.Named(name) =>
-        val struct = structMap.getOrElse(name, sys.error(s"Unknown struct '$name' during JSON generation"))
-        val lines = mutable.ListBuffer[String](
-          "if (!value || value->kind != FM_VALUE_OBJECT) return fm_set_error(error, error_cap, \"expected object\");",
-          s"  *out = ($name){0};"
-        )
-        struct.fields.foreach { field =>
-          lines += s"""  FmValue* field_${field.name} = fm_object_get(value, "${field.name}");"""
-          lines += s"""  if (!field_${field.name}) return fm_set_error(error, error_cap, "missing field '${field.name}'");"""
-          lines += s"""  if (!${jsonUnboxFunctionName(field.tpe)}(field_${field.name}, &out->${field.name}, error, error_cap)) return false;"""
-        }
-        lines += "  return true;"
-        lines.mkString("\n")
-      case arrayType: FormosaType.Array =>
-        s"""|if (!value || value->kind != FM_VALUE_ARRAY) return fm_set_error(error, error_cap, "expected array");
-            |  if (value->as.array.len != ${arrayType.size}) return fm_set_error(error, error_cap, "array length mismatch");
-            |  for (size_t i = 0; i < ${arrayType.size}; ++i) {
-            |    if (!${jsonUnboxFunctionName(arrayType.elementType)}(value->as.array.items[i], &out->data[i], error, error_cap)) return false;
-            |  }
-            |  return true;""".stripMargin
-      case FormosaType.Unit =>
-        sys.error("JSON decoding does not support unit")
-    s"""|static FmValue* $boxName(FmArena* arena, $cType value) {
-        |  ${boxBody.linesIterator.mkString("\n  ")}
-        |}
-        |
-        |static bool $unboxName(FmValue* value, $cType* out, char* error, size_t error_cap) {
-        |  ${unboxBody.linesIterator.mkString("\n  ")}
-        |}""".stripMargin
-
-  private def renderStringBuilderSupport: String =
+  def renderStringBuilderSupport: String =
     """|typedef struct {
        |  char* data;
        |  size_t len;
@@ -479,11 +279,10 @@ object WebSourceGenerator:
        |  }
        |}""".stripMargin
 
-  private def renderFmValueRuntimeSupport(includeParser: Boolean): String =
+  def renderFmValueRuntimeSupport(includeParser: Boolean): String =
     val parser =
       if !includeParser then ""
-      else
-        """
+      else """
           |
           |typedef struct {
           |  const char* input;
@@ -666,7 +465,8 @@ object WebSourceGenerator:
           |  return value;
           |}
           |""".stripMargin
-    s"""|$renderJsonBaseSupport
+
+    s"""|${JsonSerialization.renderJsonBaseSupport}
         |
         |typedef struct FmArenaChunk {
         |  struct FmArenaChunk* next;
@@ -907,31 +707,6 @@ object WebSourceGenerator:
         |}
         |$parser""".stripMargin
 
-  private def renderJsonBaseSupport: String =
-    """|static void __fm_json_append_escaped_string(__fm_string_builder* sb, const char* text) {
-       |  __fm_sb_append_char(sb, '"');
-       |  if (text) {
-       |    for (const unsigned char* p = (const unsigned char*)text; *p; ++p) {
-       |      switch (*p) {
-       |        case '"': __fm_sb_append(sb, "\\\""); break;
-       |        case '\\': __fm_sb_append(sb, "\\\\"); break;
-       |        case '\n': __fm_sb_append(sb, "\\n"); break;
-       |        case '\r': __fm_sb_append(sb, "\\r"); break;
-       |        case '\t': __fm_sb_append(sb, "\\t"); break;
-       |        default:
-       |          if (*p < 0x20) {
-       |            char tmp[8];
-       |            snprintf(tmp, sizeof(tmp), "\\u%04x", (unsigned int)*p);
-       |            __fm_sb_append(sb, tmp);
-       |          } else {
-       |            __fm_sb_append_char(sb, (char)*p);
-       |          }
-       |      }
-       |    }
-       |  }
-       |  __fm_sb_append_char(sb, '"');
-       |}""".stripMargin
-
   private def appendLiteralLines(builderExpr: String, value: String): List[String] =
     cStringLiteralChunks(value).map(chunk => s"""__fm_sb_append($builderExpr, "$chunk");""")
 
@@ -945,13 +720,13 @@ object WebSourceGenerator:
     bytes
       .map(_ & 0xff)
       .map {
-        case 0x08 => "\\b"
-        case 0x09 => "\\t"
-        case 0x0a => "\\n"
-        case 0x0c => "\\f"
-        case 0x0d => "\\r"
-        case 0x22 => "\\\""
-        case 0x5c => "\\\\"
+        case 0x08                        => "\\b"
+        case 0x09                        => "\\t"
+        case 0x0a                        => "\\n"
+        case 0x0c                        => "\\f"
+        case 0x0d                        => "\\r"
+        case 0x22                        => "\\\""
+        case 0x5c                        => "\\\\"
         case b if b >= 0x20 && b <= 0x7e => b.toChar.toString
         case b                           => f"\\x$b%02x"
       }

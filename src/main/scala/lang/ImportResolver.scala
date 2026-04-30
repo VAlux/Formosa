@@ -107,8 +107,7 @@ object ImportResolver:
       builtins = incoming.builtins ++ acc.builtins,
       rawFlows = incoming.rawFlows ++ acc.rawFlows,
       assets = incoming.assets ++ acc.assets,
-      templates = incoming.templates ++ acc.templates,
-      jsonDerives = incoming.jsonDerives ++ acc.jsonDerives,
+      derives = incoming.derives ++ acc.derives,
       sources = incoming.sources ++ acc.sources
     )
 
@@ -118,8 +117,8 @@ object ImportResolver:
     val existingFlowNames = existing.rawFlows.map(_.name).toSet
     val existingStructNames = existing.structs.map(_.name).toSet
     val existingGeneratedNames =
-      (existing.assets.map(_.name) ++ existing.templates.map(_.name) ++ existing.jsonDerives.flatMap(d =>
-        List(d.encoderName, d.decoderName)
+      (existing.assets.map(_.name) ++ existing.derives.flatMap(
+        _.generatedNames
       )).toSet
     val diagnostics = ListBuffer.empty[Diagnostic]
 
@@ -161,18 +160,17 @@ object ImportResolver:
           incoming.sources.structs.get(s.name)
         )
     }
-    (incoming.assets.map(_.name) ++ incoming.templates.map(_.name) ++ incoming.jsonDerives.flatMap(d =>
-      List(d.encoderName, d.decoderName)
-    )).foreach { name =>
-      if existingGeneratedNames.contains(name) || existingBlockNames.contains(name) || existingBuiltinNames.contains(
-          name
-        ) || existingFlowNames.contains(name)
-      then diagnostics += Diagnostic(
-        DiagnosticDomain.importing,
-        s"Name conflict: generated callable '$name' from '$incomingPath' is already defined",
-        incoming.sources.generatedCallables.get(name)
-      )
-    }
+    (incoming.assets.map(_.name) ++ incoming.derives.flatMap(_.generatedNames))
+      .foreach { name =>
+        if existingGeneratedNames.contains(name) || existingBlockNames.contains(name) || existingBuiltinNames.contains(
+            name
+          ) || existingFlowNames.contains(name)
+        then diagnostics += Diagnostic(
+          DiagnosticDomain.importing,
+          s"Name conflict: generated callable '$name' from '$incomingPath' is already defined",
+          incoming.sources.generatedCallables.get(name)
+        )
+      }
 
     Result.fromDiagnostics(diagnostics.toList, ())
 
@@ -182,15 +180,9 @@ object ImportResolver:
         asset.copy(content = Some(content))
       )
     )
-    val templateResults = raw.templates.map(template =>
-      readGeneratedFile(source, template.path, raw.sources.generatedCallables.get(template.name)).map(content =>
-        template.copy(content = Some(content))
-      )
-    )
     for
       assets <- Result.sequence(assetResults)
-      templates <- Result.sequence(templateResults)
-    yield raw.copy(assets = assets, templates = templates)
+    yield raw.copy(assets = assets)
 
   private def readGeneratedFile(source: ImportSource, rawPath: String, sourceRef: Option[SourceRef]): Result[String] =
     try

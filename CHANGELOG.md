@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-04-30
+
+### Generic derives syntax and encode-only JSON derivation
+
+Formosa now parses `@derives` directives as format-aware metadata while keeping JSON as the only implemented codec
+backend. Structs can derive an encoder alone with `@derives json as <encoder>` or derive both encoder and decoder with
+`@derives json as <encoder>, <decoder>`. Unsupported formats such as `yaml` parse far enough to report a clear semantic
+diagnostic instead of being treated as invalid directive syntax.
+
+#### Added
+- generic `@derives <format> as <encoder>[, <decoder>]` parsing for struct-local derive directives
+- encode-only JSON derivation that generates no `<Type>JsonResult` result struct
+- derive format registry with JSON as the supported backend and clear diagnostics for unsupported formats
+
+#### Changed
+- generated derive callable definitions are now format-neutral encoder and decoder models
+- JSON derive C rendering is routed through the registered JSON backend while preserving existing generated output
+- import conflict checks now account for optional decoder names in derived callables
+
+#### Fixed
+- encode-only derives no longer reserve or conflict with the decoder result struct name
+- generated name distinctness checks now apply only to supplied derive callable names
+
+#### Verification
+```bash
+sbt "testOnly ParserSuite LinkerBuiltinSuite ImportResolverSuite"
+# Passed: Total 185, Failed 0, Errors 0, Passed 185
+
+sbt test
+# Passed: Total 240, Failed 0, Errors 0, Passed 240
+```
+
 ## 2026-04-29
 
 ### Struct-local JSON derivation and shared FmValue JSON runtime

@@ -150,14 +150,14 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val outputDir = linkFileProgram(main)
     assertEquals(runBinary(outputDir), "body { color: red; }")
 
-  test("links generated templates with HTML escaping and JSON insertion"):
+  test("links parameterized assets with HTML escaping and JSON insertion"):
     val dir = Files.createTempDirectory("formosa-web-template-")
     Files.createDirectories(dir.resolve("web"))
     Files.writeString(dir.resolve("web/index.html"), "<h1>{{ model.title }}</h1><script>seed={{ json model }}</script>")
     val main = dir.resolve("main.md")
     Files.writeString(
       main,
-      """@template web/index.html as renderIndex(model: PageModel)
+      """@asset web/index.html as renderIndex(model: PageModel)
         |
         |## Struct: PageModel
         |- title: string
@@ -180,7 +180,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     Files.writeString(
       main,
       """## Struct: PageModel
-        |@derives json as pageModelToJson, pageModelFromJson
+        |@derives json as pageModelToJson
         |- title: string
         |- count: int
         |
@@ -190,6 +190,8 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |""".stripMargin
     )
 
+    val program = unwrap(Parser.parseProgramDef(main))
+    assert(!program.structs.exists(_.name == "PageModelJsonResult"))
     val outputDir = linkFileProgram(main)
     assertEquals(runBinary(outputDir), """{"title":"Quote \" here","count":7}""")
 

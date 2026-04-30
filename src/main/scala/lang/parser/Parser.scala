@@ -61,21 +61,18 @@ private[lang] case class RawCallableMeta(
 private[lang] case class RawAssetDef(
     name: String,
     path: String,
+    inputs: List[Port] = Nil,
+    templated: Boolean = false,
     content: Option[String] = None
 )
 
-private[lang] case class RawTemplateDef(
-    name: String,
-    path: String,
-    inputs: List[Port],
-    content: Option[String] = None
-)
-
-private[lang] case class RawJsonDeriveDef(
+private[lang] case class RawDeriveDef(
     targetType: String,
+    format: String,
     encoderName: String,
-    decoderName: String
-)
+    decoderName: Option[String]
+):
+  def generatedNames: List[String] = encoderName :: decoderName.toList
 
 /** Parsed legacy/source-compatible flow before normalization. */
 private[lang] case class RawFlow(
@@ -94,8 +91,7 @@ private[lang] case class RawProgramDef(
     builtins: List[BuiltinDef],
     rawFlows: List[RawFlow],
     assets: List[RawAssetDef] = Nil,
-    templates: List[RawTemplateDef] = Nil,
-    jsonDerives: List[RawJsonDeriveDef] = Nil,
+    derives: List[RawDeriveDef] = Nil,
     sources: ProgramSources = ProgramSources.empty
 )
 
@@ -133,8 +129,7 @@ object Parser:
                 builtins = builtins,
                 rawFlows = rawFlows,
                 assets = layout.assets,
-                templates = layout.templates,
-                jsonDerives = layout.jsonDerives,
+                derives = layout.derives,
                 sources = layout.sources
               )
             )
@@ -178,8 +173,7 @@ object Parser:
   private final case class SourceLayout(
       imports: List[ImportDirective],
       assets: List[RawAssetDef],
-      templates: List[RawTemplateDef],
-      jsonDerives: List[RawJsonDeriveDef],
+      derives: List[RawDeriveDef],
       sources: ProgramSources,
       callableBodyStartLines: Map[(String, String), Int],
       diagnostics: List[Diagnostic]
@@ -202,7 +196,7 @@ object Parser:
         case failure: Parsed.Failure =>
           diagnostics += Diagnostic(
             DiagnosticDomain.parsing,
-            s"Invalid template parameter list: ${failure.trace().longAggregateMsg}",
+            s"Invalid asset parameter list: ${failure.trace().longAggregateMsg}",
             Some(source)
           )
           None
@@ -224,44 +218,44 @@ object Parser:
       }
       .toList
 
-    val assetPattern = raw"^@asset\s+(\S+)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*$$".r
-    val templatePattern = raw"^@template\s+(\S+)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)(\(.*\))\s*$$".r
-    val jsonDerivePattern =
-      raw"^@derives\s+json\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*$$".r
+    val assetPattern = raw"^@asset\s+(\S+)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)(\(.*\))?\s*$$".r
+    val derivePattern =
+      raw"^@derives\s+([A-Za-z_][A-Za-z0-9_]*)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*,\s*([A-Za-z_][A-Za-z0-9_]*))?\s*$$".r
 
     val assets = ListBuffer.empty[RawAssetDef]
-    val templates = ListBuffer.empty[RawTemplateDef]
     val generatedCallables = ListBuffer.empty[(String, SourceRef)]
 
     prelude.foreach { case (line, idx) =>
       val trimmed = line.trim
       val source = sourceAt(idx)
       trimmed match
-        case assetPattern(path, name) =>
-          assets += RawAssetDef(name, path)
-          generatedCallables += name -> source
-        case templatePattern(path, name, portsText) =>
-          parsePorts(portsText, source).foreach { ports =>
-            templates += RawTemplateDef(name, path, ports)
-            generatedCallables += name -> source
-          }
+        case assetPattern(path, name, portsText) =>
+          Option(portsText) match
+            case Some(text) =>
+              parsePorts(text, source).foreach { ports =>
+                assets += RawAssetDef(name, path, inputs = ports, templated = true)
+                generatedCallables += name -> source
+              }
+            case None =>
+              assets += RawAssetDef(name, path)
+              generatedCallables += name -> source
         case other if other.startsWith("@asset") =>
           diagnostics += Diagnostic(
             DiagnosticDomain.parsing,
-            "Invalid asset directive; expected '@asset <path> as <name>'",
+            "Invalid asset directive; expected '@asset <path> as <name>' or '@asset <path> as <name>(<params>)'",
             Some(source)
           )
         case other if other.startsWith("@template") =>
           diagnostics += Diagnostic(
             DiagnosticDomain.parsing,
-            "Invalid template directive; expected '@template <path> as <name>(<params>)'",
+            "Invalid directive; use '@asset <path> as <name>' or '@asset <path> as <name>(<params>)'",
             Some(source)
           )
         case _ => ()
     }
 
     val structs = ListBuffer.empty[(String, SourceRef)]
-    val jsonDerives = ListBuffer.empty[RawJsonDeriveDef]
+    val derives = ListBuffer.empty[RawDeriveDef]
     val blocks = ListBuffer.empty[(String, SourceRef)]
     val builtins = ListBuffer.empty[(String, SourceRef)]
     val flows = ListBuffer.empty[(String, SourceRef)]
@@ -291,14 +285,14 @@ object Parser:
         currentStruct match
           case Some(structName) =>
             trimmed match
-              case jsonDerivePattern(encoderName, decoderName) =>
-                jsonDerives += RawJsonDeriveDef(structName, encoderName, decoderName)
+              case derivePattern(format, encoderName, decoderName) =>
+                derives += RawDeriveDef(structName, format, encoderName, Option(decoderName))
                 generatedCallables += encoderName -> sourceAt(idx)
-                generatedCallables += decoderName -> sourceAt(idx)
+                Option(decoderName).foreach(name => generatedCallables += name -> sourceAt(idx))
               case _ =>
                 diagnostics += Diagnostic(
                   DiagnosticDomain.parsing,
-                  "Invalid derives directive; expected '@derives json as <encoder>, <decoder>'",
+                  "Invalid derives directive; expected '@derives <format> as <encoder>[, <decoder>]'",
                   Some(sourceAt(idx))
                 )
           case None =>
@@ -373,8 +367,7 @@ object Parser:
     SourceLayout(
       imports = imports,
       assets = assets.toList,
-      templates = templates.toList,
-      jsonDerives = jsonDerives.toList,
+      derives = derives.toList,
       sources = ProgramSources(
         structs = structs.toMap,
         blocks = blocks.toMap,
@@ -465,7 +458,7 @@ object Parser:
     * in scope during flow desugaring.
     */
   private[lang] def buildProgramDef(raw: RawProgramDef): Result[ProgramDef] =
-    val RawProgramDef(structs, blocks, builtins, rawFlows, assets, templates, jsonDerives, sources) = raw
+    val RawProgramDef(structs, blocks, builtins, rawFlows, assets, derives, sources) = raw
     val diagnostics = ListBuffer.empty[Diagnostic]
 
     def blockSource(name: String): Option[SourceRef] = sources.blocks.get(name)
@@ -497,24 +490,58 @@ object Parser:
     val structNames = structs.map(_.name).toSet
     val structMap = structs.map(s => s.name -> s).toMap
 
-    val generatedJsonResultStructs = jsonDerives.map(derive =>
-      StructDef(
-        s"${derive.targetType}JsonResult",
-        List(
-          FieldDef("ok", FormosaType.Bool),
-          FieldDef("value", FormosaType.Named(derive.targetType)),
-          FieldDef("error", FormosaType.String)
+    def deriveSource(derive: RawDeriveDef): Option[SourceRef] =
+      generatedSource(derive.encoderName).orElse(derive.decoderName.flatMap(generatedSource))
+
+    def deriveLabel(format: DeriveFormat): String =
+      s"${format.token.toUpperCase} derive"
+
+    val supportedDerives = derives.flatMap(derive => DeriveFormat.byToken(derive.format).map(derive -> _))
+
+    derives.foreach { derive =>
+      if DeriveFormat.byToken(derive.format).isEmpty then
+        add(
+          DiagnosticDomain.parsing,
+          s"Unsupported derive format '${derive.format}'; supported formats: ${DeriveFormat.supportedTokens}",
+          deriveSource(derive)
         )
-      )
-    )
-    val allStructs = structs ++ generatedJsonResultStructs
+    }
+
+    val generatedDeriveResultStructs = supportedDerives.flatMap { case (derive, format) =>
+      derive.decoderName.map { _ =>
+        StructDef(
+          format.resultTypeName(derive.targetType),
+          List(
+            FieldDef("ok", FormosaType.Bool),
+            FieldDef("value", FormosaType.Named(derive.targetType)),
+            FieldDef("error", FormosaType.String)
+          )
+        )
+      }
+    }
+    val allStructs = structs ++ generatedDeriveResultStructs
     val allStructNames = allStructs.map(_.name).toSet
     val allStructMap = allStructs.map(s => s.name -> s).toMap
 
     val generatedCallables =
       assets.flatMap { asset =>
+        asset.inputs.foreach { port =>
+          if port.tpe == FormosaType.Unit then
+            add(
+              DiagnosticDomain.parsing,
+              s"'unit' is not a valid input type in asset '${asset.name}.${port.name}'",
+              generatedSource(asset.name)
+            )
+          if !FormosaType.isKnownType(port.tpe, allStructNames) then
+            add(
+              DiagnosticDomain.parsing,
+              s"Unknown type '${port.tpe}' in asset '${asset.name}'",
+              generatedSource(asset.name)
+            )
+        }
         asset.content match
-          case Some(content) => Some(GeneratedCallableDef.Asset(asset.name, asset.path, content))
+          case Some(content) =>
+            Some(GeneratedCallableDef.Asset(asset.name, asset.path, content, asset.inputs, asset.templated))
           case None =>
             add(
               DiagnosticDomain.parsing,
@@ -522,65 +549,39 @@ object Parser:
               generatedSource(asset.name)
             )
             None
-      } ++ templates.flatMap { template =>
-        template.inputs.foreach { port =>
-          if port.tpe == FormosaType.Unit then
-            add(
-              DiagnosticDomain.parsing,
-              s"'unit' is not a valid input type in template '${template.name}.${port.name}'",
-              generatedSource(template.name)
-            )
-          if !FormosaType.isKnownType(port.tpe, allStructNames) then
-            add(
-              DiagnosticDomain.parsing,
-              s"Unknown type '${port.tpe}' in template '${template.name}'",
-              generatedSource(template.name)
-            )
-        }
-        template.content match
-          case Some(content) => Some(GeneratedCallableDef.Template(template.name, template.path, template.inputs, content))
-          case None =>
-            add(
-              DiagnosticDomain.parsing,
-              s"Template '${template.name}' cannot be loaded when parsing source text without a file path",
-              generatedSource(template.name)
-            )
-            None
-      } ++ jsonDerives.flatMap { derive =>
-        val resultName = s"${derive.targetType}JsonResult"
+      } ++ supportedDerives.flatMap { case (derive, format) =>
+        val resultName = format.resultTypeName(derive.targetType)
         if !structMap.contains(derive.targetType) then
           add(
             DiagnosticDomain.parsing,
-            s"JSON derive target '${derive.targetType}' must be a known struct",
-            generatedSource(derive.encoderName).orElse(generatedSource(derive.decoderName))
+            s"${deriveLabel(format)} target '${derive.targetType}' must be a known struct",
+            deriveSource(derive)
           )
           Nil
         else
-          List(
-            GeneratedCallableDef.JsonEncoder(derive.encoderName, derive.targetType),
-            GeneratedCallableDef.JsonDecoder(derive.decoderName, derive.targetType, resultName)
-          )
-      }
+          GeneratedCallableDef.DerivedEncoder(derive.encoderName, derive.targetType, format) ::
+            derive.decoderName.toList.map(name =>
+              GeneratedCallableDef.DerivedDecoder(name, derive.targetType, resultName, format)
+            )
+    }
 
-    jsonDerives.foreach { derive =>
-      val resultName = s"${derive.targetType}JsonResult"
-      if structMap.contains(resultName) then
+    supportedDerives.foreach { case (derive, format) =>
+      val resultName = format.resultTypeName(derive.targetType)
+      if derive.decoderName.nonEmpty && structMap.contains(resultName) then
         add(
           DiagnosticDomain.parsing,
-          s"JSON derive result struct '$resultName' conflicts with an existing struct",
-          generatedSource(derive.decoderName).orElse(generatedSource(derive.encoderName))
+          s"${deriveLabel(format)} result struct '$resultName' conflicts with an existing struct",
+          deriveSource(derive)
         )
-      if derive.encoderName == derive.decoderName then
+      if derive.decoderName.contains(derive.encoderName) then
         add(
           DiagnosticDomain.parsing,
-          s"JSON derive generated names must be distinct: '${derive.encoderName}'",
+          s"${deriveLabel(format)} generated names must be distinct: '${derive.encoderName}'",
           generatedSource(derive.encoderName)
         )
     }
 
-    val generatedNames = assets.map(_.name) ++ templates.map(_.name) ++ jsonDerives.flatMap(d =>
-      List(d.encoderName, d.decoderName)
-    )
+    val generatedNames = assets.map(_.name) ++ derives.flatMap(_.generatedNames)
     val userCallableNames = blocks.map(_.name).toSet ++ builtins.map(_.name).toSet ++ rawFlows.map(_.name).toSet
     generatedNames.groupBy(identity).foreach { case (name, occurrences) =>
       if occurrences.size > 1 then
@@ -600,16 +601,18 @@ object Parser:
           generatedSource(name)
         )
     }
-    val jsonResultNames = jsonDerives.map(d => s"${d.targetType}JsonResult")
-    jsonResultNames.groupBy(identity).foreach { case (name, occurrences) =>
-      if occurrences.size > 1 then
-        add(DiagnosticDomain.parsing, s"JSON derive result struct '$name' is defined more than once")
+    val deriveResultNames = supportedDerives.flatMap { case (derive, format) =>
+      derive.decoderName.map(_ => format.resultTypeName(derive.targetType))
     }
-    jsonResultNames.foreach { name =>
+    deriveResultNames.groupBy(identity).foreach { case (name, occurrences) =>
+      if occurrences.size > 1 then
+        add(DiagnosticDomain.parsing, s"Derived result struct '$name' is defined more than once")
+    }
+    deriveResultNames.foreach { name =>
       if userCallableNames.contains(name) || generatedNames.contains(name) then
         add(
           DiagnosticDomain.parsing,
-          s"JSON derive result struct '$name' conflicts with an existing callable or generated name"
+          s"Derived result struct '$name' conflicts with an existing callable or generated name"
         )
     }
 
@@ -713,9 +716,9 @@ object Parser:
     val generatedMap = generatedCallables.map(generated => generated.name -> generated).toMap
 
     generatedCallables.foreach {
-      case template: GeneratedCallableDef.Template =>
-        WebSourceGenerator.validateTemplate(template, allStructs).foreach { message =>
-          add(DiagnosticDomain.parsing, message, generatedSource(template.name))
+      case asset: GeneratedCallableDef.Asset if asset.templated =>
+        WebSourceGenerator.validateAsset(asset, allStructs).foreach { message =>
+          add(DiagnosticDomain.parsing, message, generatedSource(asset.name))
         }
       case _ => ()
     }

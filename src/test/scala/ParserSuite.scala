@@ -11,7 +11,7 @@ class ParserSuite extends munit.FunSuite:
 
   private def parse(src: String): ProgramDef = unwrap(Parser.parseProgramDef(src))
 
-  test("parses file-backed asset and template directives"):
+  test("parses static and parameterized file-backed asset directives"):
     val dir = Files.createTempDirectory("formosa-web-parser-")
     Files.createDirectories(dir.resolve("web"))
     Files.writeString(dir.resolve("web/app.css"), "body { color: red; }\n")
@@ -20,7 +20,7 @@ class ParserSuite extends munit.FunSuite:
     Files.writeString(
       main,
       """@asset web/app.css as appCss
-        |@template web/index.html as renderIndex(model: PageModel)
+        |@asset web/index.html as renderIndex(model: PageModel)
         |
         |## Struct: PageModel
         |- title: string
@@ -35,14 +35,14 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.generatedCallables.head.content, "body { color: red; }\n")
     assertEquals(p.sources.generatedCallables("renderIndex").line, 2)
 
-  test("reports template placeholder type errors"):
+  test("reports parameterized asset placeholder type errors"):
     val dir = Files.createTempDirectory("formosa-web-template-error-")
     Files.createDirectories(dir.resolve("web"))
     Files.writeString(dir.resolve("web/index.html"), "<h1>{{ model.count }}</h1>\n")
     val main = dir.resolve("main.md")
     Files.writeString(
       main,
-      """@template web/index.html as renderIndex(model: PageModel)
+      """@asset web/index.html as renderIndex(model: PageModel)
         |
         |## Struct: PageModel
         |- count: int
@@ -56,6 +56,22 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(report.diagnostics.head.domain, DiagnosticDomain.parsing)
     assert(report.diagnostics.head.message.contains("must be string"), render(report))
     assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
+
+  test("rejects removed template directives"):
+    val report = expectFailure(
+      Parser.parseProgramDef(
+        """@template web/index.html as renderIndex(model: PageModel)
+          |
+          |## Struct: PageModel
+          |- title: string
+          |
+          |### Flow: Main() -> body: string
+          |body = "unused"
+          |""".stripMargin
+      )
+    )
+    assertEquals(report.diagnostics.head.domain, DiagnosticDomain.parsing)
+    assert(report.diagnostics.head.message.contains("use '@asset"), render(report))
 
   test("parses json derive directives as generated callables with decode result struct"):
     val p = parse(
@@ -72,7 +88,37 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(p.generatedCallables.map(_.name), List("flightToJson", "flightFromJson"))
     assert(p.structs.exists(_.name == "FlightJsonResult"))
 
-  test("reports invalid json derive syntax"):
+  test("parses encode-only json derive directives without decode result struct"):
+    val p = parse(
+      """## Struct: Flight
+        |@derives json as flightToJson
+        |- number: string
+        |
+        |### Flow: Main() -> body: string
+        |flight = {"number": "FM101"}
+        |body = flightToJson(flight)
+        |""".stripMargin
+    )
+
+    assertEquals(p.generatedCallables.map(_.name), List("flightToJson"))
+    assert(!p.structs.exists(_.name == "FlightJsonResult"))
+
+  test("reports unsupported derive formats"):
+    val report = expectFailure(
+      Parser.parseProgramDef(
+        """## Struct: Flight
+          |@derives yaml as flightToYaml, flightFromYaml
+          |- number: string
+          |""".stripMargin
+      )
+    )
+
+    assert(
+      report.diagnostics.exists(_.message.contains("Unsupported derive format 'yaml'; supported formats: json")),
+      render(report)
+    )
+
+  test("reports invalid derive syntax"):
     val report = expectFailure(
       Parser.parseProgramDef(
         """## Struct: Flight
@@ -112,6 +158,20 @@ class ParserSuite extends munit.FunSuite:
     )
 
     assert(report.diagnostics.exists(_.message.contains("FlightJsonResult")), render(report))
+
+  test("does not reserve derive result struct name for encode-only directives"):
+    val p = parse(
+      """## Struct: Flight
+        |@derives json as flightToJson
+        |- number: string
+        |
+        |## Struct: FlightJsonResult
+        |- ok: bool
+        |""".stripMargin
+    )
+
+    assertEquals(p.generatedCallables.map(_.name), List("flightToJson"))
+    assertEquals(p.structs.count(_.name == "FlightJsonResult"), 1)
 
   test("reports derives directives outside structs"):
     val report = expectFailure(
