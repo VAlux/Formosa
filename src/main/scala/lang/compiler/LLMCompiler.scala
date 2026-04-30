@@ -124,11 +124,15 @@ final class LLMCompiler(
       .replaceAll("(?s)```\\s*", "")
       .replaceAll("(?s)<think>.*?</think>", "")
       .trim
-    stripLeadingBoilerplate(sanitized, typedefs.trim, typedefAliases(typedefs))
+    LLMCompiler.stripKnownBoilerplate(sanitized, typedefs)
 
   private def blockScopedTypedefs(block: BlockDef, structs: List[StructDef]): String =
     val allTypes = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
     SourceTemplateEngine.renderStructTypedefs(structs, allTypes)
+
+object LLMCompiler:
+  private[compiler] def stripKnownBoilerplate(code: String, knownTypedefs: String): String =
+    stripLeadingBoilerplate(code, knownTypedefs.trim, typedefAliases(knownTypedefs))
 
   @tailrec
   private def stripLeadingBoilerplate(code: String, knownTypedefs: String, knownTypedefAliases: List[String]): String =
@@ -162,7 +166,6 @@ final class LLMCompiler(
       pattern.findPrefixMatchOf(code).map(_.end)
     }.headOption
 
-object LLMCompiler:
   private[compiler] def renderValidationFailure(result: ClangCompiler.CompileResult): String =
     val sections = List(
       Option.when(result.stderr.nonEmpty)(s"stderr:\n${indent(result.stderr)}"),

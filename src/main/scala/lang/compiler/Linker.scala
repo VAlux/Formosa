@@ -166,15 +166,14 @@ class Linker(clangPath: String = "clang"):
     val mainFile = context.outputDir.resolve(s"${context.binaryName}_main.c")
     Files.writeString(mainFile, mainC)
 
-    // Write block source files. When structs or arrays are present, strip the inline typedef text that was embedded
-    // during validation (so it does not conflict with the shared types.h) and replace the stdint.h include with
-    // types.h (which itself includes stdint.h).
+    // Write block source files. When structs or arrays are present, strip inline typedefs that were embedded during
+    // validation while preserving the block's own standard-library includes.
     val inlineTypedefs = SourceTemplateEngine.renderStructTypedefs(context.structs, allProgramTypes)
     val blockFiles = context.blockSources.map { case (name, src) =>
       val file = context.outputDir.resolve(s"${CGenerationPrompt.sanitizeName(name)}.c")
       val content =
         if context.structs.nonEmpty
-        then src.replace(inlineTypedefs, "").replaceFirst("#include <stdint.h>", includeTypes.stripSuffix("\n"))
+        then normalizeBlockSource(src, includeTypes, inlineTypedefs)
         else src
       Files.writeString(file, content)
       file
@@ -207,3 +206,18 @@ class Linker(clangPath: String = "clang"):
           )
 
     CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
+
+  private def normalizeBlockSource(src: String, includeTypes: String, inlineTypedefs: String): String =
+    val preamble = normalizedBlockIncludes(src, includeTypes)
+    val strippedBody = LLMCompiler.stripKnownBoilerplate(src.replace(inlineTypedefs, ""), inlineTypedefs)
+    List(preamble, strippedBody).filter(_.nonEmpty).mkString("\n")
+
+  private def normalizedBlockIncludes(src: String, includeTypes: String): String =
+    val sharedTypeIncludes = includeTypes.linesIterator.map(_.trim).filter(_.nonEmpty).toList
+    val sourceIncludes = """(?m)^\s*#include\s+([<"][^>"]+[>"])\s*$""".r
+      .findAllMatchIn(src)
+      .map(_.matched.trim)
+      .filterNot(_ == "#include \"types.h\"")
+      .toList
+
+    (sharedTypeIncludes ++ sourceIncludes).distinct.mkString("\n")

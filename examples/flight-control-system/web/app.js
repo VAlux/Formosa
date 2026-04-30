@@ -89,6 +89,22 @@ function statusBadge(status) {
   return badge;
 }
 
+async function canTransition(fromStatus, toStatus) {
+  const response = await fetch("/api/can-transition", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fromStatus, toStatus })
+  });
+  if (!response.ok) {
+    throw new Error(`Transition check failed with HTTP ${response.status}`);
+  }
+  const decision = await response.json();
+  if (decision.error) {
+    throw new Error(decision.error);
+  }
+  return decision.allowed === true;
+}
+
 function renderTable() {
   const tbody = byId(domIds.tableBody);
   const flights = filteredFlights();
@@ -200,6 +216,38 @@ function renderDetail(flight) {
     dl.append(dt, dd);
   });
   detail.replaceChildren(dl);
+  renderStatusActions(flight);
+}
+
+function renderStatusActions(flight) {
+  const actions = byId(domIds.statusActions);
+  actions.replaceChildren();
+  statuses
+    .filter((status) => status !== flight[jsonFields.status])
+    .forEach((targetStatus) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      setText(button, targetStatus.replace("_", " "));
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const allowed = await canTransition(flight[jsonFields.status], targetStatus);
+          if (!allowed) {
+            setText(byId(domIds.toast), `Cannot move ${flight[jsonFields.flightNumber]} to ${targetStatus}.`);
+            return;
+          }
+          flight[jsonFields.status] = targetStatus;
+          setText(byId(domIds.toast), `${flight[jsonFields.flightNumber]} moved to ${targetStatus}.`);
+          renderDetail(flight);
+          renderTable();
+        } catch (error) {
+          setText(byId(domIds.toast), error.message || "Transition check failed.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+      actions.append(button);
+    });
 }
 
 document.addEventListener("DOMContentLoaded", () => {

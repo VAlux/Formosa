@@ -22,37 +22,48 @@ control example. All flight management happens in browser memory.
 - nextId: int
 - flights: [Flight: 6]
 
-### Flow: isScheduled(statuses: FlightStatuses, status: string) -> result: bool
+## Struct: TransitionRequest
+@derives json as transitionRequestToJson, transitionRequestFromJson
 
-result = eqString(status, statuses.scheduled)
+- fromStatus: string
+- toStatus: string
 
-### Flow: isDelayed(statuses: FlightStatuses, status: string) -> result: bool
+## Struct: TransitionDecision
+@derives json as transitionDecisionToJson, transitionDecisionFromJson
 
-result = eqString(status, statuses.delayed)
+- allowed: bool
+- error: string
 
-### Flow: isTerminalStatus(statuses: FlightStatuses, status: string) -> result: bool
+### canTransition(statuses: FlightStatuses, fromStatus: string, toStatus: string) -> result: bool
 
-result = eqString(status, statuses.cancelled) or eqString(status, statuses.landed)
+Returns true only for valid flight lifecycle transitions:
 
-### Flow: canUpdateStatus(statuses: FlightStatuses, status: string) -> result: bool
+- scheduled flights may become delayed, departed, or cancelled.
+- delayed flights may become departed or cancelled.
+- departed flights may become in air.
+- in-air flights may become landed.
+- landed and cancelled flights are terminal and cannot transition further.
 
-result = isScheduled(statuses, status) or isDelayed(statuses, status)
+Use hash-table like approach to encode this state machine, the asymptotics must be O(1)
 
-### Flow: canDeleteStatus(statuses: FlightStatuses, status: string) -> result: bool
+Returns false for every other source and target status combination, including transitions to the same status and
+unknown status strings.
 
-result = isScheduled(statuses, status)
+#### Tests
 
-### Flow: canTransition(statuses: FlightStatuses, fromStatus: string, toStatus: string) -> result: bool
+##### Transition policy
 
-fromScheduled = eqString(fromStatus, statuses.scheduled)
-fromDelayed = eqString(fromStatus, statuses.delayed)
-fromDeparted = eqString(fromStatus, statuses.departed)
-fromInAir = eqString(fromStatus, statuses.inAir)
-toDelayed = eqString(toStatus, statuses.delayed)
-toDeparted = eqString(toStatus, statuses.departed)
-toCancelled = eqString(toStatus, statuses.cancelled)
-toInAir = eqString(toStatus, statuses.inAir)
-toLanded = eqString(toStatus, statuses.landed)
-scheduledTarget = toDelayed or toDeparted or toCancelled
-delayedTarget = toDeparted or toCancelled
-result = if fromScheduled then scheduledTarget else if fromDelayed then delayedTarget else if fromDeparted then toInAir else if fromInAir then toLanded else false
+statuses = {"scheduled": "SCHEDULED", "delayed": "DELAYED", "departed": "DEPARTED", "inAir": "IN_AIR", "landed": "LANDED", "cancelled": "CANCELLED"}
+expect canTransition(statuses, "SCHEDULED", "DELAYED") == true
+expect canTransition(statuses, "SCHEDULED", "DEPARTED") == true
+expect canTransition(statuses, "SCHEDULED", "CANCELLED") == true
+expect canTransition(statuses, "DELAYED", "DEPARTED") == true
+expect canTransition(statuses, "DELAYED", "CANCELLED") == true
+expect canTransition(statuses, "DEPARTED", "IN_AIR") == true
+expect canTransition(statuses, "IN_AIR", "LANDED") == true
+expect canTransition(statuses, "SCHEDULED", "LANDED") == false
+expect canTransition(statuses, "DEPARTED", "CANCELLED") == false
+expect canTransition(statuses, "LANDED", "SCHEDULED") == false
+expect canTransition(statuses, "CANCELLED", "SCHEDULED") == false
+expect canTransition(statuses, "SCHEDULED", "SCHEDULED") == false
+expect canTransition(statuses, "BOARDING", "DEPARTED") == false

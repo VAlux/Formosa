@@ -74,6 +74,12 @@ h1 {
   gap: 14px;
 }
 
+.workspace-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .toolbar {
   display: grid;
   grid-template-columns: minmax(220px, 1fr) 160px 100px auto auto;

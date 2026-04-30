@@ -2,6 +2,7 @@ package lang.compiler
 
 import http.{ChatMessage, CompletionClient, CompletionResult, TokenUsage}
 import lang.parser.Parser
+import lang.source.SourceTemplateEngine
 import logging.Logger
 import testsupport.TestSupport.*
 
@@ -123,6 +124,38 @@ class LLMCompilerSuite extends munit.FunSuite:
     assert(generated.cSource.contains("""const char* renderTodoShell(TodoDomIds ids)"""))
     assertEquals(generated.cSource.split("typedef struct").length - 1, 1)
     assert(!generated.cSource.contains(";#include"))
+
+  test("shared type boilerplate stripper removes repeated typedefs after types header"):
+    val parsed = unwrap(Parser.parseProgramDef(
+      """## Struct: FlightStatuses
+        |- scheduled: string
+        |- delayed: string
+        |
+        |## Struct: AppText
+        |- appName: string
+        |""".stripMargin
+    ))
+    val typedefs = SourceTemplateEngine.renderStructTypedefs(parsed.structs)
+    val source =
+      """#include "types.h"
+        |#include <stdio.h>
+        |typedef struct {
+        |  const char* appName;
+        |} AppText;
+        |typedef struct {
+        |  const char* scheduled;
+        |  const char* delayed;
+        |} FlightStatuses;
+        |
+        |void printBanner(AppText text, int32_t port) {
+        |  printf("%s %d\n", text.appName, port);
+        |}
+        |""".stripMargin
+
+    val stripped = LLMCompiler.stripKnownBoilerplate(source, typedefs)
+
+    assert(stripped.startsWith("""void printBanner(AppText text, int32_t port)"""), stripped)
+    assert(!stripped.contains("typedef struct"), stripped)
 
   test("compiler strips leading known typedefs even when the model reformats them"):
     Logger.setLevel(Logger.Level.Error)

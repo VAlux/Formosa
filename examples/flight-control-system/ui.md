@@ -5,4 +5,4 @@
 
 # Flight Control UI Assets
 
-File-backed browser assets for the native Formosa flight control system.
+File-backed browser assets for the flight control system.

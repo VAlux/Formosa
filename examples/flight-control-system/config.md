@@ -5,6 +5,7 @@ Constants for the native flight control example.
 ## Struct: ContentTypes
 
 - html: string
+- json: string
 - text: string
 
 ## Struct: HttpStatusCodes
@@ -78,7 +79,7 @@ Constants for the native flight control example.
 
 ### Flow: flightControlConfig() -> config: AppConfig
 
-contentTypes = {"html": "text/html; charset=utf-8", "text": "text/plain; charset=utf-8"}
+contentTypes = {"html": "text/html; charset=utf-8", "json": "application/json; charset=utf-8", "text": "text/plain; charset=utf-8"}
 httpStatuses = {"ok": 200}
 text = {"appName": "Flight Control System"}
 json = {"ok": "ok", "data": "data", "error": "error", "nextId": "nextId", "flights": "flights", "id": "id", "flightNumber": "flightNumber", "origin": "origin", "destination": "destination", "departureTime": "departureTime", "arrivalTime": "arrivalTime", "status": "status"}

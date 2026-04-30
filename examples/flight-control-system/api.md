@@ -6,8 +6,8 @@
 # Flight Control App Wiring
 
 Self-contained browser asset composition. The native runtime serves one HTML
-document; there are no HTTP API routes, no static asset routes, and no persisted
-store writes.
+document plus a narrow transition policy endpoint; there are no static asset
+routes and no persisted store writes.
 
 ## Struct: HttpResponse
 
@@ -41,12 +41,50 @@ flights = [flight1, flight2, flight3, flight4, flight5, flight6]
 seed = {"nextId": 7, "flights": flights}
 body = flightSeedDataToJson(seed)
 
-### Flow: responseForRequest(config: AppConfig) -> response: HttpResponse
+### Flow: isTransitionApi(method: string, path: string) -> result: bool
+
+isPost = eqString(method, "POST")
+isPath = eqString(path, "/api/can-transition")
+result = isPost and isPath
+
+### Flow: routeId(method: string, path: string) -> result: int
+
+isGet = eqString(method, "GET")
+isRoot = eqString(path, "/")
+isTransition = isTransitionApi(method, path)
+result = if isGet then if isRoot then 1 else 3 else if isTransition then 2 else 4
+
+### Flow: transitionDecisionJson(config: AppConfig, requestBody: string) -> body: string
+
+decoded = transitionRequestFromJson(requestBody)
+allowed = if decoded.ok then canTransition(config.statuses, decoded.value.fromStatus, decoded.value.toStatus) else false
+error = if decoded.ok then "" else decoded.error
+decision = {"allowed": allowed, "error": error}
+body = transitionDecisionToJson(decision)
+
+### Flow: responseStatus(routeId: int) -> status: int
+
+status = if eq(routeId, 3) then 404 else if eq(routeId, 4) then 405 else 200
+
+### Flow: responseContentType(config: AppConfig, routeId: int) -> contentType: string
+
+contentType = if eq(routeId, 2) then config.contentTypes.json else if eq(routeId, 1) then config.contentTypes.html else config.contentTypes.text
+
+### Flow: responseBody(config: AppConfig, routeId: int, requestBody: string) -> body: string
 
 seed = seedFlightsJson(config)
 script = renderAppJs(seed)
 styles = renderStylesCss()
 indexBody = renderIndexBody(config)
 detailBody = renderDetailBody(config)
-body = renderAppHtml(config, styles, script, indexBody, detailBody)
-response = {"status": config.httpStatuses.ok, "contentType": config.contentTypes.html, "body": body}
+appBody = renderAppHtml(config, styles, script, indexBody, detailBody)
+transitionBody = transitionDecisionJson(config, requestBody)
+body = if eq(routeId, 1) then appBody else if eq(routeId, 2) then transitionBody else if eq(routeId, 3) then "Not Found\n" else "Method Not Allowed\n"
+
+### Flow: responseForRequest(config: AppConfig, method: string, path: string, requestBody: string) -> response: HttpResponse
+
+selectedRoute = routeId(method, path)
+status = responseStatus(selectedRoute)
+contentType = responseContentType(config, selectedRoute)
+body = responseBody(config, selectedRoute, requestBody)
+response = {"status": status, "contentType": contentType, "body": body}

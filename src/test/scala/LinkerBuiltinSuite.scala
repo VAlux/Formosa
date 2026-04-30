@@ -1,5 +1,6 @@
 import lang.compiler.{Linker, LinkerContext}
 import lang.parser.Parser
+import lang.source.SourceTemplateEngine
 import runtime.ProviderSelector
 import testsupport.TestSupport.*
 
@@ -80,6 +81,57 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
     assert(result.success, clues(result.stderr, result.stdout))
     assert(result.success)
+
+  test("linker strips cached block typedef echoes before including shared types header"):
+    val program = unwrap(Parser.parseProgramDef(
+      """## Struct: AppText
+        |- appName: string
+        |
+        |### Effect: printBanner(text: AppText, port: int)
+        |@effects terminal.write
+        |Prints a banner.
+        |
+        |### Flow: Main() -> unit
+        |@effects terminal.write
+        |text = {"appName": "Flight Control"}
+        |_ = printBanner(text, 8080)
+        |""".stripMargin
+    ))
+    val outputDir = Files.createTempDirectory("formosa-linker-typedef-echo-")
+    val typedefs = SourceTemplateEngine.renderStructTypedefs(program.structs)
+    val badCachedSource =
+      s"""#include <stdint.h>
+         |#include <stdio.h>
+         |#include <stdlib.h>
+         |$typedefs
+         |#include "types.h"
+         |#include <stdio.h>
+         |typedef struct {
+         |  const char* appName;
+         |} AppText;
+         |
+         |void printBanner(AppText text, int32_t port) {
+         |  char* marker = malloc(1);
+         |  free(marker);
+         |  printf("%s %d\\n", text.appName, port);
+         |}
+         |""".stripMargin
+
+    val result = unwrap(Linker().link(
+      LinkerContext(
+        flow = program.orderedFlows.find(_.name == "Main").get,
+        blockDefs = program.blocks.map(block => block.name -> block).toMap,
+        builtinDefs = Map.empty,
+        blockSources = Map("printBanner" -> badCachedSource),
+        allFlows = Map.empty,
+        structs = program.structs,
+        outputDir = outputDir,
+        binaryName = "main"
+      )
+    ))
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    assertEquals(runBinary(outputDir), "Flight Control 8080")
 
   test("links generated asset callables"):
     val dir = Files.createTempDirectory("formosa-web-asset-")
