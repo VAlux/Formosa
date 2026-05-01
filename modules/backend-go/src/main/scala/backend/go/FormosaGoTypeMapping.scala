@@ -1,0 +1,227 @@
+package backend.go
+
+import lang.model.FormosaType
+import lang.model.flow.Flow.{StructDef}
+import lang.model.flow.FlowLiteral
+import lang.model.flow.FlowLiteral.*
+
+/** Shared mapping utilities for translating Formosa types, names, and literals to Go representations. */
+object FormosaGoTypeMapping:
+  private val goKeywords = Set(
+    "break",
+    "default",
+    "func",
+    "interface",
+    "select",
+    "case",
+    "defer",
+    "go",
+    "map",
+    "struct",
+    "chan",
+    "else",
+    "goto",
+    "package",
+    "switch",
+    "const",
+    "fallthrough",
+    "if",
+    "range",
+    "type",
+    "continue",
+    "for",
+    "import",
+    "return",
+    "var"
+  )
+
+  private val predeclared = Set(
+    "any",
+    "bool",
+    "byte",
+    "comparable",
+    "complex64",
+    "complex128",
+    "error",
+    "float32",
+    "float64",
+    "int",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "rune",
+    "string",
+    "uint",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+    "uintptr",
+    "true",
+    "false",
+    "iota",
+    "nil",
+    "append",
+    "cap",
+    "clear",
+    "close",
+    "complex",
+    "copy",
+    "delete",
+    "imag",
+    "len",
+    "make",
+    "max",
+    "min",
+    "new",
+    "panic",
+    "print",
+    "println",
+    "real",
+    "recover"
+  )
+
+  def mapType(formosaType: FormosaType): String = formosaType match
+    case FormosaType.Int32            => "int32"
+    case FormosaType.Int64            => "int64"
+    case FormosaType.Float32          => "float32"
+    case FormosaType.Float64          => "float64"
+    case FormosaType.String           => "string"
+    case FormosaType.Bytes            => "[]byte"
+    case FormosaType.Bool             => "bool"
+    case FormosaType.Unit             => ""
+    case FormosaType.Named(name)      => sanitizeTypeName(name)
+    case FormosaType.Array(elem, len) => s"[$len]${mapType(elem)}"
+
+  def mapType(formosaType: FormosaType, knownStructs: Set[String]): String =
+    mapType(formosaType)
+
+  def sanitizeName(name: String): String =
+    val sanitized = sanitizeToken(name)
+    if goKeywords.contains(sanitized) || predeclared.contains(sanitized) then s"formosa_$sanitized" else sanitized
+
+  def sanitizeTypeName(name: String): String =
+    exportIdentifier(sanitizeName(name))
+
+  def fieldName(name: String): String =
+    exportIdentifier(sanitizeName(name))
+
+  def jsonFieldTag(name: String): String =
+    s"`json:${quoteGoString(name)}`"
+
+  def sanitizeTypeToken(tpe: FormosaType): String = tpe match
+    case FormosaType.Int32            => "int"
+    case FormosaType.Int64            => "long"
+    case FormosaType.Float32          => "float"
+    case FormosaType.Float64          => "double"
+    case FormosaType.String           => "string"
+    case FormosaType.Bytes            => "bytes"
+    case FormosaType.Bool             => "bool"
+    case FormosaType.Unit             => "unit"
+    case FormosaType.Named(name)      => sanitizeName(name)
+    case FormosaType.Array(elem, len) => s"a_${sanitizeTypeToken(elem)}_$len"
+
+  def literalType(value: FlowLiteral): FormosaType = value match
+    case Int32(_)         => FormosaType.Int32
+    case Int64(_)         => FormosaType.Int64
+    case Float32(_)       => FormosaType.Float32
+    case Float64(_)       => FormosaType.Float64
+    case Str(_)           => FormosaType.String
+    case Bool(_)          => FormosaType.Bool
+    case FlowLiteral.Unit => FormosaType.Unit
+
+  def literalToGo(value: FlowLiteral): String = value match
+    case Int32(v)         => v.toString
+    case Int64(v)         => s"int64($v)"
+    case Float32(v)       => s"float32($v)"
+    case Float64(v)       => v.toString
+    case Str(v)           => quoteGoString(v)
+    case Bool(v)          => if v then "true" else "false"
+    case FlowLiteral.Unit => "formosaUnit()"
+
+  def jsonToGoLiteral(tpe: FormosaType, value: ujson.Value, structMap: Map[String, StructDef]): String = value match
+    case ujson.Num(n) =>
+      tpe match
+        case FormosaType.Int32   => s"int32(${n.toLong})"
+        case FormosaType.Int64   => s"int64(${n.toLong})"
+        case FormosaType.Float32 => s"float32($n)"
+        case FormosaType.Float64 => n.toString
+        case other => throw new IllegalArgumentException(s"Received JSON number for non-numeric type '$other'")
+    case ujson.Str(s) =>
+      tpe match
+        case FormosaType.String => quoteGoString(s)
+        case FormosaType.Bytes  => s"[]byte(${quoteGoString(s)})"
+        case other => throw new IllegalArgumentException(s"Received JSON string for non-string type '$other'")
+    case ujson.True =>
+      if tpe == FormosaType.Bool then "true"
+      else throw new IllegalArgumentException(s"Received JSON boolean for non-bool type '$tpe'")
+    case ujson.False =>
+      if tpe == FormosaType.Bool then "false"
+      else throw new IllegalArgumentException(s"Received JSON boolean for non-bool type '$tpe'")
+    case ujson.Obj(fields) =>
+      tpe match
+        case FormosaType.Named(name) =>
+          structMap.get(name) match
+            case Some(structDef) =>
+              val initializers = structDef.fields
+                .map(field =>
+                  s"${fieldName(field.name)}: ${jsonToGoLiteral(field.tpe, fields(field.name), structMap)}"
+                )
+                .mkString(", ")
+              s"${sanitizeTypeName(name)}{$initializers}"
+            case None =>
+              throw new IllegalArgumentException(s"Received JSON object for non-struct type '$tpe'")
+        case other =>
+          throw new IllegalArgumentException(s"Received JSON object for non-struct type '$other'")
+    case ujson.Arr(values) =>
+      tpe match
+        case FormosaType.Bytes =>
+          val items = values.map {
+            case ujson.Num(n) => s"byte(${n.toInt})"
+            case other       => throw new IllegalArgumentException(s"Received non-number in bytes literal: $other")
+          }.mkString(", ")
+          s"[]byte{$items}"
+        case arrayType: FormosaType.Array =>
+          if values.size != arrayType.size then
+            throw new IllegalArgumentException(
+              s"Array example length mismatch for '${arrayType.render}': expected ${arrayType.size}, got ${values.size}"
+            )
+          val items = values.map(jsonToGoLiteral(arrayType.elementType, _, structMap)).mkString(", ")
+          s"${mapType(arrayType)}{$items}"
+        case other =>
+          throw new IllegalArgumentException(s"Received JSON array for non-array type '$other'")
+    case other => throw new IllegalArgumentException(s"Unsupported example value: $other")
+
+  def parseArgument(tpe: FormosaType, idx: Int): String = tpe match
+    case FormosaType.Int32   => s"formosaParseInt32Arg($idx)"
+    case FormosaType.Int64   => s"formosaParseInt64Arg($idx)"
+    case FormosaType.Float32 => s"formosaParseFloat32Arg($idx)"
+    case FormosaType.Float64 => s"formosaParseFloat64Arg($idx)"
+    case FormosaType.String  => s"os.Args[$idx]"
+    case FormosaType.Bool    => s"formosaParseBoolArg($idx)"
+    case FormosaType.Unit    => throw new IllegalArgumentException("'unit' is not a valid input type")
+    case other => throw new IllegalArgumentException(s"CLI input parsing is not supported for type: ${other.render}")
+
+  def quoteGoString(value: String): String =
+    val escaped = value.flatMap {
+      case '\\' => "\\\\"
+      case '"'  => "\\\""
+      case '\n' => "\\n"
+      case '\r' => "\\r"
+      case '\t' => "\\t"
+      case '\b' => "\\b"
+      case '\f' => "\\f"
+      case c if c < ' ' => f"\\x${c.toInt}%02x"
+      case c => c.toString
+    }
+    s""""$escaped""""
+
+  private def sanitizeToken(name: String): String =
+    val base = name.replaceAll("[^a-zA-Z0-9_]", "_")
+    val nonEmpty = if base.isEmpty then "formosa" else base
+    if nonEmpty.headOption.exists(_.isDigit) then s"formosa_$nonEmpty" else nonEmpty
+
+  private def exportIdentifier(name: String): String =
+    if name.isEmpty then "Formosa"
+    else name.head.toUpper.toString + name.tail

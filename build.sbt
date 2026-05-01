@@ -1,35 +1,57 @@
 val scala3Version = "3.7.2"
 
-lazy val root = project
-  .in(file("."))
-  .enablePlugins(NativeImagePlugin)
+ThisBuild / scalaVersion := scala3Version
+ThisBuild / fork := true
+ThisBuild / javaOptions ++= Seq(
+  "--enable-native-access=ALL-UNNAMED"
+)
+
+lazy val commonSettings = Seq(
+  libraryDependencies += "org.scalameta" %% "munit" % "1.3.0" % Test,
+  Test / baseDirectory := (ThisBuild / baseDirectory).value
+)
+
+lazy val core = project
+  .in(file("modules/core"))
+  .settings(commonSettings)
   .settings(
-    name := "Formosa",
-    version := "0.1.0-SNAPSHOT",
-    scalaVersion := scala3Version,
-    libraryDependencies += "org.scalameta" %% "munit" % "1.3.0" % Test,
-    libraryDependencies += "com.monovore" %% "decline" % "2.6.2",
+    name := "formosa-core",
     libraryDependencies += "org.virtuslab" %% "scala-yaml" % "0.3.1",
     libraryDependencies += "com.lihaoyi" %% "fastparse" % "3.1.1",
     libraryDependencies += "com.lihaoyi" %% "ujson" % "4.4.3",
-    libraryDependencies += "com.github.oshi" % "oshi-core" % "6.12.0" % Test,
-    ThisBuild / fork := true,
-    ThisBuild / javaOptions ++= Seq(
-      "--enable-native-access=ALL-UNNAMED"
-    ),
+    libraryDependencies += "com.github.oshi" % "oshi-core" % "6.12.0" % Test
+  )
+
+lazy val backendGo = project
+  .in(file("modules/backend-go"))
+  .dependsOn(core % "compile->compile;test->test")
+  .settings(commonSettings)
+  .settings(
+    name := "formosa-backend-go"
+  )
+
+lazy val cli = project
+  .in(file("modules/cli"))
+  .enablePlugins(NativeImagePlugin)
+  .dependsOn(core % "compile->compile;test->test", backendGo % "compile->compile;test->test")
+  .settings(commonSettings)
+  .settings(
+    name := "Formosa",
+    version := "0.1.0-SNAPSHOT",
+    Compile / run / baseDirectory := (ThisBuild / baseDirectory).value,
+    libraryDependencies += "com.monovore" %% "decline" % "2.6.2",
     assembly / mainClass := (Compile / mainClass).value,
     assembly / assemblyJarName := s"${name.value}-${version.value}-all.jar",
 
     // Native image output binary and build-time flags.
     // Reflection/resource config captured by the agent is stored under
-    // src/main/resources/META-INF/native-image/ and picked up automatically.
+    // modules/cli/src/main/resources/META-INF/native-image/ and picked up automatically.
     nativeImageGraalHome := java.nio.file.Paths.get(sys.props("java.home")),
     nativeImageOutput := baseDirectory.value / "target" / "formosa",
     nativeImageOptions ++= Seq(
       "--no-fallback",
       "-H:+ReportExceptionStackTraces",
-      // Include bundled resources used by the packaged runtime.
-      "-H:IncludeResources=stdlib/.*",
+      "-H:IncludeResources=stdlib/.*|formosa-backends/.*"
     ),
 
     // Merge strategy to avoid META-INF hell (tweak as needed)
@@ -46,4 +68,13 @@ lazy val root = project
       case x if x.endsWith("reference.conf") => MergeStrategy.concat
       case _                                 => MergeStrategy.first
     }
+  )
+
+lazy val root = project
+  .in(file("."))
+  .aggregate(core, backendGo, cli)
+  .settings(
+    publish / skip := true,
+    name := "formosa-root",
+    Compile / run := (cli / Compile / run).evaluated
   )
