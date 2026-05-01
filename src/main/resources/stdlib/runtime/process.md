@@ -14,7 +14,7 @@ Host-backed child process capabilities.
 @effects process.spawn
 Runs `command` through the host shell and waits for it to finish.
 Captures standard output in `out`.
-In this v1 provider, standard error is not captured separately and `err` is empty.
+In this v1 runtime function, standard error is not captured separately and `err` is empty.
 
 ### Builtin: processRunCapture(command: string) -> result: ProcessRunResult
 

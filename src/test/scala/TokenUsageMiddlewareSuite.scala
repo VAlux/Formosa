@@ -85,14 +85,14 @@ class TokenUsageMiddlewareSuite extends munit.FunSuite:
         calls match
           case 1 =>
             CompletionResult(
-              content = "int add1(int x) { return x + 2; }",
+              content = "func add1(x int32) int32 { return x + 2 }",
               usage = TokenUsage(30, 10, 6),
               provider = "openai-compatible",
               model = "gpt-5.4"
             )
           case 2 =>
             CompletionResult(
-              content = "int add1(int x) { return x + 1; }",
+              content = "func add1(x int32) int32 { return x + 1 }",
               usage = TokenUsage(18, 8, 4),
               provider = "openai-compatible",
               model = "gpt-5.4"

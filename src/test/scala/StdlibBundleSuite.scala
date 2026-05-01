@@ -33,7 +33,7 @@ class StdlibBundleSuite extends munit.FunSuite:
     val loaded = StdlibBundle.tryLoadBlock(blockDef)
 
     assert(loaded.nonEmpty, "expected bundled stdlib block artifact to load")
-    assert(loaded.get.cSource.contains("return x + 1;"))
+    assert(loaded.get.goSource.contains("return x + 1"))
 
   test("loads bundled stdlib artifact for nested foundation module"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-string-bundle-")
@@ -48,7 +48,7 @@ class StdlibBundleSuite extends munit.FunSuite:
     val loaded = StdlibBundle.tryLoadBlock(blockDef)
 
     assert(loaded.nonEmpty, "expected nested foundation block artifact to load")
-    assert(loaded.get.cSource.contains("strcmp"))
+    assert(loaded.get.goSource.contains("left == right"))
 
   test("loads bundled stdlib artifact when application defines unrelated structs"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-bundle-extra-structs-")
@@ -71,7 +71,7 @@ class StdlibBundleSuite extends munit.FunSuite:
     val loaded = StdlibBundle.tryLoadBlock(blockDef, program.structs)
 
     assert(loaded.nonEmpty, "expected unrelated application structs not to shadow bundled stdlib")
-    assert(loaded.get.cSource.contains("malloc"))
+    assert(loaded.get.goSource.contains("left + right"))
 
   test("loads CLI services aggregate module"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-cli-services-")

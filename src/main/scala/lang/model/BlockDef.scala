@@ -8,7 +8,7 @@ final case class Port(name: String, tpe: FormosaType)
 
 /** Source-level declaration of a Formosa block.
   *
-  * Blocks are either fluid LLM-generated descriptions or crystallized C implementations. Effect metadata records both
+  * Blocks are either fluid LLM-generated descriptions or crystallized Go implementations. Effect metadata records both
   * developer declarations and compiler inference.
   *
   * @param declaredEffects

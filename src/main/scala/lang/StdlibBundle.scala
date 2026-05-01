@@ -11,12 +11,12 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
 object StdlibBundle:
-  val CurrentAbiVersion = 1
+  val CurrentAbiVersion = 2
   private val stdlibRoot = "stdlib"
   private val bundledManifestResource = s"$stdlibRoot/bundled/manifest.json"
 
   private lazy val bundledBlocks: Map[String, BundledBlockEntry] =
-    val manifestText = Resources.load(bundledManifestResource).getOrElse("""{"abiVersion":1,"blocks":[]}""")
+    val manifestText = Resources.load(bundledManifestResource).getOrElse("""{"abiVersion":2,"blocks":[]}""")
     val manifestJson = ujson.read(manifestText)
     val abiVersion = manifestJson.obj.get("abiVersion").map(_.num.toInt).getOrElse(0)
     if abiVersion != CurrentAbiVersion then
@@ -29,7 +29,7 @@ object StdlibBundle:
         name = block("name").str,
         signature = block.obj.get("signature").map(_.str),
         module = block.obj.get("module").map(_.str),
-        cResource = block("cResource").str
+        goResource = block("goResource").str
       )
       entry.name -> entry
     }.toMap
@@ -73,9 +73,9 @@ object StdlibBundle:
 
       if !bundledSignature.contains(runtimeSignature) then None
       else
-        Resources.load(entry.cResource).map { cSource =>
+        Resources.load(entry.goResource).map { goSource =>
           Logger.info("stdlib", s"using bundled stdlib artifact for '${blockDef.name}'")
-          Block(blockDef.copy(state = BlockState.Crystallized), cSource)
+          Block(blockDef.copy(state = BlockState.Crystallized), goSource)
         }
     }
 
@@ -95,5 +95,5 @@ object StdlibBundle:
       name: String,
       signature: Option[String],
       module: Option[String],
-      cResource: String
+      goResource: String
   )

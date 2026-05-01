@@ -9,7 +9,7 @@ import scala.annotation.tailrec
 
 /** Ordered ANF-style flow IR used as the semantic/codegen boundary.
   *
-  * This representation is the primary compiler input for structured C generation. It makes evaluation order explicit,
+  * This representation is the primary compiler input for structured Go generation. It makes evaluation order explicit,
   * keeps only atoms in nested positions, and retains structured `if`/`loop` regions directly.
   */
 final case class OrderedFlow(

@@ -1,7 +1,5 @@
 import lang.compiler.{Linker, LinkerContext}
 import lang.parser.Parser
-import lang.source.SourceTemplateEngine
-import runtime.ProviderSelector
 import testsupport.TestSupport.*
 
 import java.nio.file.{Files, Path}
@@ -49,6 +47,61 @@ class LinkerBuiltinSuite extends munit.FunSuite:
   private def runBinary(outputDir: Path, args: String*): String =
     Process(outputDir.resolve("main").toString +: args.toList).!!.trim
 
+  test("cleans stale top-level Go files before linking"):
+    val program = unwrap(Parser.parseProgramDef(
+      """### Flow: Main() -> result: int
+        |result = 1
+        |""".stripMargin
+    ))
+    val outputDir = Files.createTempDirectory("formosa-linker-stale-")
+    val staleHarness = outputDir.resolve("old_harness.go")
+    Files.writeString(staleHarness, "package main\n\nfunc main() {}\n")
+
+    val result = unwrap(Linker().link(
+      LinkerContext(
+        flow = program.orderedFlows.find(_.name == "Main").get,
+        blockDefs = Map.empty,
+        builtinDefs = Map.empty,
+        blockSources = Map.empty,
+        allFlows = Map.empty,
+        structs = program.structs,
+        outputDir = outputDir,
+        binaryName = "main"
+      )
+    ))
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    assert(!Files.exists(staleHarness))
+    assertEquals(runBinary(outputDir), "1")
+
+  test("writes binaries to the requested relative output directory"):
+    Files.createDirectories(Path.of("target"))
+    val outputDir = Files.createTempDirectory(Path.of("target"), "formosa-linker-relative-")
+    assert(!outputDir.isAbsolute, s"test setup expected a relative output directory, got $outputDir")
+    val program = unwrap(Parser.parseProgramDef(
+      """### Flow: Main() -> result: int
+        |result = 7
+        |""".stripMargin
+    ))
+
+    val result = unwrap(Linker().link(
+      LinkerContext(
+        flow = program.orderedFlows.find(_.name == "Main").get,
+        blockDefs = Map.empty,
+        builtinDefs = Map.empty,
+        blockSources = Map.empty,
+        allFlows = Map.empty,
+        structs = program.structs,
+        outputDir = outputDir,
+        binaryName = "main"
+      )
+    ))
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    assert(Files.isExecutable(outputDir.resolve("main")), s"expected binary at ${outputDir.resolve("main")}")
+    assert(!Files.exists(outputDir.resolve(outputDir).resolve("main")))
+    assertEquals(runBinary(outputDir), "7")
+
   private def linkFileProgram(main: Path) =
     val program = unwrap(Parser.parseProgramDef(main))
     val outputDir = Files.createTempDirectory("formosa-linker-web-")
@@ -81,57 +134,6 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
     assert(result.success, clues(result.stderr, result.stdout))
     assert(result.success)
-
-  test("linker strips cached block typedef echoes before including shared types header"):
-    val program = unwrap(Parser.parseProgramDef(
-      """## Struct: AppText
-        |- appName: string
-        |
-        |### Effect: printBanner(text: AppText, port: int)
-        |@effects terminal.write
-        |Prints a banner.
-        |
-        |### Flow: Main() -> unit
-        |@effects terminal.write
-        |text = {"appName": "Flight Control"}
-        |_ = printBanner(text, 8080)
-        |""".stripMargin
-    ))
-    val outputDir = Files.createTempDirectory("formosa-linker-typedef-echo-")
-    val typedefs = SourceTemplateEngine.renderStructTypedefs(program.structs)
-    val badCachedSource =
-      s"""#include <stdint.h>
-         |#include <stdio.h>
-         |#include <stdlib.h>
-         |$typedefs
-         |#include "types.h"
-         |#include <stdio.h>
-         |typedef struct {
-         |  const char* appName;
-         |} AppText;
-         |
-         |void printBanner(AppText text, int32_t port) {
-         |  char* marker = malloc(1);
-         |  free(marker);
-         |  printf("%s %d\\n", text.appName, port);
-         |}
-         |""".stripMargin
-
-    val result = unwrap(Linker().link(
-      LinkerContext(
-        flow = program.orderedFlows.find(_.name == "Main").get,
-        blockDefs = program.blocks.map(block => block.name -> block).toMap,
-        builtinDefs = Map.empty,
-        blockSources = Map("printBanner" -> badCachedSource),
-        allFlows = Map.empty,
-        structs = program.structs,
-        outputDir = outputDir,
-        binaryName = "main"
-      )
-    ))
-
-    assert(result.success, clues(result.stderr, result.stdout))
-    assertEquals(runBinary(outputDir), "Flight Control 8080")
 
   test("links generated asset callables"):
     val dir = Files.createTempDirectory("formosa-web-asset-")
@@ -253,20 +255,6 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
     assert(report.diagnostics.exists(_.message.contains("Unknown block, builtin, generated callable, or flow 'toJson'")))
 
-  test("resolves bundled defaults for POSIX hosts"):
-    assertEquals(ProviderSelector.implementationFor("time", "Linux"), "posix")
-    assertEquals(ProviderSelector.implementationFor("terminal", "Mac OS X"), "posix")
-    assertEquals(ProviderSelector.implementationFor("http", "Linux"), "posix")
-    assertEquals(ProviderSelector.implementationFor("fs", "Linux"), "posix")
-    assertEquals(ProviderSelector.implementationFor("random", "Mac OS X"), "libc")
-
-  test("fails provider resolution on unsupported host OS"):
-    val error = intercept[RuntimeException] {
-      ProviderSelector.implementationFor("http", "Windows 11")
-    }
-
-    assert(error.getMessage.contains("No bundled provider available for host OS 'Windows'"))
-
   test("effect-driven unit Main runs without synthetic output"):
     val (outputDir, result) = linkProgram(
       """### Builtin: sleepMs(ms: int) -> unit
@@ -310,36 +298,6 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     assert(result.success, clues(result.stderr, result.stdout))
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "")
-
-  test("links and runs a terminal-backed flow"):
-    val (outputDir, result) = linkProgram(
-      """### Builtin: printLine(line: string) -> unit
-        |@effects terminal.write
-        |Writes line to stdout followed by a newline.
-        |
-        |### Builtin: terminalEnableRaw() -> unit
-        |@effects terminal.raw
-        |Enters raw terminal mode when stdin is a terminal.
-        |
-        |### Builtin: terminalRestore() -> unit
-        |@effects terminal.raw
-        |Restores terminal mode when raw mode was enabled.
-        |
-        |### Builtin: readKey(timeoutMs: int) -> result: int
-        |@effects terminal.read
-        |Reads one keypress or returns -1 on timeout.
-        |
-        |### Flow: Main() -> unit
-        |_ = printLine("ready")
-        |_ = terminalEnableRaw()
-        |_ = readKey(0)
-        |_ = terminalRestore()
-        |""".stripMargin
-    )
-
-    assert(result.success, clues(result.stderr, result.stdout))
-    val output = Process(Seq(outputDir.resolve("main").toString)).!!
-    assertEquals(output, "ready\n")
 
   test("links and runs expanded terminal stdout helpers"):
     val (outputDir, result) = linkImportedProgram(

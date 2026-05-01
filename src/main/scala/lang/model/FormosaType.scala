@@ -6,8 +6,7 @@ import scala.annotation.tailrec
 
 /** Semantic type understood by the parser, flow IR, linker, and code generators.
   *
-  * Arrays are fixed-size and homogeneous. They render as `[element: size]` in source and are lowered to generated C
-  * wrapper typedefs so they remain assignable and returnable by value.
+  * Arrays are fixed-size and homogeneous. They render as `[element: size]` in source and lower to Go fixed arrays.
   */
 enum FormosaType(name: String) derives CanEqual:
   case Int32 extends FormosaType("int")
@@ -26,7 +25,7 @@ enum FormosaType(name: String) derives CanEqual:
   override def toString: String = render
 
 object FormosaType:
-  /** Builtin scalar types that can pass directly through CLI parsing and C signatures without helper typedefs. */
+  /** Builtin scalar types that can pass directly through CLI parsing and Go signatures. */
   val scalarTypes: Set[FormosaType] = Set(Int32, Int64, Float32, Float64, String, Bool, Unit)
 
   /** Returns true when a type tree only references builtin scalars or named types known in the current program. */

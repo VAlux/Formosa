@@ -1,6 +1,6 @@
 # Runtime Filesystem
 
-Host-backed filesystem capabilities for POSIX providers.
+Host-backed filesystem capabilities implemented with the Go standard library.
 
 ## Struct: FsStatResult
 - ok: bool

@@ -7,7 +7,6 @@ import lang.model.flow.OrderedFlow
 import lang.parser.Parser
 import lang.source.SourceTemplateEngine
 import logging.Logger
-import prompt.CGenerationPrompt
 
 import scala.collection.mutable
 
@@ -25,7 +24,6 @@ object TestRunner:
     val blockMap = program.blocks.map(block => block.name -> block).toMap
     val builtinMap = program.builtins.map(builtin => builtin.name -> builtin).toMap
     val generatedMap = program.generatedCallables.map(generated => generated.name -> generated).toMap
-    val includeTypes = SourceTemplateEngine.renderTypesHeader(program.structs) + "\n"
 
     testedFlows.foreach { rootFlow =>
       try
@@ -87,24 +85,24 @@ object TestRunner:
 
         val blockDefs = crystallizedBlocks.values.map(block => block.definition.name -> block.definition).toMap
         val orderedDeps = reachableFlows.toMap
+        val typeSource = "types.go" -> SourceTemplateEngine.renderTypesFile(program.structs)
         val flowSources = orderedDeps.values.toList.sortBy(_.name).map { flow =>
-          s"${CGenerationPrompt.sanitizeName(flow.name)}.c" ->
-            StructuredFlowCGenerator.renderFlow(
+          s"${lang.FormosaGoTypeMapping.sanitizeName(flow.name)}.go" ->
+            StructuredFlowGoGenerator.renderFlow(
               flow,
               blockDefs,
               Map.empty,
               orderedDeps,
               program.structs,
-              includeTypes,
               generatedMap
             )
         }
         val generatedSources = generatedMap.values.toList.sortBy(_.name).map { generated =>
-          s"${CGenerationPrompt.sanitizeName(generated.name)}_generated.c" ->
-            SourceTemplateEngine.renderGeneratedCallable(generated, program.structs, includeTypes)
+          s"${lang.FormosaGoTypeMapping.sanitizeName(generated.name)}_generated.go" ->
+            SourceTemplateEngine.renderGeneratedCallable(generated, program.structs)
         }
         val blockSources = crystallizedBlocks.values.toList.sortBy(_.definition.name).map { block =>
-          s"${CGenerationPrompt.sanitizeName(block.definition.name)}.c" -> block.cSource
+          s"${lang.FormosaGoTypeMapping.sanitizeName(block.definition.name)}.go" -> block.goSource
         }
         val harness = TestHarnessGenerator.renderCallableTests(
           callableName = rootFlow.name,
@@ -118,7 +116,7 @@ object TestRunner:
 
         Logger.info("test", s"running ${rootFlow.tests.size} test(s) for flow '${rootFlow.name}'")
         val result =
-          ClangCompiler.compileAndRun(flowSources ++ generatedSources ++ blockSources ++ List("harness.c" -> harness), "clang")
+          GoToolchain.compileAndRun(typeSource :: (flowSources ++ generatedSources ++ blockSources ++ List("harness.go" -> harness)), GoToolchain.DefaultGoPath)
         if !result.success then
           diagnostics += Diagnostic(
             DiagnosticDomain.testing,

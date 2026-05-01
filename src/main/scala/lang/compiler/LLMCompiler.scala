@@ -1,12 +1,13 @@
 package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
+import lang.FormosaGoTypeMapping.sanitizeName
 import lang.model.flow.Flow.StructDef
 import lang.model.{BlockDef, FormosaType}
 import lang.source.SourceTemplateEngine
 import lang.{Diagnostic, DiagnosticDomain, DiagnosticReport, Result}
 import logging.Logger
-import prompt.CGenerationPrompt
+import prompt.GoGenerationPrompt
 
 import java.nio.file.{Files, Path}
 import java.util.regex.Pattern
@@ -21,7 +22,7 @@ final class LLMCompiler(
   private val maxAttempts = 10
   private val requestTemperature = 0.2
 
-  /** Generates and validates C for one block specification, retrying with compiler feedback when needed. */
+  /** Generates and validates Go for one block specification, retrying with compiler feedback when needed. */
   def generate(
       block: BlockDef,
       structs: List[StructDef] = Nil,
@@ -30,22 +31,14 @@ final class LLMCompiler(
     Future {
       try
         val systemPrompt =
-          if block.output.tpe == FormosaType.Unit then CGenerationPrompt.renderSystemForEffect
-          else CGenerationPrompt.renderSystem
+          if block.output.tpe == FormosaType.Unit then GoGenerationPrompt.renderSystemForEffect
+          else GoGenerationPrompt.renderSystem
         val sys = ChatMessage("system", systemPrompt)
-        val user = ChatMessage("user", CGenerationPrompt.renderUser(block, structs))
+        val user = ChatMessage("user", GoGenerationPrompt.renderUser(block, structs))
         Right(retry(block, structs, messages = Seq(sys, user), attempt = 1, buildDir = buildDir))
       catch
         case error: RuntimeException =>
-          Left(
-            DiagnosticReport.one(
-              Diagnostic(
-                DiagnosticDomain.compiling,
-                error.getMessage,
-                None
-              )
-            )
-          )
+          Left(DiagnosticReport.one(Diagnostic(DiagnosticDomain.compiling, error.getMessage, None)))
     }
 
   @tailrec
@@ -59,24 +52,33 @@ final class LLMCompiler(
     Logger.debug("llm", s"sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
     val completion = client.complete(messages, temperature = requestTemperature)
     middlewares.onLlmCallCompleted(block, attempt, completion, requestTemperature)
-    val code = blockPreamble(block, structs) + sanitizeC(block, structs, completion.content)
+    val functionCode = sanitizeGo(block, structs, completion.content)
+    val source = blockSource(functionCode)
 
-    Logger.debug("llm", s"received ${code.linesIterator.length} lines for '${block.name}':\n$code\n")
-    Logger.debug("validate", s"compiling and running harness for '${block.name}'")
+    Logger.debug("llm", s"received ${source.linesIterator.length} lines for '${block.name}':\n$source\n")
+    Logger.debug("validate", s"building and running Go harness for '${block.name}'")
 
     val harness = buildValidationHarness(block, structs)
-    val result = ClangCompiler.compileAndRun(code, harness)
+    val result = GoToolchain.compileAndRun(
+      List(
+        "types.go" -> SourceTemplateEngine.renderTypesFile(structs),
+        "block.go" -> source,
+        "harness.go" -> harness
+      ),
+      GoToolchain.DefaultGoPath
+    )
 
     if result.success then
       if block.tests.nonEmpty then
         buildDir.foreach { dir =>
-          Files.createDirectories(dir)
-          val artifact = dir.resolve(s"${block.name}_harness.c")
+          val diagnosticsDir = dir.resolve(".diagnostics").resolve("harnesses")
+          Files.createDirectories(diagnosticsDir)
+          val artifact = diagnosticsDir.resolve(s"${sanitizeName(block.name)}_harness.go")
           Files.writeString(artifact, harness)
-          Logger.debug("validate", s"harness written → $artifact")
+          Logger.debug("validate", s"harness written -> $artifact")
         }
       Logger.info("validate", s"✓ all ${block.tests.size} test(s) passed for '${block.name}'")
-      code
+      source
     else if attempt >= maxAttempts then
       sys.error(
         s"Block '${block.name}' failed validation after $maxAttempts attempts.\n" +
@@ -86,14 +88,13 @@ final class LLMCompiler(
       val failures = LLMCompiler.renderValidationFailure(result)
       Logger.error("validate", s"✗ tests failed for '${block.name}' (attempt $attempt/$maxAttempts):\n$failures")
       val nextMessages = messages
-        :+ ChatMessage("assistant", code)
+        :+ ChatMessage("assistant", functionCode)
         :+ ChatMessage(
           "user",
-          CGenerationPrompt.renderRetry(code, failures, structs, block.inputs.map(_.tpe) :+ block.output.tpe)
+          GoGenerationPrompt.renderRetry(functionCode, failures, structs, block.inputs.map(_.tpe) :+ block.output.tpe)
         )
       retry(block, structs, nextMessages, attempt + 1, buildDir)
 
-  /** Builds the per-block validation harness used to check crystallized output against callable tests. */
   private def buildValidationHarness(block: BlockDef, structs: List[StructDef]): String =
     TestHarnessGenerator.renderCallableTests(
       callableName = block.name,
@@ -105,75 +106,76 @@ final class LLMCompiler(
       structs = structs
     )
 
-  /** Renders the include/typedef preamble prepended to an LLM-generated block implementation. */
-  private def blockPreamble(block: BlockDef, structs: List[StructDef]): String =
-    val allTypes = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
-    val needsString = allTypes.contains(FormosaType.String) || structs.nonEmpty
-    val isEffect = block.output.tpe == FormosaType.Unit
-    val needsStdio = isEffect || needsString
-    val stdioInclude = if needsStdio then "#include <stdio.h>\n" else ""
-    val stringInclude = if needsString then "#include <string.h>\n" else ""
-    val structTypedefs = blockScopedTypedefs(block, structs)
-    SourceTemplateEngine.renderBlockPreamble(stdioInclude + stringInclude, structTypedefs)
+  private def blockSource(functionCode: String): String =
+    SourceTemplateEngine.renderGoFile(
+      List("bytes", "encoding/json", "fmt", "html", "math", "os", "strconv", "strings", "time", "unicode/utf8"),
+      s"""|var (
+          |  _ = bytes.Equal
+          |  _ = json.Marshal
+          |  _ = fmt.Sprintf
+          |  _ = html.EscapeString
+          |  _ = math.Abs
+          |  _ = os.Stdout
+          |  _ = strconv.Itoa
+          |  _ = strings.Builder{}
+          |  _ = time.Now
+          |  _ = utf8.ValidString
+          |)
+          |
+          |$functionCode""".stripMargin
+    )
 
-  /** Strips markdown fences and reasoning tags from model output before C compilation. */
-  private def sanitizeC(block: BlockDef, structs: List[StructDef], s: String): String =
-    val typedefs = blockScopedTypedefs(block, structs)
+  private def sanitizeGo(block: BlockDef, structs: List[StructDef], s: String): String =
+    val typeDefs = SourceTemplateEngine.renderTypeDefinitions(structs, block.inputs.map(_.tpe) :+ block.output.tpe)
     val sanitized = s
-      .replaceAll("(?s)```c\\s*", "")
+      .replaceAll("(?s)```go\\s*", "")
       .replaceAll("(?s)```\\s*", "")
       .replaceAll("(?s)<think>.*?</think>", "")
       .trim
-    LLMCompiler.stripKnownBoilerplate(sanitized, typedefs)
-
-  private def blockScopedTypedefs(block: BlockDef, structs: List[StructDef]): String =
-    val allTypes = (block.inputs.map(_.tpe) :+ block.output.tpe).toSet
-    SourceTemplateEngine.renderStructTypedefs(structs, allTypes)
+    LLMCompiler.stripKnownBoilerplate(sanitized, typeDefs)
 
 object LLMCompiler:
-  private[compiler] def stripKnownBoilerplate(code: String, knownTypedefs: String): String =
-    stripLeadingBoilerplate(code, knownTypedefs.trim, typedefAliases(knownTypedefs))
+  private[compiler] def stripKnownBoilerplate(code: String, knownTypes: String): String =
+    stripLeadingBoilerplate(code, knownTypes.trim, typeAliases(knownTypes))
 
   @tailrec
-  private def stripLeadingBoilerplate(code: String, knownTypedefs: String, knownTypedefAliases: List[String]): String =
+  private def stripLeadingBoilerplate(code: String, knownTypes: String, aliases: List[String]): String =
     val trimmed = code.dropWhile(_.isWhitespace)
-    if trimmed.startsWith("#include") then
-      val remaining = trimmed.linesIterator
-        .dropWhile { line =>
-          val stripped = line.trim
-          stripped.isEmpty || stripped.startsWith("#include")
-        }
-        .mkString("\n")
-      stripLeadingBoilerplate(remaining, knownTypedefs, knownTypedefAliases)
-    else if knownTypedefs.nonEmpty && trimmed.startsWith(knownTypedefs)
-    then stripLeadingBoilerplate(trimmed.drop(knownTypedefs.length), knownTypedefs, knownTypedefAliases)
+    if trimmed.startsWith("package ") then
+      val remaining = trimmed.linesIterator.drop(1).mkString("\n")
+      stripLeadingBoilerplate(remaining, knownTypes, aliases)
+    else if trimmed.startsWith("import (") then
+      val end = trimmed.indexOf(")")
+      if end >= 0 then stripLeadingBoilerplate(trimmed.drop(end + 1), knownTypes, aliases)
+      else trimmed
+    else if trimmed.startsWith("import ") then
+      val remaining = trimmed.linesIterator.drop(1).mkString("\n")
+      stripLeadingBoilerplate(remaining, knownTypes, aliases)
+    else if knownTypes.nonEmpty && trimmed.startsWith(knownTypes) then
+      stripLeadingBoilerplate(trimmed.drop(knownTypes.length), knownTypes, aliases)
     else
-      leadingKnownTypedefLength(trimmed, knownTypedefAliases) match
-        case Some(length) =>
-          stripLeadingBoilerplate(trimmed.drop(length), knownTypedefs, knownTypedefAliases)
-        case None =>
-          trimmed
+      leadingKnownTypeLength(trimmed, aliases) match
+        case Some(length) => stripLeadingBoilerplate(trimmed.drop(length), knownTypes, aliases)
+        case None         => trimmed
 
-  private def typedefAliases(typedefs: String): List[String] =
-    """(?m)^}\s*([A-Za-z_][A-Za-z0-9_]*)\s*;""".r.findAllMatchIn(typedefs).map(_.group(1)).toList
+  private def typeAliases(types: String): List[String] =
+    """(?m)^type\s+([A-Za-z_][A-Za-z0-9_]*)\s+struct\s*\{""".r.findAllMatchIn(types).map(_.group(1)).toList
 
-  private def leadingKnownTypedefLength(code: String, aliases: List[String]): Option[Int] =
+  private def leadingKnownTypeLength(code: String, aliases: List[String]): Option[Int] =
     aliases.view.flatMap { alias =>
       val pattern =
-        ("""(?s)^typedef\s+struct(?:\s+[A-Za-z_][A-Za-z0-9_]*)?\s*\{.*?\}\s*""" +
-          Pattern.quote(alias) +
-          """\s*;\s*""").r
+        ("""(?s)^type\s+""" + Pattern.quote(alias) + """\s+struct\s*\{.*?\}\s*""").r
       pattern.findPrefixMatchOf(code).map(_.end)
     }.headOption
 
-  private[compiler] def renderValidationFailure(result: ClangCompiler.CompileResult): String =
+  private[compiler] def renderValidationFailure(result: GoToolchain.CompileResult): String =
     val sections = List(
       Option.when(result.stderr.nonEmpty)(s"stderr:\n${indent(result.stderr)}"),
       Option.when(result.stdout.nonEmpty)(s"stdout:\n${indent(result.stdout)}")
     ).flatten
 
     if sections.nonEmpty then sections.mkString("\n")
-    else s"compiler exited with code ${result.exitCode}, but produced no stderr/stdout"
+    else s"go exited with code ${result.exitCode}, but produced no stderr/stdout"
 
   private def indent(text: String): String =
     text.linesIterator.map("  " + _).mkString("\n")

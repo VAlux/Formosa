@@ -1,9 +1,0 @@
-family: random
-implementation: libc
-sources:
-  - random_libc.c
-builtins:
-  - name: randomInt
-    symbol: randomInt
-  - name: randomIntBetween
-    symbol: randomIntBetween

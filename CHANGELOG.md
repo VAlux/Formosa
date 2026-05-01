@@ -2,29 +2,42 @@
 
 ## 2026-04-30
 
-### Resource-backed generated C templates and source fragments
+### One-way Go backend migration
 
-Generated C support code now lives in reusable resource files instead of large Scala string literals. The source
-template layer can load dependency-aware C fragments and strict `${placeholder}` templates, while generated assets,
-flows, main entrypoints, validation harnesses, and JSON runtime support keep the same emitted behavior.
+Formosa now lowers flows, prompts, generated callables, stdlib artifacts, validation harnesses, runtime builtins, and
+linked programs to Go. The old generated C backend, template/fragments resources, provider manifest machinery, and
+platform provider sources have been removed rather than kept behind a compatibility layer.
 
 #### Added
-- generic C source resource loader with strict `${placeholder}` template validation
-- reusable C fragments for string building, HTML escaping, JSON escaping, `FmValue` runtime support, and JSON parsing
-- resource-backed generated C templates for assets, flows, main entrypoints, and validation harnesses
+- `GoToolchain` wrapper for system `go build` and validation-harness execution
+- Go prompt construction, type mapping, structured flow generation, source rendering, JSON derivation, and harness
+  rendering
+- Go standard-library runtime emission for env, fs, HTTP, log, process, random, terminal output, and time builtins
+- bundled stdlib block artifacts as `.go` resources with ABI version 2
 
 #### Changed
-- merged generated asset rendering and validation into `SourceTemplateEngine` and removed `WebSourceGenerator`
-- routed linker, parser, test-runner, and JSON serialization code through the shared source template engine/resources
-- native-image resource configuration now includes the packaged `c/` template and fragment resources
+- block CAS snapshots now store `block.go` and Go toolchain metadata
+- linker and test runner now emit multi-file Go modules and call `go build`
+- Formosa scalar, struct, array, bytes, asset, and derived JSON code generation now targets native Go constructs
+- runtime builtin declarations infer a Go runtime family from effects rather than selecting packaged providers
+- terminal stdlib surface is reduced to portable standard-library output and line input helpers
 
 #### Verification
 ```bash
 sbt compile
 # Passed
 
-sbt test
-# Passed: Total 241, Failed 0, Errors 0, Passed 241
+sbt Test/compile
+# Passed
+
+sbt "testOnly StructuredFlowGoGeneratorSuite"
+# Passed: Total 11, Failed 0, Errors 0, Passed 11
+
+sbt "testOnly ParserSuite GoGenerationPromptSuite StdlibBundleSuite StdlibBundlerSuite BlockStorageSuite ChatCompletionResponseParserSuite"
+# Passed: Total 158, Failed 0, Errors 0, Passed 158
+
+go version
+# Blocked locally: go is not available on PATH
 ```
 
 ### Generic derives syntax and encode-only JSON derivation

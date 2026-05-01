@@ -9,7 +9,7 @@ class ChatCompletionResponseParserSuite extends munit.FunSuite:
         |  "choices": [
         |    {
         |      "message": {
-        |        "content": "int add1(int x) { return x + 1; }"
+        |        "content": "func add1(x int32) int32 { return x + 1 }"
         |      }
         |    }
         |  ],
@@ -28,7 +28,7 @@ class ChatCompletionResponseParserSuite extends munit.FunSuite:
       provider = "openai-compatible"
     )
 
-    assertEquals(result.content, "int add1(int x) { return x + 1; }")
+    assertEquals(result.content, "func add1(x int32) int32 { return x + 1 }")
     assertEquals(result.provider, "openai-compatible")
     assertEquals(result.model, "gpt-5.4")
     assertEquals(result.usage, TokenUsage(inputTokens = 42, outputTokens = 17, reasoningTokens = 9))
