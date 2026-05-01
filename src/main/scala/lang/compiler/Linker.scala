@@ -8,9 +8,9 @@ import lang.model.flow.OrderedFlow
 import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
 import lang.source.SourceTemplateEngine
 import runtime.GoRuntimeLibrary
-import shared.CompositeProcessLogger
 
 import java.nio.file.{Files, Path}
+import scala.jdk.CollectionConverters.*
 
 /** All inputs required to build one Formosa program into a native binary. */
 case class LinkerContext(
@@ -79,6 +79,7 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath):
 
   private def linkUnsafe(context: LinkerContext): CompileResult =
     Files.createDirectories(context.outputDir)
+    cleanGoPackageRoot(context.outputDir)
 
     context.flow.inputs.foreach { port =>
       if !FormosaType.scalarTypes.contains(port.tpe) then
@@ -130,3 +131,11 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath):
 
     val binFile = context.outputDir.resolve(context.binaryName)
     GoToolchain.build(context.outputDir, binFile, goPath)
+
+  private def cleanGoPackageRoot(outputDir: Path): Unit =
+    val stream = Files.list(outputDir)
+    try
+      stream.iterator().asScala.foreach { path =>
+        if Files.isRegularFile(path) && path.getFileName.toString.endsWith(".go") then Files.deleteIfExists(path)
+      }
+    finally stream.close()

@@ -1,6 +1,7 @@
 package lang.compiler
 
 import http.{ChatMessage, CompletionClient}
+import lang.FormosaGoTypeMapping.sanitizeName
 import lang.model.flow.Flow.StructDef
 import lang.model.{BlockDef, FormosaType}
 import lang.source.SourceTemplateEngine
@@ -70,8 +71,9 @@ final class LLMCompiler(
     if result.success then
       if block.tests.nonEmpty then
         buildDir.foreach { dir =>
-          Files.createDirectories(dir)
-          val artifact = dir.resolve(s"${block.name}_harness.go")
+          val diagnosticsDir = dir.resolve(".diagnostics").resolve("harnesses")
+          Files.createDirectories(diagnosticsDir)
+          val artifact = diagnosticsDir.resolve(s"${sanitizeName(block.name)}_harness.go")
           Files.writeString(artifact, harness)
           Logger.debug("validate", s"harness written -> $artifact")
         }

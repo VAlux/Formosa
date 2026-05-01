@@ -11,6 +11,7 @@ import scala.util.Try
 /** Invokes the system Go toolchain to build and run generated Formosa programs. */
 object GoToolchain:
   val DefaultGoPath = "go"
+  val DefaultGofmtPath = "gofmt"
   val GoDirective = "1.26"
 
   def compileAndRun(blockSource: String, harness: String, goPath: String = DefaultGoPath): CompileResult =
@@ -35,10 +36,12 @@ object GoToolchain:
     finally deleteRecursively(tmpDir)
 
   def build(buildDir: Path, outputBinary: Path, goPath: String = DefaultGoPath): CompileResult =
-    writeModule(buildDir)
+    val absoluteBuildDir = buildDir.toAbsolutePath.normalize()
+    val absoluteOutputBinary = outputBinary.toAbsolutePath.normalize()
+    writeModule(absoluteBuildDir)
     val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
     val exitCode =
-      try Process(Seq(goPath, "build", "-o", outputBinary.toString, "."), buildDir.toFile).!(logger)
+      try Process(Seq(goPath, "build", "-o", absoluteOutputBinary.toString, "."), absoluteBuildDir.toFile).!(logger)
       catch
         case _: IOException =>
           return CompileResult(
@@ -47,6 +50,24 @@ object GoToolchain:
             s"go not found at '$goPath'. Install Go or make sure it is available on PATH."
           )
     CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
+
+  def gofmt(source: String, gofmtPath: String = DefaultGofmtPath): CompileResult =
+    val tmpDir = Files.createTempDirectory("formosa_gofmt_")
+    val sourceFile = tmpDir.resolve("source.go")
+    try
+      Files.writeString(sourceFile, source)
+      val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
+      val exitCode =
+        try Process(Seq(gofmtPath, sourceFile.toString)).!(logger)
+        catch
+          case _: IOException =>
+            return CompileResult(
+              127,
+              "",
+              s"gofmt not found at '$gofmtPath'. Install Go or make sure gofmt is available on PATH."
+            )
+      CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
+    finally deleteRecursively(tmpDir)
 
   def writeModule(buildDir: Path): Unit =
     Files.createDirectories(buildDir)
@@ -69,7 +90,7 @@ object GoToolchain:
         .toList
         .sortBy(_.getNameCount)
         .reverse
-        .foreach(p => Try(Files.deleteIfExists(p)))
+        .foreach(filePath => Try(Files.deleteIfExists(filePath)))
 
   final case class CompileResult(exitCode: Int, stdout: String, stderr: String):
     def success: Boolean = exitCode == 0

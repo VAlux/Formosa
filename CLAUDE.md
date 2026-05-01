@@ -34,7 +34,8 @@ Crystallization may call configured model providers.
 - `src/main/scala/lang/parser/` parses markdown and validates language semantics.
 - `src/main/scala/prompt/GoGenerationPrompt.scala` builds LLM prompts for Go functions.
 - `src/main/scala/lang/FormosaGoTypeMapping.scala` maps Formosa names, types, and literals to Go.
-- `src/main/scala/lang/compiler/GoToolchain.scala` wraps `go build` and validation harness execution.
+- `src/main/scala/lang/compiler/GoToolchain.scala` wraps all Go tool execution, including `go build`, `gofmt`,
+  and validation harness execution.
 - `src/main/scala/lang/compiler/FlowGoSourceGenerator.scala` and `StructuredFlowGoGenerator.scala` emit Go flows.
 - `src/main/scala/lang/source/SourceTemplateEngine.scala` renders Go files for assets, main, flows, output, and types.
 - `src/main/scala/lang/source/serialization/GoJsonSerialization.scala` emits JSON derived callables.
@@ -43,5 +44,5 @@ Crystallization may call configured model providers.
 
 ## Local Execution Notes
 
-Generated programs assume `go` is available on `PATH`. Flow tests, block validation, linking, and `crystallize` invoke
-the Go toolchain through `GoToolchain`.
+Generated programs assume `go` and `gofmt` are available on `PATH`. Flow tests, block validation, linking, formatting
+checks, and `crystallize` invoke Go tools through `GoToolchain`; do not spawn `go` or `gofmt` directly elsewhere.

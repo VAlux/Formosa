@@ -47,6 +47,61 @@ class LinkerBuiltinSuite extends munit.FunSuite:
   private def runBinary(outputDir: Path, args: String*): String =
     Process(outputDir.resolve("main").toString +: args.toList).!!.trim
 
+  test("cleans stale top-level Go files before linking"):
+    val program = unwrap(Parser.parseProgramDef(
+      """### Flow: Main() -> result: int
+        |result = 1
+        |""".stripMargin
+    ))
+    val outputDir = Files.createTempDirectory("formosa-linker-stale-")
+    val staleHarness = outputDir.resolve("old_harness.go")
+    Files.writeString(staleHarness, "package main\n\nfunc main() {}\n")
+
+    val result = unwrap(Linker().link(
+      LinkerContext(
+        flow = program.orderedFlows.find(_.name == "Main").get,
+        blockDefs = Map.empty,
+        builtinDefs = Map.empty,
+        blockSources = Map.empty,
+        allFlows = Map.empty,
+        structs = program.structs,
+        outputDir = outputDir,
+        binaryName = "main"
+      )
+    ))
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    assert(!Files.exists(staleHarness))
+    assertEquals(runBinary(outputDir), "1")
+
+  test("writes binaries to the requested relative output directory"):
+    Files.createDirectories(Path.of("target"))
+    val outputDir = Files.createTempDirectory(Path.of("target"), "formosa-linker-relative-")
+    assert(!outputDir.isAbsolute, s"test setup expected a relative output directory, got $outputDir")
+    val program = unwrap(Parser.parseProgramDef(
+      """### Flow: Main() -> result: int
+        |result = 7
+        |""".stripMargin
+    ))
+
+    val result = unwrap(Linker().link(
+      LinkerContext(
+        flow = program.orderedFlows.find(_.name == "Main").get,
+        blockDefs = Map.empty,
+        builtinDefs = Map.empty,
+        blockSources = Map.empty,
+        allFlows = Map.empty,
+        structs = program.structs,
+        outputDir = outputDir,
+        binaryName = "main"
+      )
+    ))
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    assert(Files.isExecutable(outputDir.resolve("main")), s"expected binary at ${outputDir.resolve("main")}")
+    assert(!Files.exists(outputDir.resolve(outputDir).resolve("main")))
+    assertEquals(runBinary(outputDir), "7")
+
   private def linkFileProgram(main: Path) =
     val program = unwrap(Parser.parseProgramDef(main))
     val outputDir = Files.createTempDirectory("formosa-linker-web-")

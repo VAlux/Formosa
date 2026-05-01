@@ -369,15 +369,23 @@ object FlowGoSourceGenerator:
     val prefix = "  " * level
     lines.map(line => if line.isBlank then line else prefix + line)
 
-  private def emitRegionInto(region: OrderedRegion, targetVar: String, targetType: FormosaType, env: Env): List[String] =
+  private def emitIfElse(condExpr: String, thenLines: List[String], elseLines: List[String]): List[String] =
+    List(s"if $condExpr {") ++ indent(thenLines) ++ List("} else {") ++ indent(elseLines) ++ List("}")
+
+  private def emitRegionIntoBody(
+      region: OrderedRegion,
+      targetVar: String,
+      targetType: FormosaType,
+      env: Env
+  ): List[String] =
     val (stmtLines, regionEnv) = emitStatements(region.statements, env)
     val resultLines = emitValueInto(region.result, targetVar, targetType, regionEnv, declare = false)
-    List("{") ++ indent(stmtLines ++ resultLines) ++ List("}")
+    stmtLines ++ resultLines
 
-  private def emitRegionDiscard(region: OrderedRegion, env: Env): List[String] =
+  private def emitRegionDiscardBody(region: OrderedRegion, env: Env): List[String] =
     val (stmtLines, regionEnv) = emitStatements(region.statements, env)
     val resultLines = emitDiscard(region.result, regionEnv)
-    List("{") ++ indent(stmtLines ++ resultLines) ++ List("}")
+    stmtLines ++ resultLines
 
   private def emitLoopControl(value: OrderedValue, env: Env): List[String] =
     env.loop match
@@ -398,14 +406,14 @@ object FlowGoSourceGenerator:
             renderedArgs.map(_._1) ++ renderedArgs.map(_._2) ++ List("continue")
           case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
             val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)
-            List(s"if $condExpr") ++ emitControlBranch(thenBranch, env) ++ List("else") ++ emitControlBranch(elseBranch, env)
+            emitIfElse(condExpr, emitControlBranchBody(thenBranch, env), emitControlBranchBody(elseBranch, env))
           case other =>
             sys.error(s"Loop body must terminate with yield/recur, found '$other'")
 
-  private def emitControlBranch(region: OrderedRegion, env: Env): List[String] =
+  private def emitControlBranchBody(region: OrderedRegion, env: Env): List[String] =
     val (stmtLines, regionEnv) = emitStatements(region.statements, env)
     val resultLines = emitLoopControl(region.result, regionEnv)
-    List("{") ++ indent(stmtLines ++ resultLines) ++ List("}")
+    stmtLines ++ resultLines
 
   private def emitDiscard(value: OrderedValue, env: Env): List[String] = value match
     case OrderedValue.Atom(atom) =>
@@ -426,7 +434,7 @@ object FlowGoSourceGenerator:
         value match
           case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
             val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)
-            List(s"if $condExpr") ++ emitRegionDiscard(thenBranch, env) ++ List("else") ++ emitRegionDiscard(elseBranch, env)
+            emitIfElse(condExpr, emitRegionDiscardBody(thenBranch, env), emitRegionDiscardBody(elseBranch, env))
           case OrderedValue.Loop(bindings, body) =>
             val (bindingDecls, loopEnv) = renderLoopBindings(bindings, env)
             val loopBindingVars = bindings.map(binding => loopEnv.names(binding.name))
@@ -465,8 +473,11 @@ object FlowGoSourceGenerator:
       case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
         val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)
         val decl = if declare then List(s"var $targetVar ${mapType(targetType)}") else Nil
-        decl ++ List(s"if $condExpr") ++ emitRegionInto(thenBranch, targetVar, targetType, env) ++
-          List("else") ++ emitRegionInto(elseBranch, targetVar, targetType, env)
+        decl ++ emitIfElse(
+          condExpr,
+          emitRegionIntoBody(thenBranch, targetVar, targetType, env),
+          emitRegionIntoBody(elseBranch, targetVar, targetType, env)
+        )
       case OrderedValue.Loop(bindings, body) =>
         val decl = if declare then List(s"var $targetVar ${mapType(targetType)}") else Nil
         val (bindingDecls, loopEnv) = renderLoopBindings(bindings, env)

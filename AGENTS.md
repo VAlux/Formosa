@@ -8,6 +8,10 @@ There does not appear to be a native include/import mechanism for `AGENTS.md`, s
 ## Project Structure & Module Organization
 `src/main/scala` contains the compiler, parser, CLI, HTTP clients, runtime integration, and content-addressed block storage. Key areas include `entrypoint/` for commands, `lang/` for parsing and compilation, `http/` for model providers, `runtime/` for Go standard-library runtime emission, and `versioning/cas/` for cached block artifacts. Tests live in `src/test/scala` as MUnit suites. Bundled standard-library assets live under `src/main/resources/stdlib`: public importable modules are normal `.md` files and generated pure-block Go artifacts are under `stdlib/bundled`. Use `examples/*.md` for executable sample programs and `scripts/build-native.sh` for GraalVM packaging.
 
+All Scala code and tests that invoke Go tools must go through `src/main/scala/lang/compiler/GoToolchain.scala`,
+including `go build`, validation harness execution, `gofmt`, and future Go tool calls. Do not spawn `go` or `gofmt`
+directly from other compiler, runtime, CLI, or test code.
+
 ## Build, Test, and Development Commands
 Use SBT from the repository root:
 

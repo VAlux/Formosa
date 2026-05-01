@@ -1,5 +1,5 @@
 import lang.{FieldDef, ProgramDef, StructDef}
-import lang.compiler.StructuredFlowGoGenerator
+import lang.compiler.{GoToolchain, StructuredFlowGoGenerator}
 import lang.model.FormosaType
 import lang.parser.Parser
 import lang.source.SourceTemplateEngine
@@ -16,6 +16,25 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
     val allFlows = program.orderedFlows.map(flow => flow.name -> flow).toMap
     val flow = allFlows.getOrElse(flowName, fail(s"Missing flow '$flowName'"))
     StructuredFlowGoGenerator.renderFlow(flow, blockDefs, builtinDefs, allFlows - flowName, program.structs)
+
+  private def assertGoBranchLayout(go: String): Unit =
+    val lines = go.linesIterator.toList.map(_.trim)
+    val standaloneOpeningBrace = lines.zipWithIndex.collect { case ("{", idx) => idx + 1 }
+    val standaloneElse = lines.zipWithIndex.collect { case ("else", idx) => idx + 1 }
+    assert(
+      standaloneOpeningBrace.isEmpty,
+      s"Go branch generation emitted standalone opening brace(s) on line(s) ${standaloneOpeningBrace.mkString(", ")}:\n$go"
+    )
+    assert(
+      standaloneElse.isEmpty,
+      s"Go branch generation emitted standalone else line(s) on line(s) ${standaloneElse.mkString(", ")}:\n$go"
+    )
+    assert(go.contains("} else {"), s"Go branch generation should keep else on the closing-brace line:\n$go")
+    assertGofmtAccepts(go)
+
+  private def assertGofmtAccepts(go: String): Unit =
+    val result = GoToolchain.gofmt(go)
+    assert(result.success, s"gofmt rejected generated Go:\n${result.stderr}\n$go")
 
   test("renders Go struct definitions with fixed array fields"):
     val flight = StructDef("Flight", List(FieldDef("id", FormosaType.Int32)))
@@ -49,11 +68,35 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
     val go = renderFlow(src, "Helper")
     assert(go.contains("Helper("))
-    assert(go.contains("if in_flag"))
+    assert(go.contains("if in_flag {"))
+    assert(go.contains("} else {"))
     assert(go.contains("add(in_n, 1)"))
     assert(go.contains("var result int32"))
     assert(go.contains("result = 0"))
     assert(go.contains("return result"))
+    assertGoBranchLayout(go)
+
+  test("renders discarded unit conditionals with Go branch braces on the control-flow lines"):
+    val src =
+      """### noop() -> unit
+        |Does nothing.
+        |
+        |### Flow: Helper(flag: bool) -> unit
+        |_ =
+        |  if flag then
+        |    do:
+        |      noop()
+        |      yield unit
+        |  else
+        |    do:
+        |      yield unit
+        |""".stripMargin
+
+    val go = renderFlow(src, "Helper")
+    assert(go.contains("if in_flag {"))
+    assert(go.contains("noop()"))
+    assert(go.contains("} else {"))
+    assertGoBranchLayout(go)
 
   test("renders boolean combinators through nested structured branches"):
     val src =
@@ -75,13 +118,14 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
     val go = renderFlow(src, "Helper")
     assert(go.contains("var __anf1 bool = left(in_flag)"))
-    assert(go.contains("if __anf1"))
+    assert(go.contains("if __anf1 {"))
     assert(go.contains("__anf2 = right(in_flag)"))
-    assert(go.contains("if __anf2"))
+    assert(go.contains("if __anf2 {"))
     assert(go.contains("other(in_flag)"))
     assert(go.contains("result = true"))
     assert(go.contains("result = false"))
     assert(go.contains("return result"))
+    assertGoBranchLayout(go)
 
   test("renders string match expressions through Go equality"):
     val src =
@@ -96,6 +140,7 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
     val go = renderFlow(src, "Helper")
     assert(go.contains("in_method == \"GET\""))
     assert(go.contains("in_method == \"POST\""))
+    assertGoBranchLayout(go)
     assert(go.contains("result = 1"))
     assert(go.contains("result = 2"))
     assert(go.contains("result = 0"))
@@ -111,7 +156,8 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
         |""".stripMargin
 
     val go = renderFlow(src, "Helper")
-    assert(go.contains("if (in_n == int64(1))"))
+    assert(go.contains("if (in_n == int64(1)) {"))
+    assertGoBranchLayout(go)
     assert(go.contains("result = 10"))
     assert(go.contains("result = 0"))
 
@@ -193,13 +239,14 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
     assert(go.contains("Helper("))
     assert(go.contains("for {"))
     assert(go.contains("var __anf1 bool = lt(i, in_n)"))
-    assert(go.contains("if __anf1"))
+    assert(go.contains("if __anf1 {"))
     assert(go.contains("i__next"))
     assert(go.contains("acc__next"))
     assert(go.contains("continue"))
     assert(go.contains("result = acc"))
     assert(go.contains("break"))
     assert(go.contains("return result"))
+    assertGoBranchLayout(go)
 
   test("renders array literals and indexing via Go fixed arrays"):
     val src =

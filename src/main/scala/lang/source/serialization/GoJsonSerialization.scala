@@ -1,6 +1,6 @@
 package lang.source.serialization
 
-import lang.FormosaGoTypeMapping.{quoteGoString, sanitizeName, sanitizeTypeName, sanitizeTypeToken}
+import lang.FormosaGoTypeMapping.{fieldName, quoteGoString, sanitizeName, sanitizeTypeName, sanitizeTypeToken}
 import lang.model.flow.Flow.StructDef
 import lang.model.{FormosaType, GeneratedCallableDef}
 import lang.source.SourceTemplateEngine
@@ -30,18 +30,21 @@ object GoJsonSerialization:
     val structMap = structs.map(struct => struct.name -> struct).toMap
     val validatorName = validationFunctionName(validatorPrefix, FormosaType.Named(decoder.targetType))
     val validators = renderValidators(validatorPrefix, FormosaType.Named(decoder.targetType), structMap)
+    val okField = fieldName("ok")
+    val valueField = fieldName("value")
+    val errorField = fieldName("error")
     SourceTemplateEngine.renderGoFile(
       List("encoding/json", "fmt"),
       s"""|func $fnName(in_json string) $resultType {
           |  raw := json.RawMessage([]byte(in_json))
           |  if err := $validatorName(raw); err != nil {
-          |    return $resultType{Ok: false, Error: err.Error()}
+          |    return $resultType{$okField: false, $errorField: err.Error()}
           |  }
           |  var value $targetType
           |  if err := json.Unmarshal(raw, &value); err != nil {
-          |    return $resultType{Ok: false, Error: err.Error()}
+          |    return $resultType{$okField: false, $errorField: err.Error()}
           |  }
-          |  return $resultType{Ok: true, Value: value, Error: ""}
+          |  return $resultType{$okField: true, $valueField: value, $errorField: ""}
           |}
           |
           |$validators""".stripMargin
