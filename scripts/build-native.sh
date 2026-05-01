@@ -7,7 +7,7 @@
 #      configuration that native-image cannot detect statically
 #   3. Build the native binary (sbt nativeImage)
 #
-# The agent output lands in src/main/resources/META-INF/native-image/ which
+# The agent output lands in modules/cli/src/main/resources/META-INF/native-image/ which
 # native-image picks up automatically on the next build. Commit those files so
 # subsequent CI/CD builds skip the agent step.
 #
@@ -25,9 +25,9 @@ done
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-AGENT_CONFIG_DIR="src/main/resources/META-INF/native-image"
-FAT_JAR="target/scala-3.7.2/Formosa-0.1.0-SNAPSHOT-all.jar"
-OUTPUT="target/formosa"
+AGENT_CONFIG_DIR="modules/cli/src/main/resources/META-INF/native-image"
+FAT_JAR="modules/cli/target/scala-3.7.2/Formosa-0.1.0-SNAPSHOT-all.jar"
+OUTPUT="modules/cli/target/formosa"
 
 # ── Sanity checks ─────────────────────────────────────────────────────────────
 
@@ -45,7 +45,7 @@ fi
 # ── Step 1: Fat JAR ───────────────────────────────────────────────────────────
 
 echo "==> [1/3] Building fat JAR..."
-sbt assembly
+sbt cli/assembly
 
 # ── Step 2: Native-image agent ────────────────────────────────────────────────
 
@@ -76,7 +76,7 @@ fi
 # ── Step 3: Native image ──────────────────────────────────────────────────────
 
 echo "==> [3/3] Building native image (this takes a few minutes)..."
-sbt nativeImage
+sbt cli/nativeImage
 
 echo ""
 echo "Done!  Binary → $ROOT/$OUTPUT"
