@@ -19,19 +19,8 @@ object SourceTemplateEngine:
       case Right(tokens) =>
         val structMap = structs.map(struct => struct.name -> struct).toMap
         tokens.flatMap {
-          case TemplateToken.Literal(_) => Nil
-          case TemplateToken.Escaped(path) =>
-            validatePath(path, asset.inputs, structMap)
-              .flatMap(tpe =>
-                Either.cond(
-                  tpe == FormosaType.String,
-                  (),
-                  s"Asset '${asset.name}' placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
-                )
-              )
-              .left
-              .toOption
-              .toList
+          case TemplateToken.Literal(_)    => Nil
+          case TemplateToken.Escaped(path) => validateAsset(asset, structMap, path)
           case TemplateToken.Raw(path) =>
             validatePath(path, asset.inputs, structMap)
               .flatMap(tpe =>
@@ -52,7 +41,20 @@ object SourceTemplateEngine:
               .toList
         }
 
-  def parseTemplate(content: String): Either[String, List[String]] =
+  def validateAsset(asset: Asset, structMap: Map[String, StructDef], path: List[String]): List[String] =
+    validatePath(path, asset.inputs, structMap)
+      .flatMap(formosaType =>
+        Either.cond(
+          formosaType == FormosaType.String,
+          (),
+          s"Asset '${asset.name}' placeholder '${path.mkString(".")}' must be string, got '${formosaType.render}'"
+        )
+      )
+      .left
+      .toOption
+      .toList
+
+  private def parseTemplate(content: String): Either[String, List[String]] =
     parseTemplateTokens(content).map(_.collect {
       case TemplateToken.Escaped(path) => path.mkString(".")
       case TemplateToken.Raw(path)     => path.mkString(".")

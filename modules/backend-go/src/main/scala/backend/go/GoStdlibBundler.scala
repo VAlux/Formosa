@@ -5,6 +5,7 @@ import _root_.lang.backend.{BackendStdlib, BlockCompiler}
 import _root_.lang.compiler.Crystalliser
 import _root_.lang.model.Block
 import _root_.lang.parser.Parser
+import lang.model.flow.Flow
 import logging.Logger
 import versioning.cas.BlockStorage
 
@@ -14,7 +15,7 @@ import scala.concurrent.{Await, ExecutionContext}
 import scala.jdk.CollectionConverters.*
 
 object GoStdlib extends BackendStdlib:
-  override def tryLoadBlock(blockDef: _root_.lang.model.BlockDef, structs: List[_root_.lang.model.flow.Flow.StructDef] = Nil): Option[Block] =
+  override def tryLoadBlock(blockDef: _root_.lang.model.BlockDef, structs: List[Flow.StructDef] = Nil): Option[Block] =
     GoStdlibBundle.tryLoadBlock(blockDef, structs)
 
   override def bundle(

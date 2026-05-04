@@ -1,10 +1,10 @@
 package backend.go
 
-import http.CompletionClient
-import _root_.lang.backend.{BackendId, BackendStdlib, BlockCompiler, GeneratedArtifact, LanguageBackend, ProgramLinker}
+import _root_.lang.backend.*
 import _root_.lang.compiler.{CrystallizationMiddlewareChain, LLMCompiler, Linker}
-import _root_.lang.model.BlockDef
 import _root_.lang.model.flow.Flow.StructDef
+import _root_.lang.model.{BlockDef, FormosaType}
+import http.CompletionClient
 import prompt.GoGenerationPrompt
 import ujson.{Arr, Obj}
 
@@ -13,7 +13,7 @@ object GoBackend extends LanguageBackend:
 
   override def blockSignaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
     val systemPrompt =
-      if blockDef.output.tpe == _root_.lang.model.FormosaType.Unit then GoGenerationPrompt.renderSystemForEffect
+      if blockDef.output.tpe == FormosaType.Unit then GoGenerationPrompt.renderSystemForEffect
       else GoGenerationPrompt.renderSystem
     val structsJson = Arr
       .from(structs.map { s =>

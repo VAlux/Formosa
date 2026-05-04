@@ -13,7 +13,7 @@ object GoGenerationPrompt extends FormosaPrompt:
   def sanitizeName(name: String): String = FormosaGoTypeMapping.sanitizeName(name)
 
   /** System prompt for pure blocks that return a value. */
-  def renderSystem: String =
+  override def renderSystem: String =
     """|You are a compiler that translates natural-language Formosa block specifications into a single Go function.
        |
        |Output contract:
@@ -44,7 +44,7 @@ object GoGenerationPrompt extends FormosaPrompt:
        |""".stripMargin
 
   /** User prompt containing the block signature, type context, description, and tests. */
-  def renderUser(block: BlockDef, structs: List[StructDef] = Nil): String =
+  override def renderUser(block: BlockDef, structs: List[StructDef] = Nil): String =
     val params = block.inputs.map(p => s"${sanitizeName(p.name)} ${mapType(p.tpe)}").mkString(", ")
     val retType = mapType(block.output.tpe)
     val sig =

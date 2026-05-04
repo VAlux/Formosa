@@ -203,9 +203,7 @@ object Parser:
 
     def isPreludeDirective(line: String): Boolean =
       val trimmed = line.trim
-      trimmed.isBlank || trimmed.startsWith("@import") || trimmed.startsWith("@asset") || trimmed.startsWith(
-        "@template"
-      )
+      trimmed.isBlank || trimmed.startsWith("@import") || trimmed.startsWith("@asset") 
 
     val prelude = lines.zipWithIndex
       .dropWhile { case (line, _) => line.isBlank }
@@ -243,12 +241,6 @@ object Parser:
           diagnostics += Diagnostic(
             DiagnosticDomain.parsing,
             "Invalid asset directive; expected '@asset <path> as <name>' or '@asset <path> as <name>(<params>)'",
-            Some(source)
-          )
-        case other if other.startsWith("@template") =>
-          diagnostics += Diagnostic(
-            DiagnosticDomain.parsing,
-            "Invalid directive; use '@asset <path> as <name>' or '@asset <path> as <name>(<params>)'",
             Some(source)
           )
         case _ => ()

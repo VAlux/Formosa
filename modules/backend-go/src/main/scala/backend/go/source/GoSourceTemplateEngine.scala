@@ -1,11 +1,12 @@
 package backend.go.source
 
 import _root_.backend.go.FormosaGoTypeMapping.*
+import _root_.backend.go.source.serialization.GoJsonSerialization
 import _root_.lang.model.GeneratedCallableDef.*
 import _root_.lang.model.flow.Flow.StructDef
 import _root_.lang.model.flow.OrderedFlow
-import _root_.lang.model.{BlockDef, BuiltinDef, DeriveFormat, FormosaType, GeneratedCallableDef, Port}
-import _root_.backend.go.source.serialization.GoJsonSerialization
+import _root_.lang.model.*
+import lang.source.SourceTemplateEngine
 
 import java.nio.charset.StandardCharsets
 import scala.annotation.targetName
@@ -24,31 +25,9 @@ object GoSourceTemplateEngine:
       case Right(tokens) =>
         val structMap = structs.map(struct => struct.name -> struct).toMap
         tokens.flatMap {
-          case TemplateToken.Literal(_) => Nil
-          case TemplateToken.Escaped(path) =>
-            validatePath(path, asset.inputs, structMap)
-              .flatMap(tpe =>
-                Either.cond(
-                  tpe == FormosaType.String,
-                  (),
-                  s"Asset '${asset.name}' placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
-                )
-              )
-              .left
-              .toOption
-              .toList
-          case TemplateToken.Raw(path) =>
-            validatePath(path, asset.inputs, structMap)
-              .flatMap(tpe =>
-                Either.cond(
-                  tpe == FormosaType.String,
-                  (),
-                  s"Asset '${asset.name}' raw placeholder '${path.mkString(".")}' must be string, got '${tpe.render}'"
-                )
-              )
-              .left
-              .toOption
-              .toList
+          case TemplateToken.Literal(_)    => Nil
+          case TemplateToken.Escaped(path) => SourceTemplateEngine.validateAsset(asset, structMap, path)
+          case TemplateToken.Raw(path)     => SourceTemplateEngine.validateAsset(asset, structMap, path)
           case TemplateToken.Json(path) =>
             validatePath(path, asset.inputs, structMap)
               .flatMap(tpe => GoJsonSerialization.validateJsonType(tpe, structMap))
@@ -76,25 +55,21 @@ object GoSourceTemplateEngine:
     val importBlock =
       sortedImports match
         case Nil => ""
-        case one :: Nil =>
-          s"""import "$one"
-             |
-             |""".stripMargin
+        case one :: Nil => ResourceLoader.renderTemplate("go_file_single_import.go.tmpl", Map("import" -> one))
         case many =>
           many.map(name => s"""  "$name"""").mkString("import (\n", "\n", "\n)\n\n")
-    s"""|package main
-        |
-        |$importBlock${body.strip}
-        |""".stripMargin
+
+    ResourceLoader.renderTemplate("go_file.go.tmpl", Map("imports" -> importBlock, "body" -> body.strip))
 
   private def renderAsset(asset: Asset): String =
     val params = renderGeneratedParams(asset.inputs)
     val literal = goStringLiteral(asset.content)
     renderGoFile(
       Nil,
-      s"""|func ${sanitizeName(asset.name)}($params) string {
-          |  return $literal
-          |}""".stripMargin
+      ResourceLoader.renderTemplate(
+        "generated_asset.go.tmpl",
+        Map("name" -> sanitizeName(asset.name), "params" -> params, "literal" -> literal)
+      )
     )
 
   private def renderTemplatedAsset(asset: Asset, structs: List[StructDef]): String =
@@ -119,11 +94,10 @@ object GoSourceTemplateEngine:
     val params = renderGeneratedParams(asset.inputs)
     renderGoFile(
       imports,
-      s"""|func ${sanitizeName(asset.name)}($params) string {
-          |  var __fm_sb strings.Builder
-          |  ${bodyLines.mkString("\n  ")}
-          |  return __fm_sb.String()
-          |}""".stripMargin
+      ResourceLoader.renderTemplate(
+        "generated_templated_asset.go.tmpl",
+        Map("name" -> sanitizeName(asset.name), "params" -> params, "body" -> bodyLines.mkString("\n  "))
+      )
     )
 
   private def renderGeneratedParams(inputs: List[Port]): String =
@@ -207,7 +181,11 @@ object GoSourceTemplateEngine:
 
   def renderTypesFile(structs: List[StructDef]): String =
     val body = renderTypeDefinitions(structs)
-    renderGoFile(Nil, if body.isBlank then "func formosaUnit() {}" else body + "\n\nfunc formosaUnit() {}")
+    renderGoFile(
+      Nil,
+      if body.isBlank then ResourceLoader.load("templates/formosa_unit.go.tmpl")
+      else ResourceLoader.renderTemplate("types_file_body.go.tmpl", Map("types" -> body))
+    )
 
   private def renderStructDefinition(struct: StructDef): String =
     val fields =
@@ -216,9 +194,10 @@ object GoSourceTemplateEngine:
         struct.fields
           .map(field => s"  ${fieldName(field.name)} ${mapType(field.tpe)} ${jsonFieldTag(field.name)}")
           .mkString("\n")
-    s"""|type ${sanitizeTypeName(struct.name)} struct {
-        |$fields
-        |}""".stripMargin
+    ResourceLoader.renderTemplate(
+      "struct_definition.go.tmpl",
+      Map("name" -> sanitizeTypeName(struct.name), "fields" -> fields)
+    )
 
   def renderMain(
       expectedArgc: Int,
@@ -227,57 +206,16 @@ object GoSourceTemplateEngine:
       calls: String,
       output: String
   ): String =
-    val body =
-      s"""|func main() {
-          |  if len(os.Args) != $expectedArgc {
-          |    fmt.Fprintf(os.Stderr, "usage: %s $usageArgs\\n", os.Args[0])
-          |    os.Exit(1)
-          |  }
-          |  ${indentBody(inputDecls)}
-          |  ${indentBody(calls)}
-          |  ${indentBody(output)}
-          |}
-          |
-          |func formosaParseInt32Arg(idx int) int32 {
-          |  value, err := strconv.ParseInt(os.Args[idx], 10, 32)
-          |  if err != nil {
-          |    return 0
-          |  }
-          |  return int32(value)
-          |}
-          |
-          |func formosaParseInt64Arg(idx int) int64 {
-          |  value, err := strconv.ParseInt(os.Args[idx], 10, 64)
-          |  if err != nil {
-          |    return 0
-          |  }
-          |  return value
-          |}
-          |
-          |func formosaParseFloat32Arg(idx int) float32 {
-          |  value, err := strconv.ParseFloat(os.Args[idx], 32)
-          |  if err != nil {
-          |    return 0
-          |  }
-          |  return float32(value)
-          |}
-          |
-          |func formosaParseFloat64Arg(idx int) float64 {
-          |  value, err := strconv.ParseFloat(os.Args[idx], 64)
-          |  if err != nil {
-          |    return 0
-          |  }
-          |  return value
-          |}
-          |
-          |func formosaParseBoolArg(idx int) bool {
-          |  if value, err := strconv.ParseBool(os.Args[idx]); err == nil {
-          |    return value
-          |  }
-          |  numeric, err := strconv.ParseInt(os.Args[idx], 10, 64)
-          |  return err == nil && numeric != 0
-          |}
-          |""".stripMargin
+    val body = ResourceLoader.renderTemplate(
+      "main.go.tmpl",
+      Map(
+        "expectedArgc" -> expectedArgc.toString,
+        "usageArgs" -> usageArgs,
+        "inputDecls" -> indentBody(inputDecls),
+        "calls" -> indentBody(calls),
+        "output" -> indentBody(output)
+      )
+    )
     renderGoFile(List("fmt", "os", "strconv"), body)
 
   def renderFlow(cName: String, retType: String, params: String, calls: String, returnSrc: Option[String]): String =
@@ -287,18 +225,14 @@ object GoSourceTemplateEngine:
     val body =
       returnSrc match
         case Some(src) if calls.isBlank =>
-          s"""|$signature {
-              |  return $src
-              |}""".stripMargin
+          ResourceLoader.renderTemplate("flow_return_only.go.tmpl", Map("signature" -> signature, "return" -> src))
         case Some(src) =>
-          s"""|$signature {
-              |  ${indentBody(calls)}
-              |  return $src
-              |}""".stripMargin
+          ResourceLoader.renderTemplate(
+            "flow_with_return.go.tmpl",
+            Map("signature" -> signature, "calls" -> indentBody(calls), "return" -> src)
+          )
         case None =>
-          s"""|$signature {
-              |  ${indentBody(calls)}
-              |}""".stripMargin
+          ResourceLoader.renderTemplate("flow_no_return.go.tmpl", Map("signature" -> signature, "calls" -> indentBody(calls)))
     renderGoFile(Nil, body)
 
   def renderUsageArgs(flow: OrderedFlow, structNames: Set[String]): String =

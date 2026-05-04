@@ -328,6 +328,20 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val output = Process(Seq(outputDir.resolve("main").toString, "server started")).!!
     assertEquals(output, "server started\n")
 
+  test("links imported raw terminal helpers"):
+    val (_, result) = linkImportedProgram(
+      """@import std/runtime/terminal.md
+        |
+        |### Flow: Main() -> result: int
+        |@effects terminal.raw, terminal.read
+        |terminalEnableRaw()
+        |result = readKey(0)
+        |terminalRestore()
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+
   test("links and runs a minimal http provider sketch"):
     val (outputDir, result) = linkProgram(
       """### Builtin: httpListen(port: int) -> server: int

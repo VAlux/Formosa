@@ -57,22 +57,6 @@ class ParserSuite extends munit.FunSuite:
     assert(report.diagnostics.head.message.contains("must be string"), render(report))
     assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
 
-  test("rejects removed template directives"):
-    val report = expectFailure(
-      Parser.parseProgramDef(
-        """@template web/index.html as renderIndex(model: PageModel)
-          |
-          |## Struct: PageModel
-          |- title: string
-          |
-          |### Flow: Main() -> body: string
-          |body = "unused"
-          |""".stripMargin
-      )
-    )
-    assertEquals(report.diagnostics.head.domain, DiagnosticDomain.parsing)
-    assert(report.diagnostics.head.message.contains("use '@asset"), render(report))
-
   test("parses json derive directives as generated callables with decode result struct"):
     val p = parse(
       """## Struct: Flight

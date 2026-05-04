@@ -1,0 +1,49 @@
+func main() {
+  if len(os.Args) != ${expectedArgc} {
+    fmt.Fprintf(os.Stderr, "usage: %s ${usageArgs}\n", os.Args[0])
+    os.Exit(1)
+  }
+  ${inputDecls}
+  ${calls}
+  ${output}
+}
+
+func formosaParseInt32Arg(idx int) int32 {
+  value, err := strconv.ParseInt(os.Args[idx], 10, 32)
+  if err != nil {
+    return 0
+  }
+  return int32(value)
+}
+
+func formosaParseInt64Arg(idx int) int64 {
+  value, err := strconv.ParseInt(os.Args[idx], 10, 64)
+  if err != nil {
+    return 0
+  }
+  return value
+}
+
+func formosaParseFloat32Arg(idx int) float32 {
+  value, err := strconv.ParseFloat(os.Args[idx], 32)
+  if err != nil {
+    return 0
+  }
+  return float32(value)
+}
+
+func formosaParseFloat64Arg(idx int) float64 {
+  value, err := strconv.ParseFloat(os.Args[idx], 64)
+  if err != nil {
+    return 0
+  }
+  return value
+}
+
+func formosaParseBoolArg(idx int) bool {
+  if value, err := strconv.ParseBool(os.Args[idx]); err == nil {
+    return value
+  }
+  numeric, err := strconv.ParseInt(os.Args[idx], 10, 64)
+  return err == nil && numeric != 0
+}

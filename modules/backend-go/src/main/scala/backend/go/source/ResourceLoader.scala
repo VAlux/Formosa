@@ -1,15 +1,15 @@
-package lang.source
+package backend.go.source
 
 import shared.Resources
 
 import java.util.regex.Matcher
 
-object GoSourceResources:
+object ResourceLoader:
   private val Root = "go"
   private val Placeholder = """\$\{([A-Za-z][A-Za-z0-9_]*)\}""".r
 
   def renderTemplate(name: String, variables: Map[String, String]): String =
-    val template = load(s"$Root/templates/$name")
+    val template = load(s"templates/$name")
     val placeholders = Placeholder.findAllMatchIn(template).map(_.group(1)).toSet
     val missing = placeholders.diff(variables.keySet)
     val unused = variables.keySet.diff(placeholders)
@@ -21,5 +21,6 @@ object GoSourceResources:
 
     Placeholder.replaceAllIn(template, matched => Matcher.quoteReplacement(variables(matched.group(1))))
 
-  private def load(path: String): String =
-    Resources.load(path).map(_.stripSuffix("\n")).getOrElse(sys.error(s"Missing Go source resource: $path"))
+  def load(path: String): String =
+    val resourcePath = s"$Root/$path"
+    Resources.load(resourcePath).map(_.stripSuffix("\n")).getOrElse(sys.error(s"Missing Go source resource: $resourcePath"))

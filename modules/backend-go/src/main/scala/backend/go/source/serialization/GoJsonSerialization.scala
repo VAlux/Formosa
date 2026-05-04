@@ -1,14 +1,15 @@
 package backend.go.source.serialization
 
-import _root_.backend.go.FormosaGoTypeMapping.{fieldName, quoteGoString, sanitizeName, sanitizeTypeName, sanitizeTypeToken}
-import _root_.lang.model.flow.Flow.StructDef
-import _root_.lang.model.{FormosaType, GeneratedCallableDef}
+import _root_.backend.go.FormosaGoTypeMapping.*
 import _root_.backend.go.source.GoSourceTemplateEngine
+import _root_.lang.model.FormosaType
+import _root_.lang.model.flow.Flow.StructDef
+import lang.model.GeneratedCallableDef.{DerivedDecoder, DerivedEncoder}
 
 import scala.collection.mutable
 
 object GoJsonSerialization:
-  def renderJsonEncoder(encoder: GeneratedCallableDef.DerivedEncoder): String =
+  def renderJsonEncoder(encoder: DerivedEncoder): String =
     val fnName = sanitizeName(encoder.name)
     val targetType = sanitizeTypeName(encoder.targetType)
     GoSourceTemplateEngine.renderGoFile(
@@ -22,7 +23,7 @@ object GoJsonSerialization:
           |}""".stripMargin
     )
 
-  def renderJsonDecoder(decoder: GeneratedCallableDef.DerivedDecoder, structs: List[StructDef]): String =
+  def renderJsonDecoder(decoder: DerivedDecoder, structs: List[StructDef]): String =
     val fnName = sanitizeName(decoder.name)
     val targetType = sanitizeTypeName(decoder.targetType)
     val resultType = sanitizeTypeName(decoder.resultType)
@@ -69,7 +70,9 @@ object GoJsonSerialization:
                 List(
                   s"raw_${sanitizeName(field.name)}, ok := obj[${quoteGoString(field.name)}]",
                   s"""if !ok { return fmt.Errorf("missing field '${field.name}'") }""",
-                  s"""if err := $fieldValidator(raw_${sanitizeName(field.name)}); err != nil { return fmt.Errorf("field '${field.name}': %w", err) }"""
+                  s"""if err := $fieldValidator(raw_${sanitizeName(
+                      field.name
+                    )}); err != nil { return fmt.Errorf("field '${field.name}': %w", err) }"""
                 )
               }
               .mkString("\n  ")

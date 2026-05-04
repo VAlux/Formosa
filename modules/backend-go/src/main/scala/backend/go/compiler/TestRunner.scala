@@ -1,19 +1,18 @@
 package lang.compiler
 
+import _root_.backend.go.source.GoSourceTemplateEngine
 import entrypoint.Core
 import lang.*
 import lang.backend.BackendTestRunner
 import lang.model.Block
 import lang.model.flow.OrderedFlow
 import lang.parser.Parser
-import _root_.backend.go.GoStdlibBundle
-import _root_.backend.go.source.GoSourceTemplateEngine
 import logging.Logger
 
 import scala.collection.mutable
 
 object TestRunner extends BackendTestRunner:
-  def run(core: Core)(program: ProgramDef): Result[Unit] =
+  override def run(core: Core)(program: ProgramDef): Result[Unit] =
     val testedFlows = program.flows.filter(_.tests.nonEmpty)
     if testedFlows.isEmpty then
       Logger.info("test", "no pure flow tests found")
@@ -118,7 +117,10 @@ object TestRunner extends BackendTestRunner:
 
         Logger.info("test", s"running ${rootFlow.tests.size} test(s) for flow '${rootFlow.name}'")
         val result =
-          GoToolchain.compileAndRun(typeSource :: (flowSources ++ generatedSources ++ blockSources ++ List("harness.go" -> harness)), GoToolchain.DefaultGoPath)
+          GoToolchain.compileAndRun(
+            typeSource :: (flowSources ++ generatedSources ++ blockSources ++ List("harness.go" -> harness)),
+            GoToolchain.DefaultGoPath
+          )
         if !result.success then
           diagnostics += Diagnostic(
             DiagnosticDomain.testing,
