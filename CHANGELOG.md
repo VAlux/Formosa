@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-05-04
+
+### Resource-backed Go runtime and templates
+
+Go backend runtime helpers and source templates now live as bundled `.go` and `.tmpl` resources instead of large
+embedded Scala strings. The source renderer loads those resources through a shared loader, while common asset
+placeholder validation is shared with the core source template engine.
+
+#### Added
+- Go runtime resource files for env, filesystem, HTTP, log, process, random, terminal, and time builtins
+- Go source template resources for generated flows, assets, structs, type files, and CLI entrypoints
+- strict template placeholder validation for missing or unused Go template variables
+
+#### Changed
+- Go runtime emission now loads builtin-family implementations from resource files
+- Go source rendering now reuses core asset placeholder validation for escaped and raw string placeholders
+- parser diagnostics no longer special-case legacy `@template` directives
+
+### Interactive console snake on the Go backend
+
+The console snake example now targets the Go backend with raw key polling, timed frame updates, terminal restoration,
+and explicit collision behavior for wall and body hits.
+
+#### Added
+- `examples/console-snake.md` with raw terminal input, timed updates, rendering, and movement/collision tests
+- terminal raw-mode stdlib builtins: `terminalEnableRaw`, `readKey(timeoutMs)`, and `terminalRestore`
+- Go runtime support for cbreak terminal input, nonblocking key reads, and terminal state restoration
+- linker regression coverage for imported raw terminal helpers
+
+#### Fixed
+- console snake rendering skips out-of-bounds snake and food positions instead of indexing past the board
+- terminal raw-mode output preserves normal newline behavior while reading single keys without echo
+
+#### Verification
+```bash
+sbt "run parse examples/console-snake.md"
+# Passed
+
+sbt "testOnly LinkerBuiltinSuite"
+# Passed: Total 25, Failed 0, Errors 0, Passed 25
+```
+
 ## 2026-04-30
 
 ### One-way Go backend migration
