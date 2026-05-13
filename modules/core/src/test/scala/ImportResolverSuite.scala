@@ -254,18 +254,6 @@ class ImportResolverSuite extends munit.FunSuite:
     assertEquals(pd.flows.last.name, "Main")
   }
 
-  tmp.test("bundled CLI services import includes random runtime") { dir =>
-    val main = write(dir, "main.md",
-      """|@import std/cli_services.md
-         |### Flow: Main() -> result: int
-         |@effects random
-         |result = randomIntBetween(1, 3)
-         |""".stripMargin)
-    val pd = load(main)
-    assert(pd.builtins.exists(_.name == "randomInt"))
-    assert(pd.builtins.exists(_.name == "randomIntBetween"))
-  }
-
   tmp.test("bundled filesystem runtime import contributes structs and builtins") { dir =>
     val main = write(dir, "main.md",
       """|@import std/runtime/fs.md

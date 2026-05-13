@@ -70,6 +70,7 @@ object FormosaConfig:
             throw RuntimeException(
               "config.yaml must contain either 'open-ai-client' or 'azure-open-ai-client'"
             )
+            
     base.copy(buildArtifacts = buildArtifacts, logLevel = logLevel, backendLanguage = backendLanguage)
 
   private def settingsFromOpenAI(s: OpenAiClientSection): Settings =

@@ -48,6 +48,7 @@ const state = {
   page: 1,
   pageSize: 5
 };
+let tableRenderRequest = 0;
 
 function byId(id) {
   return document.getElementById(id);
@@ -69,17 +70,33 @@ function setText(node, value) {
   node.textContent = value == null ? "" : String(value);
 }
 
-function filteredFlights() {
-  const search = byId(domIds.search).value.trim().toLowerCase();
-  const status = byId(domIds.statusFilter).value;
-  return state.flights.filter((flight) => {
-    const haystack = [
-      flight[jsonFields.flightNumber],
-      flight[jsonFields.origin],
-      flight[jsonFields.destination]
-    ].join(" ").toLowerCase();
-    return (!search || haystack.includes(search)) && (!status || flight[jsonFields.status] === status);
+async function fetchFlightPage() {
+  const pageSize = Number(byId(domIds.pageSize).value) || 5;
+  const response = await fetch("/api/filter-flights", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      flights: state.flights.map(cloneFlight),
+      search: byId(domIds.search).value.trim(),
+      status: byId(domIds.statusFilter).value,
+      page: state.page,
+      pageSize
+    })
   });
+  if (!response.ok) {
+    throw new Error(`Flight filter failed with HTTP ${response.status}`);
+  }
+  const result = await response.json();
+  if (result.error) {
+    throw new Error(result.error);
+  }
+  return {
+    flights: Array.isArray(result.flights) ? result.flights.map(cloneFlight) : [],
+    total: Number(result.total) || 0,
+    page: Number(result.page) || 1,
+    pageSize: Number(result.pageSize) || pageSize,
+    maxPage: Number(result.maxPage) || 1
+  };
 }
 
 function statusBadge(status) {
@@ -105,14 +122,27 @@ async function canTransition(fromStatus, toStatus) {
   return decision.allowed === true;
 }
 
-function renderTable() {
+async function renderTable() {
+  const requestId = ++tableRenderRequest;
   const tbody = byId(domIds.tableBody);
-  const flights = filteredFlights();
   state.pageSize = Number(byId(domIds.pageSize).value) || 5;
-  const maxPage = Math.max(1, Math.ceil(flights.length / state.pageSize));
-  state.page = Math.min(state.page, maxPage);
-  const start = (state.page - 1) * state.pageSize;
-  const pageItems = flights.slice(start, start + state.pageSize);
+  let page;
+  try {
+    page = await fetchFlightPage();
+  } catch (error) {
+    if (requestId !== tableRenderRequest) return;
+    tbody.replaceChildren();
+    byId(domIds.empty).classList.remove("hidden");
+    setText(byId(domIds.summary), "1 / 1");
+    byId(domIds.prev).disabled = true;
+    byId(domIds.next).disabled = true;
+    setText(byId(domIds.toast), error.message || "Flight filter failed.");
+    return;
+  }
+  if (requestId !== tableRenderRequest) return;
+  state.page = page.page;
+  state.pageSize = page.pageSize;
+  const pageItems = page.flights;
   tbody.replaceChildren();
 
   pageItems.forEach((flight) => {
@@ -136,10 +166,10 @@ function renderTable() {
     tbody.append(row);
   });
 
-  byId(domIds.empty).classList.toggle("hidden", flights.length !== 0);
-  setText(byId(domIds.summary), `${state.page} / ${maxPage}`);
+  byId(domIds.empty).classList.toggle("hidden", page.total !== 0);
+  setText(byId(domIds.summary), `${state.page} / ${page.maxPage}`);
   byId(domIds.prev).disabled = state.page <= 1;
-  byId(domIds.next).disabled = state.page >= maxPage;
+  byId(domIds.next).disabled = state.page >= page.maxPage;
 }
 
 function collectDraft() {

@@ -73,23 +73,3 @@ class StdlibBundleSuite extends munit.FunSuite:
 
     assert(loaded.nonEmpty, "expected unrelated application structs not to shadow bundled stdlib")
     assert(loaded.get.goSource.contains("left + right"))
-
-  test("loads CLI services aggregate module"):
-    val tempDir = Files.createTempDirectory("formosa-stdlib-cli-services-")
-    val main = tempDir.resolve("main.md")
-    Files.writeString(
-      main,
-      """@import std/cli_services.md
-        |### Flow: Main(name: string) -> result: string
-        |@effects env.read, log.write
-        |_ = logInfo("lookup")
-        |env = envGet(name)
-        |result = if env.found then env.value else ""
-        |""".stripMargin
-    )
-
-    val program = unwrap(ImportResolver.load(main))
-
-    assert(program.builtins.exists(_.name == "envGet"))
-    assert(program.builtins.exists(_.name == "processRun"))
-    assert(program.builtins.exists(_.name == "logInfo"))

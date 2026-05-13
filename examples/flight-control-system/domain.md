@@ -4,7 +4,8 @@
 # Flight Control Domain
 
 Shared deterministic business rules and seed data for the native Formosa flight
-control example. All flight management happens in browser memory.
+control example. Flight records stay in browser memory, while backend blocks
+handle policy checks and table filtering.
 
 ## Struct: Flight
 
@@ -67,3 +68,43 @@ expect canTransition(statuses, "LANDED", "SCHEDULED") == false
 expect canTransition(statuses, "CANCELLED", "SCHEDULED") == false
 expect canTransition(statuses, "SCHEDULED", "SCHEDULED") == false
 expect canTransition(statuses, "BOARDING", "DEPARTED") == false
+
+### filterFlightsJson(requestBody: string) -> body: string
+
+Parses `requestBody` as JSON with this shape:
+
+`{"flights":[{"id":1,"flightNumber":"FM101","origin":"KBP","destination":"WAW","departureTime":"2031-05-10T08:30","arrivalTime":"2031-05-10T10:15","status":"SCHEDULED"}],"search":"","status":"","page":1,"pageSize":5}`
+
+Return minified JSON with fields in this exact order:
+
+`{"flights":[...],"total":0,"page":1,"pageSize":5,"maxPage":1,"error":""}`
+
+Filtering rules:
+
+- Match `search` case-insensitively against `flightNumber`, `origin`, and `destination`.
+- Use simple substring matching only; do not infer city names from airport codes.
+- Empty `search` matches all flights.
+- Empty `status` matches all statuses.
+- Non-empty `status` matches flights whose `status` exactly equals it.
+- Apply pagination after filtering.
+- Clamp `page` into the valid page range.
+- Use `pageSize` as a positive integer; if it is less than 1, use `5`.
+- `maxPage` is at least `1`.
+- Preserve matching flights in their original order and preserve all flight fields in the same field order shown above.
+- For malformed JSON or a missing `flights` array, return `{"flights":[],"total":0,"page":1,"pageSize":5,"maxPage":1,"error":"invalid request"}`.
+
+#### Tests
+
+##### filters by search
+
+request = "{\"flights\":[{\"id\":1,\"flightNumber\":\"FM101\",\"origin\":\"KBP\",\"destination\":\"WAW\",\"departureTime\":\"2031-05-10T08:30\",\"arrivalTime\":\"2031-05-10T10:15\",\"status\":\"SCHEDULED\"},{\"id\":2,\"flightNumber\":\"FM204\",\"origin\":\"LWO\",\"destination\":\"PRG\",\"departureTime\":\"2031-05-10T09:45\",\"arrivalTime\":\"2031-05-10T11:05\",\"status\":\"DELAYED\"}],\"search\":\"waw\",\"status\":\"\",\"page\":1,\"pageSize\":5}"
+expect filterFlightsJson(request) == "{\"flights\":[{\"id\":1,\"flightNumber\":\"FM101\",\"origin\":\"KBP\",\"destination\":\"WAW\",\"departureTime\":\"2031-05-10T08:30\",\"arrivalTime\":\"2031-05-10T10:15\",\"status\":\"SCHEDULED\"}],\"total\":1,\"page\":1,\"pageSize\":5,\"maxPage\":1,\"error\":\"\"}"
+
+##### filters by status and paginates
+
+request = "{\"flights\":[{\"id\":1,\"flightNumber\":\"FM101\",\"origin\":\"KBP\",\"destination\":\"WAW\",\"departureTime\":\"2031-05-10T08:30\",\"arrivalTime\":\"2031-05-10T10:15\",\"status\":\"SCHEDULED\"},{\"id\":2,\"flightNumber\":\"FM204\",\"origin\":\"LWO\",\"destination\":\"PRG\",\"departureTime\":\"2031-05-10T09:45\",\"arrivalTime\":\"2031-05-10T11:05\",\"status\":\"DELAYED\"},{\"id\":3,\"flightNumber\":\"FM317\",\"origin\":\"ODS\",\"destination\":\"IST\",\"departureTime\":\"2031-05-10T12:10\",\"arrivalTime\":\"2031-05-10T14:20\",\"status\":\"DELAYED\"}],\"search\":\"\",\"status\":\"DELAYED\",\"page\":2,\"pageSize\":1}"
+expect filterFlightsJson(request) == "{\"flights\":[{\"id\":3,\"flightNumber\":\"FM317\",\"origin\":\"ODS\",\"destination\":\"IST\",\"departureTime\":\"2031-05-10T12:10\",\"arrivalTime\":\"2031-05-10T14:20\",\"status\":\"DELAYED\"}],\"total\":2,\"page\":2,\"pageSize\":1,\"maxPage\":2,\"error\":\"\"}"
+
+##### invalid request
+
+expect filterFlightsJson("not json") == "{\"flights\":[],\"total\":0,\"page\":1,\"pageSize\":5,\"maxPage\":1,\"error\":\"invalid request\"}"

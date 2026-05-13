@@ -9,8 +9,8 @@
 Self-contained browser application for managing flights for a small airline.
 
 The native runtime sends one HTML document with inline CSS, inline JavaScript,
-embedded seed flight data, and exposes a small transition policy API used by
-the browser before changing a flight status.
+embedded seed flight data, and exposes small JSON APIs for flight filtering and
+transition policy checks.
 
 ### Effect: printBanner(text: AppText, port: int)
 

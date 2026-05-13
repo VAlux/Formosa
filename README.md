@@ -1,6 +1,7 @@
 # Formosa
 
 Formosa is a markdown-first programming language where you describe typed computation in natural language, tests, and flow wiring. Blocks are crystallized by the selected backend, validated, and linked into a native binary. The only backend currently shipped is Go.
+Latin forma (shape) + “osa” (rich) →  shaping ideas into form.
 
 ## How It Works
 
@@ -533,9 +534,6 @@ Current builtin runtime families used in the repository are:
 
 These families are implemented with the Go standard library. Raw terminal mode and timed key reads are intentionally not
 part of the standard library surface.
-
-For CLI and small-service programs, `@import std/cli_services.md` imports the filesystem, environment, process, logging,
-terminal, and time runtime modules.
 
 The linker emits only the runtime families referenced by the program.
 

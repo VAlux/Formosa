@@ -43,7 +43,6 @@ The source language currently supports these major concepts:
   assets support placeholder interpolation
 - struct-local `@derives <format> as <encoder>[, <decoder>]` directives for deterministic codec callables; `json`
   is currently the supported format
-- a CLI/services stdlib aggregate via `@import std/cli_services.md`
 - flow expressions including nested calls, field access, indexing, `if`, `do`, `loop`, boolean operators, and scalar-literal `match`
 - callable tests using flow-style setup plus top-level `expect ...` assertions
 - prompt interpolation inside block descriptions via `${input}`, `${input.field}`, and array indexing paths

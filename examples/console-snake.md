@@ -115,6 +115,7 @@ Clear the screen and move the cursor to the top-left before drawing.
 - active snake body entries `state.segments[1]` through `state.segments[state.length - 1]` as `o`
 - food as `*`
 - empty cells as spaces.
+- Do not use any other characters.
 Before reading or writing any board cell, check that the cell coordinates are inside `0 <= x < state.width` and `0 <= y < state.height`.
 Skip any snake segment or food position whose encoded position is outside the board instead of indexing the board.
 Display the score and a short controls hint under the board: "Controls: `w`, `a`, `s`, `d` to move and `q` to quit."

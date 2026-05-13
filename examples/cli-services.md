@@ -1,4 +1,5 @@
-@import std/cli_services.md
+@import runtime/env.md
+@import runtime/log.md
 
 ### Flow: Main(name: string) -> result: string
 
