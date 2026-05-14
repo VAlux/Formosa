@@ -61,6 +61,19 @@ object GoSourceTemplateEngine:
 
     ResourceLoader.renderTemplate("go_file.go.tmpl", Map("imports" -> importBlock, "body" -> body.strip))
 
+  /** Renders the Go loader source for an asset block: a zero-argument function that reads the asset content from the
+    * file the linker placed alongside the binary and returns it as a string. On read failure the process exits with
+    * a fatal message naming the asset.
+    */
+  def renderAssetLoader(name: String, assetRelativePath: String): String =
+    renderGoFile(
+      List("fmt", "os", "path/filepath"),
+      ResourceLoader.renderTemplate(
+        "asset_loader.go.tmpl",
+        Map("name" -> sanitizeName(name), "assetPath" -> assetRelativePath)
+      )
+    )
+
   private def renderAsset(asset: Asset): String =
     val params = renderGeneratedParams(asset.inputs)
     val literal = goStringLiteral(asset.content)

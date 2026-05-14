@@ -39,3 +39,11 @@ trait LanguageBackend:
   def linker: ProgramLinker
   def testRunner: BackendTestRunner
   def stdlib: BackendStdlib
+
+  /** Renders the backend source for an asset loader function: a zero-argument callable named after the asset block
+    * that, when invoked at runtime, reads the asset content from disk relative to the executable and returns it as
+    * a string. Implementations must terminate the process with a fatal error if the file cannot be read.
+    *
+    * Precondition: `blockDef.kind` is a [[lang.model.BlockKind.Asset]].
+    */
+  def assetLoaderArtifact(blockDef: BlockDef): GeneratedArtifact

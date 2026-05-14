@@ -1,5 +1,122 @@
 # Changelog
 
+## 2026-05-14
+
+### StaticAsset inline asset references
+
+Static asset bodies can now reference other asset blocks via `${name()}` placeholders. At link time, before the
+asset content is written to disk, each marker is replaced with the referenced asset's content: another StaticAsset's
+literal body (recursively expanded) or an LLM Asset's crystallized output. The resulting on-disk file is fully baked
+— there is no runtime template engine in the loader, and the existing loader contract is unchanged.
+
+#### Added
+- `lang.compiler.AssetInliner` performs DFS-based reference expansion with cycle detection and clear error messages
+  for unknown names, non-asset targets, and self-references
+- `${\s*<ident>\s*\(\s*\)\s*}` placeholder grammar in StaticAsset bodies; markers without parens (e.g. `${color}`)
+  are left as literal text so CSS custom properties and JS template literals are unaffected
+- `AssetInlinerSuite` covers two-asset references, transitive expansion, multiple references in one body, whitespace
+  tolerance, cycle / self-reference / unknown / non-asset errors, and the invariant that LLM asset content is treated
+  as opaque (its own `${...}` markers are not re-scanned)
+
+#### Changed
+- `AssetWriter.writeAssets` now runs `AssetInliner.expand(...)` before the file-write loop and writes the resolved
+  content; existing single-asset programs are unaffected (no references → identity pass)
+
+#### Verification
+```bash
+sbt test
+# Passed: 264 total
+```
+
+### Static asset blocks
+
+Programs can now declare an LLM-free sibling of `### Asset:` blocks. A `### StaticAsset:` block carries the same
+`@content-type` (required) and `@path` (optional) directives, but its body is a single fenced code block whose
+content is written verbatim to disk alongside the binary. The runtime mechanic is identical to LLM asset blocks —
+the backend-generated loader function reads the file at request time — but the crystallization step is a pure
+parser-time pass: no LLM call, no CAS entry, no token usage. Use cases: hand-tuned CSS/JS/HTML snippets that fit in
+the program markdown and don't benefit from LLM generation.
+
+#### Added
+- `BlockKind.StaticAsset(contentType, outputPath, content)` discriminator with a shared
+  `BlockKind.assetTarget(kind): Option[(AssetContentType, String)]` accessor reused by asset-placement and loader
+  emission paths
+- `### StaticAsset: name() -> body: string` heading kind with `@content-type` (required) and `@path` (optional);
+  v1 enforces an empty parameter list and a single fenced code block in the body
+- per-content-type fenced language-tag validation via `AssetContentType.languageTags`: `html` for `text/html`,
+  `css` for `text/css`, `js`/`javascript` for `text/javascript`; missing or mismatched tags emit parser diagnostics
+- `Crystalliser` short-circuit branch for static assets that produces a `GeneratedArtifact` directly from the
+  parser's literal body without invoking the backend compiler or `BlockStorage`; reported as `Bundled` in the run
+  summary
+- parser tests covering happy-path, multiple language tags, empty parameter enforcement, missing-fence diagnostic,
+  missing-tag diagnostic, mismatched-tag diagnostic, multiple-fences diagnostic, and unsupported-content-type
+  diagnostic; digest test asserting the static-asset content participates in `defDigest`
+
+#### Changed
+- `AssetWriter.isAsset` now matches anything `BlockKind.assetTarget` resolves, so the existing link-time
+  placement loop covers both `Asset` and `StaticAsset` without further branching
+- `GoBackend.assetLoaderArtifact` uses `BlockKind.assetTarget` instead of pattern-matching `Asset` directly, so the
+  Go loader is emitted identically for either kind
+- `LLMCompiler.generate` fails fast with a clear message if a `StaticAsset` block somehow reaches the backend
+  compiler (it should be intercepted upstream by the Crystalliser)
+
+#### Verification
+```bash
+sbt compile
+# Passed
+
+sbt test
+# Passed: 253 total
+```
+
+### LLM-generated asset blocks
+
+Programs can now declare browser assets directly in markdown as `### Asset:` blocks instead of pointing at hand-written
+files via `@asset` prelude directives. Each asset block crystallizes through the LLM into raw content (HTML, CSS, or
+JavaScript), is cached in the CAS like any other block, and is written to disk by the linker alongside the binary. At
+runtime a backend-generated loader reads the file and returns the content; the asset filename is
+`<sanitized-name>.<ext>` and the optional `@path <dir>` directive places it under a subdirectory of the binary's
+location. The whole pipeline is backend-agnostic except for the loader source itself.
+
+#### Added
+- `### Asset: name(...) -> body: string` heading kind, with `@content-type` (required) and `@path` (optional)
+  directives parsed off the section body
+- `lang.model.AssetContentType` closed registry for `text/html`, `text/css`, and `text/javascript` (with extension
+  and per-type prompt resource); `BlockKind.Asset(contentType, outputPath)` discriminator on `BlockDef`
+- `lang.model.AssetPaths` for the on-disk filename (`<sanitized>.<ext>`) and the relative-path resolution that
+  honors `@path`
+- `lang.compiler.AssetPrompts` and per-content-type system prompts under `core/.../resources/prompts/asset_*.md`
+- `lang.compiler.AssetCompiler` for the backend-agnostic asset crystallization pipeline (LLM call, fence
+  stripping, raw-content artifact at the asset's relative path)
+- `lang.compiler.AssetWriter` placing crystallized asset content under the linker `outputDir` at link time
+- `LanguageBackend.assetLoaderArtifact(blockDef)` abstraction; the Go backend implements it via
+  `asset_loader.go.tmpl` to produce a function that reads the asset file relative to `os.Executable()` and exits
+  fatally if the file is missing
+- core `AssetPathsSuite` and Go-side `AssetLoaderSuite`; new parser and digest tests covering content-type
+  validation, `@path` parsing, unsupported MIMEs, `..` rejection, missing `@content-type`, and digest invalidation
+  on kind/content-type/path changes
+
+#### Changed
+- block CAS digest now includes the block kind and (for asset blocks) the content type and output path so changes
+  to either invalidate the cache
+- the Go linker now delegates asset content placement to `AssetWriter`, then writes the loader source for each
+  asset block; non-asset block artifacts retain the existing emission path
+- `examples/flight-control-system/ui.md` migrated from `@asset` directives to four `### Asset:` blocks
+  (`renderIndexBody`, `renderDetailBody`, `renderStylesCss`, `renderAppJs`); `responseBody` in `api.md` now calls
+  the asset loaders with zero arguments
+
+#### Verification
+```bash
+sbt compile
+# Passed
+
+sbt test
+# Passed: 245 total
+
+sbt "run parse examples/flight-control-system/main.md"
+# Passed: four asset blocks parsed with kind=Asset(<ContentType>,web), no diagnostics
+```
+
 ## 2026-05-04
 
 ### Resource-backed Go runtime and templates

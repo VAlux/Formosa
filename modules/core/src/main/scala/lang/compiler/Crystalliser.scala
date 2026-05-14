@@ -5,7 +5,7 @@ import lang.*
 import lang.backend.GeneratedArtifact
 import lang.model.flow.Flow.StructDef
 import lang.model.flow.OrderedFlow
-import lang.model.{Block, BlockDef, BlockState, BuiltinDef}
+import lang.model.{AssetPaths, Block, BlockDef, BlockKind, BlockState, BuiltinDef}
 import logging.Logger
 
 import java.nio.file.{Files, Path}
@@ -62,6 +62,20 @@ object Crystalliser:
 
   private def crystallizeBlock(structs: List[StructDef], blockDef: BlockDef, sources: ProgramSources)(core: Core)(using
       ExecutionContext
+  ): Result[Block] =
+    blockDef.kind match
+      case BlockKind.StaticAsset(contentType, outputPath, content) =>
+        val relativePath = AssetPaths.relativePath(blockDef.name, contentType, outputPath)
+        val artifact = GeneratedArtifact.single(core.backend.id, relativePath, content)
+        core.crystallizationMiddlewares.onBlockStarted(blockDef)
+        core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.Bundled)
+        Logger.info("crystallise", s"'${blockDef.name}' is a static asset - using literal body")
+        Right(Block(blockDef.copy(state = BlockState.Crystallized), artifact))
+      case _ =>
+        crystallizeFluidBlock(structs, blockDef, sources)(core)
+
+  private def crystallizeFluidBlock(structs: List[StructDef], blockDef: BlockDef, sources: ProgramSources)(core: Core)(
+      using ExecutionContext
   ): Result[Block] =
     core.stdlib.tryLoadBlock(blockDef, structs) match
       case Some(bundled) =>

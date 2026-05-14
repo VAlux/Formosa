@@ -20,6 +20,8 @@ object TestSupport:
       throw UnsupportedOperationException("DummyBackend test runner is not available")
     override def stdlib: BackendStdlib =
       throw UnsupportedOperationException("DummyBackend stdlib is not available")
+    override def assetLoaderArtifact(blockDef: BlockDef): GeneratedArtifact =
+      throw UnsupportedOperationException("DummyBackend asset loader is not available")
 
   def unwrap[A](result: Result[A]): A =
     result match

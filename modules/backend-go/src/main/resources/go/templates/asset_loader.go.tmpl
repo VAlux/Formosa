@@ -1,0 +1,14 @@
+func ${name}() string {
+  exe, err := os.Executable()
+  if err != nil {
+    fmt.Fprintf(os.Stderr, "asset '${name}': cannot locate executable: %v\n", err)
+    os.Exit(1)
+  }
+  assetPath := filepath.Join(filepath.Dir(exe), "${assetPath}")
+  data, err := os.ReadFile(assetPath)
+  if err != nil {
+    fmt.Fprintf(os.Stderr, "asset '${name}' missing at %s: %v\n", assetPath, err)
+    os.Exit(1)
+  }
+  return string(data)
+}

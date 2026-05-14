@@ -106,11 +106,10 @@ contentType =
 
 ### Flow: responseBody(config: AppConfig, routeId: int, requestBody: string) -> body: string
 
-seed = seedFlightsJson(config)
-script = renderAppJs(seed)
+script = renderAppJs()
 styles = renderStylesCss()
-indexBody = renderIndexBody(config)
-detailBody = renderDetailBody(config)
+indexBody = renderIndexBody()
+detailBody = renderDetailBody()
 appBody = renderAppHtml(config, styles, script, indexBody, detailBody)
 body =
   routeId match

@@ -40,6 +40,38 @@ class ProgramReachabilitySuite extends munit.FunSuite:
     assertEquals(reachable.builtins.keySet, Set("usedBuiltin"))
     assertEquals(reachable.flows.keySet, Set("helper"))
 
+  test("follows ${name()} references from a reachable StaticAsset to its building blocks"):
+    val program = unwrap(Parser.parseProgramDef(
+      """### StaticAsset: leaf() -> body: string
+        |@content-type text/html
+        |
+        |```html
+        |<p>leaf</p>
+        |```
+        |
+        |### StaticAsset: composer() -> body: string
+        |@content-type text/html
+        |
+        |```html
+        |<section>${leaf()}</section>
+        |```
+        |
+        |### StaticAsset: unreachableLeaf() -> body: string
+        |@content-type text/html
+        |
+        |```html
+        |<p>not called</p>
+        |```
+        |
+        |### Flow: Main() -> body: string
+        |body = composer()
+        |""".stripMargin
+    ))
+
+    val reachable = unwrap(ProgramTrace.from(program))
+
+    assertEquals(reachable.blocks.keySet, Set("composer", "leaf"))
+
   test("captures stdlib helper flows reachable through Main"):
     val program = unwrap(Parser.parseProgramDef(
       """### helper(x: int) -> result: int

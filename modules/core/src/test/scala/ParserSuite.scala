@@ -1,5 +1,5 @@
 import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt}
-import lang.model.{BlockDef, FormosaType, OrderedAtom, OrderedStmt, OrderedValue}
+import lang.model.{AssetContentType, BlockDef, BlockKind, FormosaType, OrderedAtom, OrderedStmt, OrderedValue}
 import lang.parser.Parser
 import lang.{CallId, DiagnosticDomain, FieldDef, InterpPath, InterpPathSegment, LoopBinding, LoopBody, MatchArm, OrderedLoopBinding, OrderedRegion, Port, PromptPart, StructDef}
 import lang.ProgramDef
@@ -56,6 +56,259 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(report.diagnostics.head.domain, DiagnosticDomain.parsing)
     assert(report.diagnostics.head.message.contains("must be string"), render(report))
     assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
+
+  test("parses LLM asset block with html content-type"):
+    val p = parse(
+      """### Asset: indexHtml() -> body: string
+        |@content-type text/html
+        |
+        |Produce a small HTML5 document with the title "Demo".
+        |
+        |### Flow: Main() -> body: string
+        |body = indexHtml()
+        |""".stripMargin
+    )
+    val asset = p.blocks.find(_.name == "indexHtml").getOrElse(fail("indexHtml not parsed"))
+    assertEquals(asset.kind, BlockKind.Asset(AssetContentType.Html, ""))
+    assertEquals(asset.output, Port("body", FormosaType.String))
+    assert(!asset.description.contains("@content-type"), s"description still contains directive: ${asset.description}")
+
+  test("LLM asset block accepts css and js content types"):
+    val css = parse(
+      """### Asset: styles() -> body: string
+        |@content-type text/css
+        |
+        |Plain styles.
+        |
+        |### Flow: Main() -> body: string
+        |body = styles()
+        |""".stripMargin
+    )
+    assertEquals(css.blocks.find(_.name == "styles").map(_.kind), Some(BlockKind.Asset(AssetContentType.Css, "")))
+
+    val js = parse(
+      """### Asset: script() -> body: string
+        |@content-type text/javascript
+        |
+        |A vanilla script.
+        |
+        |### Flow: Main() -> body: string
+        |body = script()
+        |""".stripMargin
+    )
+    assertEquals(js.blocks.find(_.name == "script").map(_.kind), Some(BlockKind.Asset(AssetContentType.JavaScript, "")))
+
+  test("LLM asset block captures @path directive"):
+    val p = parse(
+      """### Asset: indexHtml() -> body: string
+        |@content-type text/html
+        |@path web/static
+        |
+        |Produce a small page.
+        |
+        |### Flow: Main() -> body: string
+        |body = indexHtml()
+        |""".stripMargin
+    )
+    assertEquals(p.blocks.find(_.name == "indexHtml").map(_.kind), Some(BlockKind.Asset(AssetContentType.Html, "web/static")))
+
+  test("LLM asset block requires @content-type"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### Asset: noType() -> body: string
+        |
+        |Some prompt.
+        |
+        |### Flow: Main() -> body: string
+        |body = noType()
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("missing required '@content-type'")), render(report))
+
+  test("LLM asset block rejects unsupported content-type"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### Asset: png() -> body: string
+        |@content-type image/png
+        |
+        |Some prompt.
+        |
+        |### Flow: Main() -> body: string
+        |body = png()
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("unsupported content type 'image/png'")), render(report))
+
+  test("LLM asset block rejects @path with .. segments"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### Asset: bad() -> body: string
+        |@content-type text/html
+        |@path ../secrets
+        |
+        |Prompt.
+        |
+        |### Flow: Main() -> body: string
+        |body = bad()
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("must not contain '..'")), render(report))
+
+  test("LLM asset block rejects non-string output type"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### Asset: bad() -> body: int
+        |@content-type text/html
+        |
+        |Some prompt.
+        |
+        |### Flow: Main() -> body: string
+        |body = "x"
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("must declare output type 'string'")), render(report))
+
+  test("parses StaticAsset block with html fence"):
+    val p = parse(
+      """### StaticAsset: appShell() -> body: string
+        |@content-type text/html
+        |@path web
+        |
+        |```html
+        |<h1>Hand-written</h1>
+        |```
+        |
+        |### Flow: Main() -> body: string
+        |body = appShell()
+        |""".stripMargin
+    )
+    val asset = p.blocks.find(_.name == "appShell").getOrElse(fail("appShell not parsed"))
+    assertEquals(asset.kind, BlockKind.StaticAsset(AssetContentType.Html, "web", "<h1>Hand-written</h1>\n"))
+    assertEquals(asset.inputs, Nil)
+    assertEquals(asset.output, Port("body", FormosaType.String))
+
+  test("StaticAsset accepts the css and js language tags including the 'javascript' alias"):
+    val css = parse(
+      """### StaticAsset: stylesCss() -> body: string
+        |@content-type text/css
+        |
+        |```css
+        |body { margin: 0; }
+        |```
+        |
+        |### Flow: Main() -> body: string
+        |body = stylesCss()
+        |""".stripMargin
+    )
+    assertEquals(
+      css.blocks.find(_.name == "stylesCss").map(_.kind),
+      Some(BlockKind.StaticAsset(AssetContentType.Css, "", "body { margin: 0; }\n"))
+    )
+
+    val js = parse(
+      """### StaticAsset: bootJs() -> body: string
+        |@content-type text/javascript
+        |
+        |```javascript
+        |console.log("hi");
+        |```
+        |
+        |### Flow: Main() -> body: string
+        |body = bootJs()
+        |""".stripMargin
+    )
+    assertEquals(
+      js.blocks.find(_.name == "bootJs").map(_.kind),
+      Some(BlockKind.StaticAsset(AssetContentType.JavaScript, "", "console.log(\"hi\");\n"))
+    )
+
+  test("StaticAsset rejects non-empty parameter list in V1"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### StaticAsset: bad(name: string) -> body: string
+        |@content-type text/html
+        |
+        |```html
+        |<p>x</p>
+        |```
+        |
+        |### Flow: Main() -> body: string
+        |body = bad()
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("must declare an empty parameter list")), render(report))
+
+  test("StaticAsset rejects body without a fenced code block"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### StaticAsset: bad() -> body: string
+        |@content-type text/html
+        |
+        |Just prose, no fence.
+        |
+        |### Flow: Main() -> body: string
+        |body = bad()
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("must contain a fenced code block")), render(report))
+
+  test("StaticAsset rejects fenced block without language tag"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### StaticAsset: bad() -> body: string
+        |@content-type text/html
+        |
+        |```
+        |<p>x</p>
+        |```
+        |
+        |### Flow: Main() -> body: string
+        |body = bad()
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("must declare a language tag")), render(report))
+
+  test("StaticAsset rejects mismatched language tag"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### StaticAsset: bad() -> body: string
+        |@content-type text/html
+        |
+        |```css
+        |body { color: red; }
+        |```
+        |
+        |### Flow: Main() -> body: string
+        |body = bad()
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("does not match content type 'text/html'")), render(report))
+
+  test("StaticAsset rejects multiple fenced blocks"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### StaticAsset: bad() -> body: string
+        |@content-type text/html
+        |
+        |```html
+        |<p>one</p>
+        |```
+        |
+        |```html
+        |<p>two</p>
+        |```
+        |
+        |### Flow: Main() -> body: string
+        |body = bad()
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("exactly one fenced code block")), render(report))
+
+  test("StaticAsset rejects unsupported content type"):
+    val report = expectFailure(Parser.parseProgramDef(
+      """### StaticAsset: bad() -> body: string
+        |@content-type image/png
+        |
+        |```html
+        |<p>x</p>
+        |```
+        |
+        |### Flow: Main() -> body: string
+        |body = bad()
+        |""".stripMargin
+    ))
+    assert(report.diagnostics.exists(_.message.contains("unsupported content type 'image/png'")), render(report))
 
   test("parses json derive directives as generated callables with decode result struct"):
     val p = parse(

@@ -153,7 +153,7 @@ object Parser:
 
   private def topLevel[$: P]: P[Option[Product]] =
     P(
-      (StructParser.structDecl | BuiltinParser.builtin | BlockParser.effect | BlockParser.block | FlowParser.flow)
+      (StructParser.structDecl | BuiltinParser.builtin | BlockParser.effect | BlockParser.staticAssetBlock | BlockParser.assetBlock | BlockParser.block | FlowParser.flow)
         .map(Some(_)) |
         skipItem.map(_ => None)
     )

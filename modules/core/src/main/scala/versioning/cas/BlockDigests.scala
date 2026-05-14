@@ -5,7 +5,7 @@ import lang.backend.LanguageBackend
 import lang.model.flow.Flow.{FlowBinding, StructDef}
 import lang.model.flow.{FlowExpr, FlowLiteral, FlowStmt}
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
-import lang.model.{BlockDef, FormosaType}
+import lang.model.{BlockDef, BlockKind, FormosaType}
 import ujson.{Arr, Obj}
 
 import java.security.MessageDigest
@@ -39,6 +39,13 @@ object BlockDigests:
       "inputs" -> Arr.from(block.inputs.map(p => Obj("n" -> p.name, "t" -> p.tpe.render))),
       "output" -> Obj("n" -> block.output.name, "t" -> block.output.tpe.render),
       "promptTemplate" -> block.effectivePromptTemplate.canonical,
+      "kind" -> (block.kind match {
+        case BlockKind.Function => "function"
+        case BlockKind.Asset(contentType, outputPath) =>
+          s"asset:${contentType.mime}:$outputPath"
+        case BlockKind.StaticAsset(contentType, outputPath, content) =>
+          s"static-asset:${contentType.mime}:$outputPath:${sha256Hex(content.getBytes("UTF-8"))}"
+      }),
       "tests" -> Arr.from(
         block.tests.map(test =>
           Obj(

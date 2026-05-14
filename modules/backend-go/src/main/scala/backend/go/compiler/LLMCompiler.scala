@@ -4,7 +4,7 @@ import http.{ChatMessage, CompletionClient}
 import _root_.backend.go.FormosaGoTypeMapping.sanitizeName
 import lang.backend.GeneratedArtifact
 import lang.model.flow.Flow.StructDef
-import lang.model.{BlockDef, FormosaType}
+import lang.model.{BlockDef, BlockKind, FormosaType}
 import _root_.backend.go.source.GoSourceTemplateEngine
 import lang.{Diagnostic, DiagnosticDomain, DiagnosticReport, Result}
 import logging.Logger
@@ -23,7 +23,11 @@ final class LLMCompiler(
   private val maxAttempts = 10
   private val requestTemperature = 0.2
 
-  /** Generates and validates Go for one block specification, retrying with compiler feedback when needed. */
+  /** Generates and validates Go for one block specification, retrying with compiler feedback when needed.
+    *
+    * Asset blocks are delegated to the backend-agnostic [[AssetCompiler]]; the linker places the asset content
+    * alongside the binary and emits the Go loader separately.
+    */
   def generate(
       block: BlockDef,
       structs: List[StructDef] = Nil,
@@ -31,13 +35,22 @@ final class LLMCompiler(
   )(using ExecutionContext): Future[Result[GeneratedArtifact]] =
     Future {
       try
-        val systemPrompt =
-          if block.output.tpe == FormosaType.Unit then GoGenerationPrompt.renderSystemForEffect
-          else GoGenerationPrompt.renderSystem
-        val sys = ChatMessage("system", systemPrompt)
-        val user = ChatMessage("user", GoGenerationPrompt.renderUser(block, structs))
-        val source = retry(block, structs, messages = Seq(sys, user), attempt = 1, buildDir = buildDir)
-        Right(GeneratedArtifact.single(GeneratedArtifact.GoBackendId, s"${sanitizeName(block.name)}.go", source))
+        block.kind match
+          case BlockKind.Asset(_, _) =>
+            Right(AssetCompiler.generate(block, GeneratedArtifact.GoBackendId, client, middlewares, structs))
+          case BlockKind.StaticAsset(_, _, _) =>
+            sys.error(
+              s"LLMCompiler.generate should never be invoked for StaticAsset block '${block.name}'; " +
+                s"Crystalliser must short-circuit static assets before reaching the backend compiler"
+            )
+          case BlockKind.Function =>
+            val systemPrompt =
+              if block.output.tpe == FormosaType.Unit then GoGenerationPrompt.renderSystemForEffect
+              else GoGenerationPrompt.renderSystem
+            val sys = ChatMessage("system", systemPrompt)
+            val user = ChatMessage("user", GoGenerationPrompt.renderUser(block, structs))
+            val source = retry(block, structs, messages = Seq(sys, user), attempt = 1, buildDir = buildDir)
+            Right(GeneratedArtifact.single(GeneratedArtifact.GoBackendId, s"${sanitizeName(block.name)}.go", source))
       catch
         case error: RuntimeException =>
           Left(DiagnosticReport.one(Diagnostic(DiagnosticDomain.compiling, error.getMessage, None)))

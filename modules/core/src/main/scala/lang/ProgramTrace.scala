@@ -1,7 +1,7 @@
 package lang
 
 import lang.model.flow.OrderedFlow
-import lang.model.{BlockDef, BuiltinDef}
+import lang.model.{AssetReferences, BlockDef, BlockKind, BuiltinDef}
 
 import scala.collection.mutable
 
@@ -50,10 +50,44 @@ object ProgramTrace:
         val reachableCallees =
           OrderedFlow.getCalleeNames(mainFlow) ++ seenFlows.values.flatMap(OrderedFlow.getCalleeNames)
 
+        val reachableBlocks = expandStaticAssetReferences(
+          seeds = reachableCallees.flatMap(blockDefs.get),
+          blockDefs = blockDefs
+        )
+
         Right(
           ProgramTrace(
-            blocks = reachableCallees.flatMap(name => blockDefs.get(name).map(name -> _)).toMap,
+            blocks = reachableBlocks.map(block => block.name -> block).toMap,
             builtins = reachableCallees.flatMap(name => builtinDefs.get(name).map(name -> _)).toMap,
             flows = seenFlows.toMap
           )
         )
+
+  /** Expands the seed set of block defs (those directly called from a reachable flow) with the transitive closure of
+    * `${name()}` references appearing inside `StaticAsset` bodies. Asset blocks that are only referenced via inline
+    * interpolation — and never directly called from a flow — would otherwise be pruned as unreachable and disappear
+    * from `blockDefs` before the linker runs, causing `AssetInliner` to fail with an "unknown block" diagnostic.
+    *
+    * Only `StaticAsset` bodies are scanned (LLM `Asset` content is opaque and not re-scanned at link time, matching
+    * the inliner's own contract). Cycles among static assets are tolerated here — the inliner will surface them with
+    * a clear error later.
+    */
+  private def expandStaticAssetReferences(
+      seeds: Iterable[BlockDef],
+      blockDefs: Map[String, BlockDef]
+  ): List[BlockDef] =
+    val resolved = mutable.LinkedHashMap.empty[String, BlockDef]
+    val queue = mutable.Queue.from(seeds)
+    while queue.nonEmpty do
+      val block = queue.dequeue()
+      if !resolved.contains(block.name) then
+        resolved += (block.name -> block)
+        block.kind match
+          case BlockKind.StaticAsset(_, _, content) =>
+            AssetReferences
+              .extract(content)
+              .flatMap(blockDefs.get)
+              .filterNot(next => resolved.contains(next.name))
+              .foreach(queue.enqueue)
+          case _ => ()
+    resolved.values.toList

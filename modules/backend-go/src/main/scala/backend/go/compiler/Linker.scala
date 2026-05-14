@@ -5,6 +5,7 @@ import lang.backend.{ProgramLinker, ToolResult}
 import lang.compiler.GoToolchain.CompileResult
 import lang.model.flow.OrderedFlow
 import lang.model.FormosaType
+import _root_.backend.go.GoBackend
 import _root_.backend.go.source.GoSourceTemplateEngine
 import runtime.GoRuntimeLibrary
 
@@ -86,14 +87,23 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
     )
     Files.writeString(context.outputDir.resolve(s"${context.artifactName}_main.go"), mainGo)
 
-    context.blockArtifacts.foreach { case (name, artifact) =>
-      artifact.files.foreach { file =>
-        val path =
-          if file.path.endsWith(".go") then context.outputDir.resolve(file.path)
-          else context.outputDir.resolve(s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(name)}.go")
-        Option(path.getParent).foreach(Files.createDirectories(_))
-        Files.writeString(path, file.content)
+    val assetNames = AssetWriter.writeAssets(context).toSet
+    assetNames.foreach { name =>
+      val loader = GoBackend.assetLoaderArtifact(context.blockDefs(name))
+      loader.files.foreach { file =>
+        Files.writeString(context.outputDir.resolve(file.path), file.content)
       }
+    }
+
+    context.blockArtifacts.foreach { case (name, artifact) =>
+      if !assetNames.contains(name) then
+        artifact.files.foreach { file =>
+          val path =
+            if file.path.endsWith(".go") then context.outputDir.resolve(file.path)
+            else context.outputDir.resolve(s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(name)}.go")
+          Option(path.getParent).foreach(Files.createDirectories(_))
+          Files.writeString(path, file.content)
+        }
     }
 
     context.generatedDefs.foreach { case (name, generated) =>
