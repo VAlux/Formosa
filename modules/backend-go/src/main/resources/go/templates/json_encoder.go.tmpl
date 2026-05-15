@@ -1,0 +1,7 @@
+func ${name}(in_value ${targetType}) string {
+  __fm_json, err := json.Marshal(in_value)
+  if err != nil {
+    return ""
+  }
+  return string(__fm_json)
+}

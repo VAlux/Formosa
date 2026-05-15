@@ -1,0 +1,4 @@
+func ${name}(raw json.RawMessage) error {
+  var value ${goType}
+  return json.Unmarshal(raw, &value)
+}

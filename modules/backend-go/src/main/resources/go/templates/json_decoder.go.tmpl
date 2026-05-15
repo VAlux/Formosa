@@ -1,0 +1,13 @@
+func ${name}(in_json string) ${resultType} {
+  raw := json.RawMessage([]byte(in_json))
+  if err := ${validatorName}(raw); err != nil {
+    return ${resultType}{${okField}: false, ${errorField}: err.Error()}
+  }
+  var value ${targetType}
+  if err := json.Unmarshal(raw, &value); err != nil {
+    return ${resultType}{${okField}: false, ${errorField}: err.Error()}
+  }
+  return ${resultType}{${okField}: true, ${valueField}: value, ${errorField}: ""}
+}
+
+${validators}

@@ -1,7 +1,7 @@
 package backend.go.source.serialization
 
 import _root_.backend.go.FormosaGoTypeMapping.*
-import _root_.backend.go.source.GoSourceTemplateEngine
+import _root_.backend.go.source.{GoSourceTemplateEngine, ResourceLoader}
 import _root_.lang.model.FormosaType
 import _root_.lang.model.flow.Flow.StructDef
 import lang.model.GeneratedCallableDef.{DerivedDecoder, DerivedEncoder}
@@ -10,17 +10,12 @@ import scala.collection.mutable
 
 object GoJsonSerialization:
   def renderJsonEncoder(encoder: DerivedEncoder): String =
-    val fnName = sanitizeName(encoder.name)
-    val targetType = sanitizeTypeName(encoder.targetType)
     GoSourceTemplateEngine.renderGoFile(
       List("encoding/json"),
-      s"""|func $fnName(in_value $targetType) string {
-          |  __fm_json, err := json.Marshal(in_value)
-          |  if err != nil {
-          |    return ""
-          |  }
-          |  return string(__fm_json)
-          |}""".stripMargin
+      ResourceLoader.renderTemplate(
+        "json_encoder.go.tmpl",
+        Map("name" -> sanitizeName(encoder.name), "targetType" -> sanitizeTypeName(encoder.targetType))
+      )
     )
 
   def renderJsonDecoder(decoder: DerivedDecoder, structs: List[StructDef]): String =
@@ -31,24 +26,21 @@ object GoJsonSerialization:
     val structMap = structs.map(struct => struct.name -> struct).toMap
     val validatorName = validationFunctionName(validatorPrefix, FormosaType.Named(decoder.targetType))
     val validators = renderValidators(validatorPrefix, FormosaType.Named(decoder.targetType), structMap)
-    val okField = fieldName("ok")
-    val valueField = fieldName("value")
-    val errorField = fieldName("error")
     GoSourceTemplateEngine.renderGoFile(
       List("encoding/json", "fmt"),
-      s"""|func $fnName(in_json string) $resultType {
-          |  raw := json.RawMessage([]byte(in_json))
-          |  if err := $validatorName(raw); err != nil {
-          |    return $resultType{$okField: false, $errorField: err.Error()}
-          |  }
-          |  var value $targetType
-          |  if err := json.Unmarshal(raw, &value); err != nil {
-          |    return $resultType{$okField: false, $errorField: err.Error()}
-          |  }
-          |  return $resultType{$okField: true, $valueField: value, $errorField: ""}
-          |}
-          |
-          |$validators""".stripMargin
+      ResourceLoader.renderTemplate(
+        "json_decoder.go.tmpl",
+        Map(
+          "name" -> fnName,
+          "resultType" -> resultType,
+          "validatorName" -> validatorName,
+          "okField" -> fieldName("ok"),
+          "errorField" -> fieldName("error"),
+          "targetType" -> targetType,
+          "valueField" -> fieldName("value"),
+          "validators" -> validators
+        )
+      )
     )
 
   private def renderValidators(
@@ -63,8 +55,7 @@ object GoJsonSerialization:
       if !rendered.contains(fnName) then
         val body = tpe match
           case FormosaType.Named(name) if structMap.contains(name) =>
-            val struct = structMap(name)
-            val checks = struct.fields
+            val checks = structMap(name).fields
               .flatMap { field =>
                 val fieldValidator = emit(field.tpe)
                 List(
@@ -76,38 +67,22 @@ object GoJsonSerialization:
                 )
               }
               .mkString("\n  ")
-            s"""|func $fnName(raw json.RawMessage) error {
-                |  var obj map[string]json.RawMessage
-                |  if err := json.Unmarshal(raw, &obj); err != nil {
-                |    return err
-                |  }
-                |  $checks
-                |  return nil
-                |}""".stripMargin
+            ResourceLoader.renderTemplate(
+              "json_validator_struct.go.tmpl",
+              Map("name" -> fnName, "checks" -> checks)
+            )
           case FormosaType.Array(elementType, size) =>
-            val elementValidator = emit(elementType)
-            s"""|func $fnName(raw json.RawMessage) error {
-                |  var items []json.RawMessage
-                |  if err := json.Unmarshal(raw, &items); err != nil {
-                |    return err
-                |  }
-                |  if len(items) != $size {
-                |    return fmt.Errorf("array length mismatch: expected $size, got %d", len(items))
-                |  }
-                |  for idx, item := range items {
-                |    if err := $elementValidator(item); err != nil {
-                |      return fmt.Errorf("index %d: %w", idx, err)
-                |    }
-                |  }
-                |  return nil
-                |}""".stripMargin
+            ResourceLoader.renderTemplate(
+              "json_validator_array.go.tmpl",
+              Map("name" -> fnName, "size" -> size.toString, "elementValidator" -> emit(elementType))
+            )
           case FormosaType.Unit =>
             sys.error("JSON serialization does not support unit")
           case other =>
-            s"""|func $fnName(raw json.RawMessage) error {
-                |  var value ${_root_.backend.go.FormosaGoTypeMapping.mapType(other)}
-                |  return json.Unmarshal(raw, &value)
-                |}""".stripMargin
+            ResourceLoader.renderTemplate(
+              "json_validator_scalar.go.tmpl",
+              Map("name" -> fnName, "goType" -> _root_.backend.go.FormosaGoTypeMapping.mapType(other))
+            )
         rendered += fnName -> body
       fnName
 
@@ -116,15 +91,3 @@ object GoJsonSerialization:
 
   private def validationFunctionName(prefix: String, tpe: FormosaType): String =
     s"${prefix}_validate_${sanitizeTypeToken(tpe)}"
-
-  def validateJsonType(tpe: FormosaType, structMap: Map[String, StructDef]): Either[String, Unit] =
-    tpe match
-      case FormosaType.Unit => Left("JSON serialization does not support unit")
-      case FormosaType.Named(name) if !structMap.contains(name) =>
-        Left(s"JSON serialization references unknown struct '$name'")
-      case FormosaType.Named(name) =>
-        structMap(name).fields.foldLeft[Either[String, Unit]](Right(())) { case (acc, field) =>
-          acc.flatMap(_ => validateJsonType(field.tpe, structMap))
-        }
-      case FormosaType.Array(elementType, _) => validateJsonType(elementType, structMap)
-      case _                                 => Right(())

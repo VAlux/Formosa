@@ -7,11 +7,18 @@ import lang.model.{FormosaType, Port}
 import scala.collection.mutable
 
 object SourceTemplateEngine:
-  private enum TemplateToken:
+  enum TemplateToken:
     case Literal(value: String)
     case Escaped(path: List[String])
     case Raw(path: List[String])
     case Json(path: List[String])
+
+  private val pathPattern = "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$".r
+
+  private def parsePath(text: String): Either[String, List[String]] =
+    if text.isEmpty then Left("Empty asset placeholder")
+    else if pathPattern.pattern.matcher(text).matches() then Right(text.split('.').toList)
+    else Left(s"Invalid asset placeholder path '$text'")
 
   def validateAsset(asset: Asset, structs: List[StructDef]): List[String] =
     parseTemplateTokens(asset.content) match
@@ -54,14 +61,7 @@ object SourceTemplateEngine:
       .toOption
       .toList
 
-  private def parseTemplate(content: String): Either[String, List[String]] =
-    parseTemplateTokens(content).map(_.collect {
-      case TemplateToken.Escaped(path) => path.mkString(".")
-      case TemplateToken.Raw(path)     => path.mkString(".")
-      case TemplateToken.Json(path)    => path.mkString(".")
-    })
-
-  private def parseTemplateTokens(content: String): Either[String, List[TemplateToken]] =
+  def parseTemplateTokens(content: String): Either[String, List[TemplateToken]] =
     val tokens = mutable.ListBuffer.empty[TemplateToken]
     var idx = 0
     while idx < content.length do
@@ -94,14 +94,7 @@ object SourceTemplateEngine:
           idx = end + 2
     Right(tokens.toList)
 
-  private val pathPattern = "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$".r
-
-  private def parsePath(text: String): Either[String, List[String]] =
-    if text.isEmpty then Left("Empty asset placeholder")
-    else if pathPattern.pattern.matcher(text).matches() then Right(text.split('.').toList)
-    else Left(s"Invalid asset placeholder path '$text'")
-
-  private def validatePath(
+  def validatePath(
       path: List[String],
       inputs: List[Port],
       structMap: Map[String, StructDef]
@@ -122,7 +115,7 @@ object SourceTemplateEngine:
           }
     }
 
-  private def validateJsonType(tpe: FormosaType, structMap: Map[String, StructDef]): Either[String, Unit] =
+  def validateJsonType(tpe: FormosaType, structMap: Map[String, StructDef]): Either[String, Unit] =
     tpe match
       case FormosaType.Unit => Left("JSON serialization does not support unit")
       case FormosaType.Named(name) if !structMap.contains(name) =>

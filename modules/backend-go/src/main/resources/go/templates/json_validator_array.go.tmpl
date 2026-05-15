@@ -1,0 +1,15 @@
+func ${name}(raw json.RawMessage) error {
+  var items []json.RawMessage
+  if err := json.Unmarshal(raw, &items); err != nil {
+    return err
+  }
+  if len(items) != ${size} {
+    return fmt.Errorf("array length mismatch: expected ${size}, got %d", len(items))
+  }
+  for idx, item := range items {
+    if err := ${elementValidator}(item); err != nil {
+      return fmt.Errorf("index %d: %w", idx, err)
+    }
+  }
+  return nil
+}
