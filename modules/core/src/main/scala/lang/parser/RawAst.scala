@@ -1,0 +1,99 @@
+package lang.parser
+
+import lang.*
+import lang.model.*
+import lang.model.flow.Flow.CallableTest
+import lang.model.flow.FlowLiteral
+
+/** Source-flow expression captured by the body parser before lowering and type checking.
+  *
+  * Lives between the line-based [[FlowParser]] front-end and the typed [[lang.model.flow.FlowExpr]] AST. The raw form
+  * mirrors the surface syntax (no call-site identifiers, no requireUnitResult flag, etc.).
+  */
+private[lang] sealed trait RawFlowExpr
+
+private[lang] object RawFlowExpr:
+  final case class Var(name: String) extends RawFlowExpr
+  final case class Literal(value: FlowLiteral) extends RawFlowExpr
+  final case class Call(callee: String, args: List[RawFlowExpr]) extends RawFlowExpr
+  final case class Field(target: RawFlowExpr, name: String) extends RawFlowExpr
+  final case class Match(scrutinee: RawFlowExpr, cases: List[RawMatchArm], defaultBranch: Option[RawFlowExpr])
+      extends RawFlowExpr
+  final case class StructLiteral(fields: List[(String, RawFlowExpr)]) extends RawFlowExpr
+
+  /** Source array literal before contextual type inference has assigned a concrete fixed-size array type. */
+  final case class ArrayLiteral(items: List[RawFlowExpr]) extends RawFlowExpr
+
+  /** Source postfix indexing operation before it is lowered into the typed flow AST. */
+  final case class Index(target: RawFlowExpr, index: RawFlowExpr) extends RawFlowExpr
+  final case class Do(region: RawFlowRegion) extends RawFlowExpr
+  final case class IfThenElse(cond: RawFlowExpr, thenBranch: RawFlowExpr, elseBranch: RawFlowExpr) extends RawFlowExpr
+  final case class Yield(expr: RawFlowExpr) extends RawFlowExpr
+  final case class Recur(args: List[RawFlowExpr]) extends RawFlowExpr
+  final case class Loop(bindings: List[(String, RawFlowExpr)], body: RawFlowRegion) extends RawFlowExpr
+
+/** Raw form of a flow statement (let-binding or discarded expression) inside a do/loop region. */
+private[lang] sealed trait RawFlowStmt
+
+private[lang] object RawFlowStmt:
+  final case class Let(result: String, expr: RawFlowExpr) extends RawFlowStmt
+  final case class Discard(expr: RawFlowExpr) extends RawFlowStmt
+
+/** Sequence of [[RawFlowStmt]] terminated by a result expression. Mirrors `do:`/loop-body shapes. */
+private[lang] case class RawFlowRegion(statements: List[RawFlowStmt], result: RawFlowExpr)
+
+private[lang] case class RawMatchArm(pattern: FlowLiteral, body: RawFlowExpr)
+
+/** Surface (pre-desugar) form of a flow statement. Captures sugared constructs (`var`, `while`, reassignment with
+  * `:=`) before they are normalized into [[RawFlowStmt]].
+  */
+private[lang] sealed trait RawFlowSurfaceStmt
+
+private[lang] object RawFlowSurfaceStmt:
+  final case class Bind(result: String, expr: RawFlowExpr, isMutableDecl: Boolean = false, isReassign: Boolean = false)
+      extends RawFlowSurfaceStmt
+  final case class While(cond: RawFlowExpr, body: List[RawFlowSurfaceStmt]) extends RawFlowSurfaceStmt
+
+/** Metadata gathered from `@effects` directives attached to a callable heading. */
+private[lang] case class RawCallableMeta(declaredEffects: Option[EffectSet] = None)
+
+/** Pre-validation asset directive description. `content` is populated by [[lang.ImportResolver]] once the asset file
+  * has been read.
+  */
+private[lang] case class RawAssetDef(
+    name: String,
+    path: String,
+    inputs: List[Port] = Nil,
+    templated: Boolean = false,
+    content: Option[String] = None
+)
+
+/** Pre-validation `@derives` directive description. */
+private[lang] case class RawDeriveDef(
+    targetType: String,
+    format: String,
+    encoderName: String,
+    decoderName: Option[String]
+):
+  def generatedNames: List[String] = encoderName :: decoderName.toList
+
+/** Surface-level flow as parsed from markdown, before desugaring and type validation. */
+private[lang] case class RawFlow(
+    name: String,
+    inputs: List[Port],
+    output: Port,
+    surfaceStatements: List[RawFlowSurfaceStmt],
+    tests: List[CallableTest] = Nil,
+    declaredEffects: Option[EffectSet] = None
+)
+
+/** All raw definitions parsed from a single source file. No cross-definition validation has run yet. */
+private[lang] case class RawProgramDef(
+    structs: List[StructDef],
+    blocks: List[BlockDef],
+    builtins: List[BuiltinDef],
+    rawFlows: List[RawFlow],
+    assets: List[RawAssetDef] = Nil,
+    derives: List[RawDeriveDef] = Nil,
+    sources: ProgramSources = ProgramSources.empty
+)
