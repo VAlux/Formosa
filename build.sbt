@@ -30,10 +30,16 @@ lazy val backendGo = project
     name := "formosa-backend-go"
   )
 
+lazy val verifierSmt = project
+  .in(file("modules/verifier-smt"))
+  .dependsOn(core % "compile->compile;test->test")
+  .settings(commonSettings)
+  .settings(name := "formosa-verifier-smt")
+
 lazy val cli = project
   .in(file("modules/cli"))
   .enablePlugins(NativeImagePlugin)
-  .dependsOn(core % "compile->compile;test->test", backendGo % "compile->compile;test->test")
+  .dependsOn(core % "compile->compile;test->test", backendGo % "compile->compile;test->test", verifierSmt)
   .settings(commonSettings)
   .settings(
     name := "Formosa",
@@ -75,7 +81,7 @@ lazy val cli = project
 
 lazy val root = project
   .in(file("."))
-  .aggregate(core, backendGo, cli)
+  .aggregate(core, backendGo, verifierSmt, cli)
   .settings(
     publish / skip := true,
     name := "formosa-root",

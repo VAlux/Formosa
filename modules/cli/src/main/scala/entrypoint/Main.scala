@@ -7,6 +7,8 @@ import lang.backend.LanguageBackend
 import lang.*
 import lang.compiler.Crystalliser
 import lang.parser.Parser
+import lang.verification.ProgramVerifier
+import _root_.verification.smt.Z3Verifier
 import logging.Logger
 
 import java.nio.file.{Files, Path, Paths}
@@ -30,26 +32,33 @@ object Main:
     sys.exit(run(args).value)
 
   def run(args: Array[String]): ExitCode =
+    run(args, () => FormosaConfig.load(Paths.get(".formosa")))
+
+  private[entrypoint] def run(args: Array[String], loadSettings: () => FormosaConfig.Settings): ExitCode =
     try
-      val settings = FormosaConfig.load(Paths.get(".formosa"))
-      Logger.setLevel(settings.logLevel)
-      val backend = resolveBackend(settings.backendLanguage)
-      val core = Core(
-        client = settings.client,
-        timeoutSeconds = settings.timeoutSeconds,
-        buildArtifacts = settings.buildArtifacts,
-        backend = backend
-      )
+      lazy val core =
+        val settings = loadSettings()
+        Logger.setLevel(settings.logLevel)
+        Core(
+          client = settings.client,
+          timeoutSeconds = settings.timeoutSeconds,
+          buildArtifacts = settings.buildArtifacts,
+          backend = resolveBackend(settings.backendLanguage)
+        )
 
       val context = CliContext(
-        runFile = RunFileCliContext(runFile(core)),
+        runFile = RunFileCliContext((path, args) => runFile(core)(path, args)),
         crystallize = CrystallizeCliContext(path => crystallize(core, path)),
-        parse = ParseCliContext(path => parse(path)),
+        parse = ParseCliContext { path =>
+          Logger.setLevel(loadSettings().logLevel)
+          parse(path)
+        },
+        verify = VerifyCliContext(verify),
         test = TestCliContext(path => test(core, path)),
-        bundleStdlib = BundleStdlibCliContext(bundleStdlib(core))
+        bundleStdlib = BundleStdlibCliContext(() => bundleStdlib(core)())
       )
 
-      CLI(core, context).parse(args.toList) match
+      CLI(context).parse(args.toList) match
         case Right(_) => ExitCode.SUCCESS
         case Left(report) =>
           Console.err.println(DiagnosticRenderer.render(report))
@@ -64,6 +73,29 @@ object Main:
           )
         )
         ExitCode.ERROR
+
+  private def verify(path: Path, flow: Option[String], timeoutSeconds: Int): Result[Unit] =
+    if timeoutSeconds <= 0 then Result.failure(DiagnosticDomain.verification, "--timeout must be positive")
+    else validateProgramPath(path) match
+      case Left(message) => Result.failure(DiagnosticDomain.verification, message, Some(SourceRef(path.toString, 1)))
+      case Right(file) =>
+        println(s"Verifying $path")
+        for
+          program <- Parser.parseProgramDef(file)
+          report <- ProgramVerifier.verify(program, new Z3Verifier(timeoutSeconds), flow)
+        yield
+          report.flows.foreach { proof =>
+            println(s"\n  ${proof.name}")
+            proof.obligations.foreach(label => println(s"    ✓ $label"))
+          }
+          if report.assumedBlocks.nonEmpty then
+            println("\nAssumed block contracts:")
+            report.assumedBlocks.foreach(name => println(s"  $name"))
+          def count(n: Int, noun: String): String = s"$n $noun${if n == 1 then "" else "s"}"
+          val verified = count(report.flows.size, "flow")
+          val assumptions = count(report.assumedBlocks.size, "block assumption")
+          println(s"\nVerified $verified under $assumptions.")
+          println("Generated block implementations were not checked.")
 
   private def test(core: Core, path: Path) = {
     validateProgramPath(path) match

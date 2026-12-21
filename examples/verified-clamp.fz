@@ -1,0 +1,21 @@
+block clamp(x: int, low: int, high: int) -> int
+  @requires low <= high
+  @ensures result >= low
+  @ensures result <= high
+  @ensures x < low implies result == low
+  @ensures x > high implies result == high
+  @ensures x >= low and x <= high implies result == x
+
+  Restrict x to the inclusive range between low and high.
+
+  test below minimum
+    expect clamp(-5, 0, 100) == 0
+
+  test above maximum
+    expect clamp(150, 0, 100) == 100
+
+flow Main(score: int) -> grade: int
+  @ensures result >= 0
+  @ensures result <= 100
+
+  grade = clamp(score, 0, 100)

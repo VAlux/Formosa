@@ -2,6 +2,7 @@ package lang.model
 
 import lang.model.flow.Flow.CallableTest
 import shared.Show
+import lang.verification.Contract
 
 /** Named, typed input or output slot on a block, builtin, or flow. */
 final case class Port(name: String, tpe: FormosaType)
@@ -52,7 +53,8 @@ final case class BlockDef(
     isEffect: Boolean = false,
     declaredEffects: Option[EffectSet] = None,
     inferredEffects: EffectSet = EffectSet.empty,
-    kind: BlockKind = BlockKind.Function
+    kind: BlockKind = BlockKind.Function,
+    contract: Contract = Contract()
 ):
   /** Effective effect contract used by validation and rendering. */
   def effectiveEffects: EffectSet = declaredEffects.getOrElse(inferredEffects)
@@ -65,7 +67,7 @@ object BlockDef:
     extension (block: BlockDef)
       override def show(): String =
         s"""BlockDef(
-         |  name=${block.name}, 
+         |  name=${block.name},${block.contract.render}
          |  inputs=${block.inputs},
          |  output=${block.output},
          |  description=${block.description},

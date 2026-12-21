@@ -1,0 +1,28 @@
+name: Flow verification
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: sbt/setup-sbt@v1
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+      - name: Test contracts, Z3 and the verification CLI
+        env:
+          FORMOSA_Z3_PATH: /usr/bin/z3
+        run: sbt core/test verifierSmt/test cli/test

@@ -2,7 +2,7 @@ package entrypoint
 
 import cats.syntax.all.*
 import com.monovore.decline.{Command, Opts}
-import entrypoint.CliContext.{BundleStdlibCliContext, CrystallizeCliContext, ParseCliContext, RunFileCliContext, TestCliContext}
+import entrypoint.CliContext.*
 import lang.{Diagnostic, DiagnosticDomain, DiagnosticReport, Result}
 
 import java.nio.file.Path
@@ -12,23 +12,32 @@ case class CliContext(
     crystallize: CrystallizeCliContext,
     parse: ParseCliContext,
     test: TestCliContext,
-    bundleStdlib: BundleStdlibCliContext
+    bundleStdlib: BundleStdlibCliContext,
+    verify: VerifyCliContext
 )
 
 object CliContext:
   case class RunFileCliContext(run: (path: Path, flowArgs: List[String]) => Result[Unit])
   case class CrystallizeCliContext(path: Path => Result[Unit])
   case class ParseCliContext(path: Path => Result[Unit])
+  case class VerifyCliContext(run: (Path, Option[String], Int) => Result[Unit])
   case class TestCliContext(path: Path => Result[Unit])
   case class BundleStdlibCliContext(run: () => Result[Unit])
 
-class CLI(val core: Core, val context: CliContext):
+class CLI(val context: CliContext):
 
   private val file = Opts.argument[Path](metavar = "program.fz")
 
   private val parseCommand: Command[Result[Unit]] =
     Command("parse", "Parse a program file and print its block/flow structure") {
       file.map(context.parse.path)
+    }
+
+  private val verifyCommand: Command[Result[Unit]] =
+    Command("verify", "Prove pure flow contracts with Z3") {
+      val flow = Opts.option[String]("flow", help = "Verify a single flow and its dependencies").orNone
+      val timeout = Opts.option[Int]("timeout", help = "Seconds per solver query (default 10)").withDefault(10)
+      (file, flow, timeout).mapN(context.verify.run)
     }
 
   private val flowArgs = Opts.arguments[String]("value").orEmpty
@@ -53,6 +62,7 @@ class CLI(val core: Core, val context: CliContext):
 
   private val cli: Command[Result[Unit]] = Command("formosa", "GenAI-based programming language") {
     Opts.subcommand(parseCommand) orElse
+      Opts.subcommand(verifyCommand) orElse
       Opts.subcommand(runCmd) orElse
       Opts.subcommand(crystallizeCmd) orElse
       Opts.subcommand(testCmd) orElse
@@ -66,7 +76,7 @@ class CLI(val core: Core, val context: CliContext):
         Left(
           DiagnosticReport.one(
             Diagnostic(
-              DiagnosticDomain.internal,
+              if args.headOption.contains("verify") then DiagnosticDomain.verification else DiagnosticDomain.internal,
               help.show
             )
           )

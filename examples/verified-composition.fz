@@ -1,0 +1,14 @@
+@import verified-clamp.fz
+
+flow grade(score: int) -> value: int
+  @ensures result >= 0 and result <= 100
+
+  value = clamp(score, 0, 100)
+
+flow chooseScore(first: int, second: int, retry: bool) -> value: int
+  value = if retry then second else first
+
+flow Main(first: int, second: int, retry: bool) -> value: int
+  @ensures 0 <= result and result <= 100
+
+  value = grade(chooseScore(first, second, retry))

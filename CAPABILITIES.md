@@ -10,6 +10,7 @@ At a high level, Formosa lets users:
 - describe browser assets (HTML/CSS/JavaScript) as natural-language `Asset` blocks that crystallize through the LLM
   and are placed on disk alongside the binary
 - compose programs in user-authored typed flows rather than raw generated code
+- verify pure flow contracts independently of model providers, the Go backend and cached artifacts
 - import source modules from local files or bundled stdlib modules
 - crystallize only the reachable uncached blocks through an LLM
 - validate generated behavior against tests before linking
@@ -74,6 +75,25 @@ Stdlib resources are split by responsibility: importable public modules live und
 `modules/core/src/main/resources/stdlib`, while backend-generated bundled artifacts live under backend resource roots
 such as `modules/backend-go/src/main/resources/formosa-backends/go/stdlib/bundled`.
 
+## Optional flow verification
+
+`formosa verify file.fz [--flow Name] [--timeout seconds]` checks pure flows after parsing, import resolution and normalization. With no name it selects all resolved flows with postconditions. A focused target must have postconditions. Empty selections, invalid programs, unsupported operations, solver failures, unknown results, timeouts and counterexamples produce exit code 1. Only complete proofs produce exit code 0. The command never initializes a model client, a backend or block storage. Builds do not invoke verification.
+
+### Contract language
+
+- Pure blocks and pure flows accept `@requires` and `@ensures` metadata before the body. Each set of clauses is a conjunction. Omitting preconditions admits all inputs.
+- Preconditions refer to inputs. Postconditions may also refer to the output as `result`. Contracted declarations cannot name an input `result`. Local bindings and the declared output label are outside the contract scope.
+- Each clause is Boolean. The grammar supports `int`, `long`, `bool`, decimal integers, `true`, `false` and parentheses. From highest to lowest precedence the operators are unary minus, `*`, binary `+` and `-`, signed ordering, `==` and `!=`, `not`, `and`, `or` and right-associative `implies`. Literals take their width from context. Mixing integer widths is an error. Arithmetic wraps at signed 32-bit or 64-bit boundaries.
+- `parse` checks contracts and displays them. Each clause retains its own source location. Contract operators are separate from executable flow syntax. Contracts do not enter prompts, tests or block artifact digests.
+
+### Proof boundary
+
+Core owns typed predicates, verification conditions and symbolic execution over `OrderedFlow`. V1 handles scalar bindings, booleans, literals, equality, pure calls and conditional regions including normalized `match` and `do`. It rejects reachable loops, recursion, effects, unsupported types, assets, generated callables and blocks without postconditions. It checks preconditions for satisfiability and proves each call requirement under the current path. It verifies flows with postconditions independently before using their guarantees. Other flows are inlined after checking any requirements.
+
+Block guarantees are assumptions. Reports list every transitively assumed block once. Consistency checks reject contradictory clauses and impossible calls, but cannot establish the existence of a valid implementation for every input. V1 leaves generated implementations and backend lowering outside the proof. See [the composition example](examples/verified-composition.fz) and [the overflow counterexample](examples/verification-overflow.fz).
+
+`modules/verifier-smt` implements the core `Verifier` interface. Its `Z3Toolchain` runs `FORMOSA_Z3_PATH` or `z3` on `PATH` with a default deadline of 10 seconds per query. The encoder uses quantifier-free bitvectors and Booleans. A property holds when the assumptions and its negation are unsatisfiable. Satisfiable queries can yield signed decimal counterexamples.
+
 ## Native distribution
 
 The Apple Silicon archive pairs a GraalVM native CLI in `bin/formosa` with a private SDK under
@@ -113,4 +133,4 @@ The most useful mental shortcuts for agents working here are:
 - If a change affects execution semantics, inspect both `FlowNormalizer.scala` and the selected backend linker/generator path, not just the parser.
 - If a change affects generation behavior, check prompt construction, prompt interpolation, crystallization middleware, cache digests, and stdlib bundling.
 - If a change affects builtins or effects, inspect the backend runtime library, linker integration, and `.fz` parsing.
-- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `test`, `crystallize`, `run`, and `bundle-stdlib`.
+- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `verify`, `test`, `crystallize`, `run`, and `bundle-stdlib`.

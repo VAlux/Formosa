@@ -109,6 +109,47 @@ formosa run double.fz 21
 
 Formosa asks the configured provider to implement `twice`, checks both examples, and builds the executable. The result is **42**. Formosa caches successful implementations locally. Changing a block’s instructions, signature, tests or referenced types can trigger fresh generation.
 
+## Verify a flow
+
+Use `formosa verify` to check whether a pure flow meets its guarantees for every input that satisfies its preconditions. Verification is optional. It needs the Z3 executable on `PATH` or an executable path in `FORMOSA_Z3_PATH`. On macOS you can install it with `brew install z3`. Verification works without Go, model configuration, API keys or generated artifacts.
+
+In [verified-clamp.fz](examples/verified-clamp.fz), the block promises to return a value within the supplied bounds. The flow must establish that the lower bound is at most the upper bound before it can use that promise.
+
+```fz
+block clamp(x: int, low: int, high: int) -> int
+  @requires low <= high
+  @ensures result >= low
+  @ensures result <= high
+
+  Restrict x to the inclusive range between low and high.
+
+flow Main(score: int) -> grade: int
+  @ensures result >= 0
+  @ensures result <= 100
+
+  grade = clamp(score, 0, 100)
+```
+
+Place each clause on its own line before the body. All `@requires` clauses must hold together. They can use the inputs. All `@ensures` clauses must then hold together. They can also use `result`, which names the return value even when the output is named `grade`. Reserve `result` for that purpose.
+
+```sh
+formosa verify examples/verified-clamp.fz
+formosa verify examples/verified-composition.fz --flow Main --timeout 30
+```
+
+By default the command checks all flows with `@ensures` in the resolved program, including imports. Use `--flow` to select one such flow and its dependencies. The timeout defaults to 10 seconds per solver query. The command exits with code 1 if it finds a counterexample, cannot finish a proof, encounters unsupported code or has no valid target.
+
+**Read the assumptions in the report.** A proof of `Main` depends on the listed blocks meeting their contracts. Formosa checks the flow logic and basic contract consistency. Generated block implementations remain unchecked by the verifier. Keep writing executable tests for them. Contracts leave generation and cached artifacts unchanged.
+
+Contracts support `int`, `long`, `bool`, parentheses, `+`, `-`, `*`, comparisons, `and`, `or`, `not` and `implies`. Integers wrap at 32 or 64 bits. [verification-overflow.fz](examples/verification-overflow.fz) demonstrates why adding one can make a number smaller. [verification-precondition.fz](examples/verification-precondition.fz) passes a potentially negative upper bound to `clamp`. Both examples intentionally fail.
+
+```sh
+formosa verify examples/verification-overflow.fz
+formosa verify examples/verification-precondition.fz
+```
+
+The first reports `x = 2147483647` and `result = -2147483648`. Add `@requires x < 2147483647` to its flow to exclude overflow. In the second, add `@requires limit >= 0` to the flow to establish the block precondition.
+
 ## Language at a glance
 
 Use UTF-8 `.fz` files. Start declarations in the first column and indent each level with **two spaces**. Put imports before declarations and tests after the body.
@@ -143,6 +184,6 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 
 ## Working on Formosa
 
-For a source build, install [JDK 17 or 21](https://adoptium.net/temurin/releases/), [sbt](https://www.scala-sbt.org/download/) and [Go 1.26](https://go.dev/dl/). From the repository root, use `sbt "run test examples/first.fz"` in place of `formosa test examples/first.fz`. Run `sbt test` for the compiler suite or `sbt assembly` to build the CLI JAR.
+For a source build, install [JDK 17 or 21](https://adoptium.net/temurin/releases/), [sbt](https://www.scala-sbt.org/download/) and [Go 1.26](https://go.dev/dl/). From the repository root, use `sbt "run test examples/first.fz"` in place of `formosa test examples/first.fz`. Run `sbt test` for the compiler suite or `sbt assembly` to build the CLI JAR. With Z3 installed, `sbt test` also runs the solver integration cases. Try `sbt "run verify examples/verified-clamp.fz"` to verify a program from source.
 
 See the [native packaging guide](scripts/README.md) for local builds and GitHub Releases.

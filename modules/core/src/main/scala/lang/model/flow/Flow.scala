@@ -5,6 +5,7 @@ import lang.model.*
 import lang.model.flow.Flow.CallableTest
 import lang.model.test.TestStmt
 import shared.Show
+import lang.verification.Contract
 
 /** Source-flow AST boundary.
   *
@@ -18,7 +19,8 @@ final case class Flow(
     statements: List[FlowStmt],
     tests: List[CallableTest] = Nil,
     declaredEffects: Option[EffectSet] = None,
-    inferredEffects: EffectSet = EffectSet.empty
+    inferredEffects: EffectSet = EffectSet.empty,
+    contract: Contract = Contract()
 ):
   /** Effective effect contract used by validation and developer-facing rendering. */
   def effectiveEffects: EffectSet = declaredEffects.getOrElse(inferredEffects)
@@ -114,7 +116,7 @@ object Flow:
       override def show(): String =
         val body = flow.statements.map(renderStmt(_, "    ")).mkString("\n")
         s"""FlowSource(
-           |  name=${flow.name},
+           |  name=${flow.name},${flow.contract.render}
            |  inputs=${flow.inputs},
            |  output=${flow.output},
            |  tests=${flow.tests},

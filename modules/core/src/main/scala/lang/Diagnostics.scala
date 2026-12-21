@@ -8,6 +8,7 @@ enum DiagnosticDomain derives CanEqual:
   case normalizing
   case compiling
   case linking
+  case verification
   case testing
   case internal
 
@@ -47,6 +48,9 @@ final case class Diagnostic(
 
 final case class DiagnosticReport private (diagnostics: Vector[Diagnostic]):
   require(diagnostics.nonEmpty, "DiagnosticReport must contain at least one diagnostic")
+
+  def withFallbackSource(source: Option[SourceRef]): DiagnosticReport =
+    copy(diagnostics = diagnostics.map(d => d.copy(source = d.source.orElse(source))))
 
   def ++(other: DiagnosticReport): DiagnosticReport =
     DiagnosticReport(diagnostics ++ other.diagnostics)
@@ -139,7 +143,12 @@ object DiagnosticRenderer:
         "<unknown>"
 
     val snippetLines = diagnostic.source.flatMap(_.snippet).toList.flatMap { snippet =>
-      val caret = diagnostic.source.flatMap(_.column).map(column => " " * (column - 1) + "^")
+      val caret = diagnostic.source.flatMap(_.column).map { column =>
+        val width =
+          if diagnostic.domain == DiagnosticDomain.verification then (snippet.stripTrailing.length - column + 1).max(1)
+          else 1
+        " " * (column - 1) + "^" * width
+      }
       snippet :: caret.toList
     }
 

@@ -1,0 +1,180 @@
+package verification.smt
+
+import lang.parser.Parser
+import lang.verification.ProgramVerifier
+import testsupport.TestSupport.*
+
+import java.nio.file.{Files, Path}
+
+class FlowVerificationSuite extends munit.FunSuite:
+  private val available = sys.env.contains("FORMOSA_Z3_PATH") ||
+    sys.env.getOrElse("PATH", "").split(java.io.File.pathSeparator).exists(d => Files.isExecutable(Path.of(d, "z3")))
+
+  private def verify(src: String, focus: Option[String] = None) =
+    assume(available, "Install Z3 to run the integration suite")
+    val program = unwrap(Parser.parseProgramDef(src.stripMargin))
+    ProgramVerifier.verify(program, new Z3Verifier(), focus)
+
+  private def failure(src: String): String = render(expectFailure(verify(src)))
+
+  test("proves constants, identities, arithmetic and Boolean connectives"):
+    val report = unwrap(
+      verify(
+        """flow id(x: long) -> value: long
+        |  @ensures result == x
+        |  @ensures result * 2 == x + x
+        |  @ensures -result == 0 - x
+        |  value = x
+        |flow constant() -> answer: int
+        |  @ensures result == 42 and 42 != 4
+        |  answer = 42
+        |flow logic(a: bool, b: bool) -> out: bool
+        |  @ensures result == (a implies b)
+        |  out = not a or b"""
+      )
+    )
+    assertEquals(report.flows.map(_.name), List("id", "constant", "logic"))
+    assertEquals(report.assumedBlocks, Nil)
+
+  test("signed overflow fails exactly at both integer maxima and is excluded by a precondition"):
+    for (tpe, min, max) <- List(
+        ("int", Int.MinValue.toString, Int.MaxValue.toString),
+        ("long", Long.MinValue.toString, Long.MaxValue.toString)
+      )
+    do
+      val src =
+        s"""block inc(x: $tpe) -> $tpe
+           |  @ensures result == x + 1
+           |  Add one.
+           |flow Main(x: $tpe) -> y: $tpe
+           |  @ensures result > x
+           |  y = inc(x)""".stripMargin
+      val message = failure(src)
+      assert(message.contains(s"x = $max"), message)
+      assert(message.contains(s"result = $min"), message)
+      unwrap(verify(src.replace("  @ensures result >", s"  @requires x < $max\n  @ensures result >")))
+
+  test("checks each precondition under the correct path and guards facts at the join"):
+    val src =
+      """block onlyTrue(b: bool) -> int
+        |  @requires b
+        |  @ensures result == 7
+        |  Return seven.
+        |flow Main(flag: bool) -> y: int
+        |  @ensures flag implies result == 7
+        |  @ensures not flag implies result == 0
+        |  y = if flag then onlyTrue(flag) else 0""".stripMargin
+    assertEquals(unwrap(verify(src)).assumedBlocks, List("onlyTrue"))
+    val failing = failure(src.replace("onlyTrue(flag)", "onlyTrue(not flag)"))
+    assert(failing.contains("onlyTrue precondition") && failing.contains("flag = true"), failing)
+    val wrong = failure(src.replace("not flag implies result == 0", "result == 7"))
+    assert(wrong.contains("flag = false") && wrong.contains("result = 0"), wrong)
+
+  test("skips unreachable loops and uncontracted blocks, including short-circuited calls"):
+    val src =
+      """block opaque() -> bool
+        |  Return a flag.
+        |flow Main(flag: bool) -> result: bool
+        |  @requires flag
+        |  @ensures result
+        |  result =
+        |    if flag then
+        |      do:
+        |        b = flag or opaque()
+        |        yield b
+        |    else
+        |      loop (i = true):
+        |        yield i"""
+    assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+
+  test("match and do regions retain branch-local facts and inline uncontracted flows"):
+    val report = unwrap(
+      verify(
+        """block copy(input: long) -> long
+        |  @requires input == 1
+        |  @ensures result == input
+        |  Return input.
+        |flow helper(x: long) -> y: long
+        |  y = do:
+        |    local = copy(x)
+        |    yield local
+        |flow Main(x: long) -> y: long
+        |  @ensures result == x
+        |  y =
+        |    x match
+        |      case 1: helper(x)
+        |      default: x"""
+      )
+    )
+    assertEquals(report.assumedBlocks, List("copy"))
+    assertEquals(report.flows.map(_.name), List("Main"))
+
+  test("focus verifies dependencies first, with fresh results for nested and repeated calls"):
+    val src =
+      """block inc(x: int) -> int
+        |  @ensures result == x + 1
+        |  Add one.
+        |flow twice(x: int) -> y: int
+        |  @ensures result == x + 2
+        |  y = inc(inc(x))
+        |flow helper(x: int) -> y: int
+        |  y = twice(x)
+        |flow Main(n: int) -> r: int
+        |  @ensures result == n + 5
+        |  r = inc(helper(twice(n)))
+        |flow unrelated() -> r: int
+        |  @ensures false
+        |  r = 0""".stripMargin
+    val report = unwrap(verify(src, Some("Main")))
+    assertEquals(report.flows.map(_.name), List("twice", "Main"))
+    assertEquals(report.assumedBlocks, List("inc"))
+    assert(failure(src).contains("unrelated"))
+    val broken = verify(src.replace("x + 2", "x + 3"), Some("Main"))
+    assert(render(expectFailure(broken)).contains("Flow twice"))
+
+  test("checks requirements on contracted and precondition-only helper calls"):
+    val src =
+      """flow positive(x: int) -> y: int
+        |  @requires x > 0
+        |  @ensures result > 0
+        |  y = x
+        |flow Main(n: int) -> r: int
+        |  @ensures result > 0
+        |  r = positive(n)""".stripMargin
+    assert(failure(src).contains("positive precondition"))
+    assert(failure(src.replaceFirst("  @ensures result > 0", "")).contains("positive precondition"))
+    unwrap(verify(src.replace("n: int) -> r: int", "n: int) -> r: int\n  @requires n >= 1")))
+
+  test("rejects contradictory preconditions and impossible assumptions, even at a specific call"):
+    val src =
+      """block f(x: int) -> int
+        |  @requires x >= 0
+        |  @ensures result == x
+        |  Return x.
+        |flow Main(n: int) -> r: int
+        |  @requires n >= 0
+        |  @ensures result >= 0
+        |  r = f(n)""".stripMargin
+    for param <- List("x", "n") do
+      val bad = src.replace(s"@requires $param >= 0", s"@requires $param >= 0\n  @requires $param < 0")
+      assert(failure(bad).contains("Unsatisfiable preconditions"))
+    assert(failure(src.replace("result == x", "result == x and result < 0")).contains("Unsatisfiable combined"))
+    val impossible = src.replace("result == x", "result == x and x != 0").replace("f(n)", "f(0)")
+    assert(failure(impossible).contains("Inconsistent postconditions"))
+
+  test("establishes all preconditions in order without assuming later guarantees"):
+    val src =
+      """block checked(x: int) -> int
+        |  @requires x >= 0
+        |  @requires x <= 100
+        |  @ensures result == x
+        |  @ensures result <= 100
+        |  Return x.
+        |flow Main(x: int) -> y: int
+        |  @requires x >= 0
+        |  @ensures result <= 100
+        |  y = checked(x)""".stripMargin
+    val diagnostic = failure(src)
+    assert(diagnostic.contains("checked precondition x <= 100"), diagnostic)
+    val valid = src.replace("  y = checked(x)", "  y = checked(100)")
+    assertEquals(unwrap(verify(valid)).flows.head.obligations.size, 3)

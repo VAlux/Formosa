@@ -1,0 +1,116 @@
+package lang.verification
+
+import lang.{Port, SourceRef}
+import lang.model.FormosaType
+import lang.model.FormosaType.{Bool, Int32, Int64}
+import lang.verification.Operator.*
+import lang.verification.Predicate.*
+
+/** Contract syntax is independent of executable expressions. Resolve each arithmetic subtree at one width, propagating
+  * the type of a reference even when it occurs to the right of a literal-only expression.
+  */
+object ContractTypeChecker:
+  def supported(tpe: FormosaType): Boolean = tpe == Bool || tpe == Int32 || tpe == Int64
+
+  private enum Expr(val offset: Int):
+    case Atom(text: String, at: Int) extends Expr(at)
+    case Unary(op: String, arg: Expr, at: Int) extends Expr(at)
+    case Infix(op: Operator, left: Expr, right: Expr, at: Int) extends Expr(at)
+
+  private val tokens = """[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+|==|!=|<=|>=|\S""".r
+  private val operators = Operator.values.map(op => op.token -> op).toMap
+
+  final case class Error(message: String, source: SourceRef) extends RuntimeException(message)
+
+  def check(
+      text: String,
+      source: SourceRef,
+      inputs: List[Port],
+      result: Option[FormosaType]
+  ): ContractClause =
+    val names = inputs.map(p => p.name -> p.tpe).toMap
+    if names.contains("result") then throw Error("Contracted inputs cannot be named 'result'", source)
+    if names.size != inputs.size then throw Error("Contracted inputs must have distinct names", source)
+    val env = names ++ result.map("result" -> _)
+    val stream = tokens.findAllMatchIn(text).buffered
+
+    def fail(message: String, offset: Int): Nothing =
+      throw Error(message, source.copy(column = source.column.map(_ + offset)))
+
+    def current: String = stream.headOption.fold("")(_.matched)
+
+    def parse(minPrecedence: Int): Expr =
+      import Expr.*
+      if !stream.hasNext then fail("Expected a contract expression", text.length)
+      val token = stream.next()
+      val at = token.start
+      var left = token.matched match
+        case "(" =>
+          val nested = parse(1)
+          if current != ")" then fail("Expected ')' in contract", stream.headOption.fold(text.length)(_.start))
+          stream.next()
+          nested
+        case "not" => Unary("not", parse(4), at)
+        case "-"   => Unary("-", parse(9), at)
+        case word if (word.head.isLetterOrDigit || word.head == '_') && !operators.contains(word) =>
+          Atom(word, at)
+        case other => fail(s"Unexpected '$other' in contract", at)
+      while operators.get(current).exists(_.precedence >= minPrecedence) do
+        val next = stream.next()
+        val op = operators(next.matched)
+        val right = parse(if op == Implies then op.precedence else op.precedence + 1)
+        left = Infix(op, left, right, next.start)
+      left
+
+    def reference(name: String, at: Int): FormosaType =
+      val tpe = env.getOrElse(name, fail(s"Unknown contract identifier '$name'", at))
+      if !supported(tpe) then fail(s"Unsupported contract type '$tpe' for '$name'", at)
+      tpe
+
+    // Literal-only arithmetic defaults to int, or long when necessary. A fixed width always wins.
+    def hint(expr: Expr): Option[FormosaType] = expr match
+      case Expr.Atom("true" | "false", _)           => Some(Bool)
+      case Expr.Atom(n, _) if n.head.isDigit        => None
+      case Expr.Atom(name, at)                      => Some(reference(name, at))
+      case Expr.Unary("-", arg, _)                  => hint(arg)
+      case Expr.Infix(op, l, r, _) if op.arithmetic => hint(l).orElse(hint(r))
+      case _                                        => Some(Bool)
+
+    def needsLong(expr: Expr): Boolean = expr match
+      case Expr.Unary("-", Expr.Atom(n, _), _) if n.head.isDigit => !(-BigInt(n)).isValidInt
+      case Expr.Atom(n, _) if n.head.isDigit                     => !BigInt(n).isValidInt
+      case Expr.Unary(_, arg, _)                                 => needsLong(arg)
+      case Expr.Infix(_, l, r, _)                                => needsLong(l) || needsLong(r)
+      case _                                                     => false
+
+    def number(value: BigInt, tpe: FormosaType, at: Int): Predicate =
+      if tpe == Bool then fail("Expected bool, found an integer", at)
+      if !value.isValidLong || (tpe == Int32 && !value.isValidInt) then
+        fail(s"Integer literal $value is out of range for $tpe", at)
+      Number(value.longValue, tpe)
+
+    def typed(expr: Expr, expected: FormosaType): Predicate =
+      val term = expr match
+        case Expr.Atom("true", _)                                   => Truth(true)
+        case Expr.Atom("false", _)                                  => Truth(false)
+        case Expr.Atom(n, at) if n.head.isDigit                     => number(BigInt(n), expected, at)
+        case Expr.Atom(name, at)                                    => Ref(name, reference(name, at))
+        case Expr.Unary("not", arg, _)                              => Not(typed(arg, Bool))
+        case Expr.Unary("-", Expr.Atom(n, _), at) if n.head.isDigit => number(-BigInt(n), expected, at)
+        case Expr.Unary(_, arg, at) =>
+          if expected == Bool then fail("Unary minus requires an integer", at)
+          Neg(typed(arg, expected))
+        case Expr.Infix(op, l, r, at) =>
+          val operand = op match
+            case And | Or | Implies => Bool
+            case Add | Sub | Mul    => expected
+            case _                  => hint(l).orElse(hint(r)).getOrElse(if needsLong(expr) then Int64 else Int32)
+          if operand == Bool && op != Eq && op != Ne && op != And && op != Or && op != Implies then
+            fail(s"Operator '${op.token}' requires integer operands", at)
+          Binary(op, typed(l, operand), typed(r, operand))
+      if term.tpe != expected then fail(s"Expected $expected, found ${term.tpe} in contract", expr.offset)
+      term
+
+    val expression = parse(1)
+    if stream.hasNext then fail(s"Unexpected '$current' in contract", stream.head.start)
+    ContractClause(typed(expression, Bool), source)

@@ -68,6 +68,8 @@ private[parser] final class FlowSemanticChecker(
   private def validateCall(flowName: String, calleeName: String, visibleFlows: Set[String]): Vector[Diagnostic] =
     if calleeName.equalsIgnoreCase("Main") then
       Vector(diag(flowName, s"Flow 'Main' cannot be called from flow '$flowName'"))
+    else if calleeName == flowName && !callableSymbols.contains(calleeName) then
+      Vector(diag(flowName, s"Recursive calls to flow '$flowName' are unsupported"))
     else if !callableSymbols.contains(calleeName) && !visibleFlows.contains(calleeName) then
       Vector(
         diag(flowName, s"Unknown block, builtin, generated callable, or flow '$calleeName' referenced in flow '$flowName'")

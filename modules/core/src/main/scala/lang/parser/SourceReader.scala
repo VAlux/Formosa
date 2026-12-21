@@ -5,6 +5,7 @@ import fastparse.NoWhitespace.*
 import lang.*
 import lang.model.{BlockKind, BlockDef, BuiltinDef, EffectSet, FormosaType, PromptTemplate}
 import lang.parser.ParserKit.*
+import lang.verification.{Contract, ContractClause, ContractTypeChecker}
 
 import scala.collection.mutable.ListBuffer
 import scala.util.control.NonFatal
@@ -43,6 +44,8 @@ private[parser] final class SourceReader(src: String, path: String):
       )
       Right(imports -> program)
     catch
+      case error: ContractTypeChecker.Error =>
+        Result.failure(DiagnosticDomain.parsing, error.message, Some(error.source))
       case NonFatal(error) =>
         val message = Option(error.getMessage).getOrElse(error.getClass.getSimpleName)
         Left(DiagnosticReport.one(Diagnostic(DiagnosticDomain.parsing, message, Some(source(location)))))
@@ -143,9 +146,18 @@ private[parser] final class SourceReader(src: String, path: String):
     if fields.isEmpty then sys.error(s"Expected fields for struct '$name'")
     structs += StructDef(name, fields.toList)
 
-  private case class Metadata(declared: Option[EffectSet], mime: Option[String], directory: Option[String])
+  private case class Metadata(
+      declared: Option[EffectSet],
+      mime: Option[String],
+      directory: Option[String],
+      contract: Contract
+  )
 
-  private def readMetadata(kind: String, name: String): Metadata =
+  private val contractPattern = """@(requires|ensures)\b(.*)""".r
+
+  private def readMetadata(kind: String, name: String, inputs: List[Port], output: Port): Metadata =
+    val requires = ListBuffer.empty[ContractClause]
+    val ensures = ListBuffer.empty[ContractClause]
     val literal = kind == "static asset"
     val asset = kind.endsWith("asset")
     var declared = Option.empty[EffectSet]
@@ -156,6 +168,13 @@ private[parser] final class SourceReader(src: String, path: String):
       val line = indented(cursor, 2, literal).stripTrailing
       line match
         case "" => ()
+        case contractPattern(directive, rest) =>
+          if kind != "flow" && kind != "block" then sys.error(s"$kind '$name' cannot declare contracts")
+          if rest.isEmpty || !rest.head.isWhitespace then sys.error(s"Expected an expression after @$directive")
+          val text = rest.trim
+          val ref = source(cursor).copy(column = Some(3 + line.length - text.length))
+          if directive == "requires" then requires += ContractTypeChecker.check(text, ref, inputs, None)
+          else ensures += ContractTypeChecker.check(text, ref, inputs, Some(output.tpe))
         case s"@effects $names" =>
           val values = checked(parse(names.trim, effects(using _)), "effects")
           declared = Some(declared.getOrElse(Set.empty) ++ values)
@@ -170,7 +189,7 @@ private[parser] final class SourceReader(src: String, path: String):
         case _ => metadata = false
       if metadata then cursor += 1
 
-    Metadata(declared, mime, directory)
+    Metadata(declared, mime, directory, Contract(requires.toList, ensures.toList))
 
   private def atTest: Boolean =
     lines(cursor).stripTrailing match
@@ -213,7 +232,7 @@ private[parser] final class SourceReader(src: String, path: String):
     val header = source(location)
     val literal = kind == "static asset"
     val asset = kind.endsWith("asset")
-    val Metadata(declared, mime, directory) = readMetadata(kind, name)
+    val Metadata(declared, mime, directory, contract) = readMetadata(kind, name, inputs, output)
     val bodyStart = cursor
     val body = ListBuffer.empty[String]
     while inBody && (literal || !atTest) do
@@ -231,7 +250,7 @@ private[parser] final class SourceReader(src: String, path: String):
       case "flow" =>
         sources = sources.copy(flows = sources.flows.updated(name, header))
         flows += located(bodyStart) {
-          FlowBodyParser.parse(name, inputs, output, body.mkString("\n"), declared).copy(tests = tests)
+          FlowBodyParser.parse(name, inputs, output, body.mkString("\n"), declared).copy(tests = tests, contract = contract)
         }
       case "builtin" =>
         sources = sources.copy(builtins = sources.builtins.updated(name, header))
@@ -256,5 +275,6 @@ private[parser] final class SourceReader(src: String, path: String):
           template,
           isEffect = kind == "effect",
           declaredEffects = declared,
-          kind = blockKind
+          kind = blockKind,
+          contract = contract
         )

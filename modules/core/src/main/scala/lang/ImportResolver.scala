@@ -88,7 +88,11 @@ object ImportResolver:
       }
       _ <- checkConflicts(afterTransitive.raw, localFiltered, source.displayPath)
     yield MergeState(
-      raw = mergeRaw(afterTransitive.raw, localFiltered),
+      // Flows are checked in dependency order. Preserve the existing order for declarations
+      // such as structs whose ordering participates in block artifact digests.
+      raw = mergeRaw(afterTransitive.raw, localFiltered).copy(
+        rawFlows = afterTransitive.raw.rawFlows ++ localFiltered.rawFlows
+      ),
       includedFiles = afterTransitive.includedFiles + source.id
     )
 

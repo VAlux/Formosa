@@ -317,6 +317,10 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
               flowSource(flow.name)
             )
         }
+        if inferred.nonEmpty || flow.declaredEffects.exists(_.nonEmpty) then
+          flow.contract.clauses.foreach { clause =>
+            add(s"Effectful flow '${flow.name}' cannot declare contracts", Some(clause.source))
+          }
         val enriched = flow.copy(inferredEffects = inferred)
         (acc :+ enriched, visible + (flow.name -> enriched.effectiveEffects))
       }

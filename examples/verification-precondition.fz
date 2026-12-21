@@ -1,0 +1,6 @@
+@import verified-clamp.fz
+
+flow Main(score: int, limit: int) -> grade: int
+  @ensures result >= 0
+
+  grade = clamp(score, 0, limit)

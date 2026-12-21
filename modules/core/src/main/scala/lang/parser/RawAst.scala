@@ -81,7 +81,8 @@ private[lang] case class RawFlow(
     output: Port,
     surfaceStatements: List[RawFlowSurfaceStmt],
     tests: List[CallableTest] = Nil,
-    declaredEffects: Option[EffectSet] = None
+    declaredEffects: Option[EffectSet] = None,
+    contract: lang.verification.Contract = lang.verification.Contract()
 )
 
 /** All raw definitions parsed from a single source file. No cross-definition validation has run yet. */
