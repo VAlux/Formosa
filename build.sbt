@@ -51,7 +51,10 @@ lazy val cli = project
     nativeImageOptions ++= Seq(
       "--no-fallback",
       "-H:+ReportExceptionStackTraces",
-      "-H:IncludeResources=stdlib/.*|formosa-backends/.*"
+      "--enable-url-protocols=http,https",
+      "-H:+UnlockExperimentalVMOptions",
+      "-H:IncludeResources=stdlib/.*|formosa-backends/.*|go/.*|prompts/.*",
+      "-H:-UnlockExperimentalVMOptions"
     ),
 
     // Merge strategy to avoid META-INF hell (tweak as needed)

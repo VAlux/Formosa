@@ -1,5 +1,8 @@
 [
 {
+  "name":"[Ljava.lang.String;"
+},
+{
   "name":"[Lscala.Tuple2;"
 },
 {
@@ -7,8 +10,12 @@
   "methods":[{"name":"<init>","parameterTypes":[] }]
 },
 {
-  "name":"cats.Later",
-  "fields":[{"name":"0bitmap$1"}]
+  "name":"backend.go.GoStdlibBundle$",
+  "fields":[{"name":"bundledBlocks$lzy1"}]
+},
+{
+  "name":"com.monovore.decline.Help",
+  "fields":[{"name":"plainRendered$lzy1"}, {"name":"renderedUsages$lzy1"}]
 },
 {
   "name":"com.sun.crypto.provider.AESCipher$General",
@@ -47,12 +54,16 @@
   "fields":[{"name":"derived$YamlDecoder$lzy2"}]
 },
 {
+  "name":"config.FormosaConfig$BackendSection$",
+  "fields":[{"name":"derived$YamlDecoder$lzy5"}]
+},
+{
   "name":"config.FormosaConfig$DebugSection$",
   "fields":[{"name":"derived$YamlDecoder$lzy3"}]
 },
 {
   "name":"config.FormosaConfig$FormosaConfigYaml$",
-  "fields":[{"name":"derived$YamlDecoder$lzy5"}]
+  "fields":[{"name":"derived$YamlDecoder$lzy6"}]
 },
 {
   "name":"config.FormosaConfig$LoggingSection$",
@@ -95,6 +106,10 @@
   "name":"java.security.SecureRandomParameters"
 },
 {
+  "name":"java.util.concurrent.ForkJoinTask",
+  "fields":[{"name":"aux"}, {"name":"status"}]
+},
+{
   "name":"java.util.concurrent.atomic.AtomicBoolean",
   "fields":[{"name":"value"}]
 },
@@ -108,24 +123,23 @@
   "methods":[{"name":"<init>","parameterTypes":["sun.security.x509.X500Name"] }]
 },
 {
-  "name":"lang.BlockState$",
-  "fields":[{"name":"derived$CanEqual$lzy1"}]
+  "name":"jdk.internal.misc.Unsafe"
 },
 {
   "name":"lang.DiagnosticDomain$",
   "fields":[{"name":"derived$CanEqual$lzy1"}]
 },
 {
-  "name":"lang.FlowLiteral$",
-  "fields":[{"name":"derived$CanEqual$lzy5"}]
-},
-{
   "name":"lang.PromptPart$",
-  "fields":[{"name":"derived$CanEqual$lzy4"}]
+  "fields":[{"name":"derived$CanEqual$lzy2"}]
 },
 {
-  "name":"lang.TestCompareOp$",
-  "fields":[{"name":"derived$CanEqual$lzy7"}]
+  "name":"lang.model.BlockKind$",
+  "fields":[{"name":"derived$CanEqual$lzy1"}]
+},
+{
+  "name":"lang.model.BlockState$",
+  "fields":[{"name":"derived$CanEqual$lzy1"}]
 },
 {
   "name":"lang.model.FormosaType$",
@@ -133,6 +147,14 @@
 },
 {
   "name":"lang.model.PromptTemplate$",
+  "fields":[{"name":"derived$CanEqual$lzy1"}]
+},
+{
+  "name":"lang.model.flow.FlowLiteral$",
+  "fields":[{"name":"derived$CanEqual$lzy1"}]
+},
+{
+  "name":"lang.model.test.TestCompareOp$",
   "fields":[{"name":"derived$CanEqual$lzy1"}]
 },
 {

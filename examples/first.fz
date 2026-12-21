@@ -1,0 +1,7 @@
+@import std/foundation/int.fz
+
+flow Main(a: int, b: int) -> total: int
+  total = add(a, b)
+
+  test adds two numbers
+    expect Main(40, 2) == 42

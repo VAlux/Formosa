@@ -1,0 +1,73 @@
+name: Native release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '21'
+          distribution: graalvm
+      - uses: sbt/setup-sbt@v1
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - run: sbt test
+      - run: ./scripts/build-native.sh --skip-agent
+      - name: Package the compiler and private Go SDK
+        run: |
+          go_bin=$(command -v go)
+          ./scripts/package-native.sh "${go_bin%/bin/go}"
+      - run: ./scripts/test-native.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formosa-${{ matrix.target }}
+          path: |
+            dist/formosa-${{ matrix.target }}.tar.gz
+            dist/formosa-${{ matrix.target }}.tar.gz.sha256
+            dist/install.sh
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: github.event_name == 'release' || (github.event_name == 'push' && github.event.created)
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: formosa-*
+          merge-multiple: true
+          path: dist
+      - name: Publish tested packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            gh release upload "$TAG" dist/* --clobber
+          elif ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" dist/* --verify-tag --title "Formosa $TAG" --notes-from-tag
+          fi

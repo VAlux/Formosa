@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.1.0 — 2026-12-21
+
+### Native compiler for Apple Silicon
+
+The macOS arm64 package includes a native Formosa compiler and a private Go 1.26 SDK.
+The installer verifies the archive checksum and installs under the current user's home directory.
+
 ### Breaking change to Formosa source files
 
 Programs and imports now use UTF-8 `.fz` files. Lowercase declarations, indented bodies and named tests

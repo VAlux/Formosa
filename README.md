@@ -4,13 +4,27 @@ Formosa is a programming language for building native programs from plain text. 
 
 **Try it without an API key.** The first program uses a function that ships with Formosa.
 
-## Quickstart
+## Install on Apple Silicon
 
-Install [JDK 17](https://adoptium.net/temurin/releases/?version=17), [sbt](https://www.scala-sbt.org/download/) and [Go 1.26](https://go.dev/dl/). Open a terminal in the repository root, where `build.sbt` lives.
+The macOS arm64 package includes the native compiler and its own Go toolchain. You don’t need Java, sbt, Go or an API key for the quickstart.
+
+```sh
+curl -fsSL https://github.com/VAlux/Formosa/releases/latest/download/install.sh | sh
+```
+
+The [installer](scripts/install.sh) checks the archive’s SHA-256, installs under `~/.local/share/formosa` and links `~/.local/bin/formosa`. Run the same command to upgrade. If your shell can’t find `formosa`, run this line and add it to `~/.zshrc` for future terminals.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+For a manual install, extract the [release archive](https://github.com/VAlux/Formosa/releases/latest) and add its `formosa/bin` directory to your `PATH`. Keep `toolchains` alongside `bin`. For other platforms, see [building from source](#working-on-formosa).
+
+## Quickstart
 
 ### 1. Write your first program
 
-Save this as `first.fz` next to `build.sbt`.
+Save this as [`first.fz`](examples/first.fz) in a new directory and open a terminal there.
 
 ```fz
 @import std/foundation/int.fz
@@ -30,10 +44,10 @@ flow Main(a: int, b: int) -> total: int
 ### 2. Run the test
 
 ```sh
-sbt "run test first.fz"
+formosa test first.fz
 ```
 
-The first run downloads build dependencies. Look for this line near the end of the output.
+The first test can take a few seconds while Go builds its local cache. Look for this line near the end of the output.
 
 ```text
 [test] ✓ flow 'Main' tests passed
@@ -42,13 +56,13 @@ The first run downloads build dependencies. Look for this line near the end of t
 ### 3. Build and run
 
 ```sh
-sbt "run crystallize first.fz"
-sbt "run run first.fz 40 2"
+formosa crystallize first.fz
+formosa run first.fz 40 2
 ```
 
 The program prints **42**. Try different numbers in the last command.
 
-`crystallize` builds a native executable. The first `run` in `sbt "run run ..."` starts Formosa. The second runs the last executable you built. **Build again after editing the source.**
+`crystallize` builds a native executable. `run` starts the last executable you built. **Build again after editing the source.**
 
 ## Write a function in plain English
 
@@ -71,7 +85,7 @@ flow Main(n: int) -> result: int
 Check the syntax and types without calling a model.
 
 ```sh
-sbt "run parse double.fz"
+formosa parse double.fz
 ```
 
 ### Connect a model
@@ -89,8 +103,8 @@ export OPENAI_API_KEY="your-api-key"
 Now build and run the second program.
 
 ```sh
-sbt "run crystallize double.fz"
-sbt "run run double.fz 21"
+formosa crystallize double.fz
+formosa run double.fz 21
 ```
 
 Formosa asks the configured provider to implement `twice`, checks both examples, and builds the executable. The result is **42**. Formosa caches successful implementations locally. Changing a block’s instructions, signature, tests or referenced types can trigger fresh generation.
@@ -122,11 +136,13 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 
 | Symptom | What to check |
 | --- | --- |
-| `go` or `gofmt` is missing | Install Go and make sure its `bin` directory is on your terminal’s `PATH`. |
+| `go` or `gofmt` is missing | Check that the package still has `toolchains/go` beside `bin`. Source builds need Go on `PATH`. |
 | The model connection fails | Check `OPENAI_BASE_URL` and `OPENAI_MODEL`. For a local provider, make sure the server is running. |
 | `no pure flow tests found` | Put a named test inside a pure `flow`, as in `first.fz`. |
 | The output reflects an older edit | Run `crystallize` on the file you want to run. Programs share the executable at `.formosa/build/go/main`. |
 
 ## Working on Formosa
 
-Run `sbt test` for the compiler test suite or `sbt assembly` to build the CLI JAR. See the [repository guide](AGENTS.md) for development and packaging instructions.
+For a source build, install [JDK 17 or 21](https://adoptium.net/temurin/releases/), [sbt](https://www.scala-sbt.org/download/) and [Go 1.26](https://go.dev/dl/). From the repository root, use `sbt "run test examples/first.fz"` in place of `formosa test examples/first.fz`. Run `sbt test` for the compiler suite or `sbt assembly` to build the CLI JAR.
+
+See the [native packaging guide](scripts/README.md) for local builds and GitHub Releases.

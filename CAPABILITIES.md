@@ -74,6 +74,14 @@ Stdlib resources are split by responsibility: importable public modules live und
 `modules/core/src/main/resources/stdlib`, while backend-generated bundled artifacts live under backend resource roots
 such as `modules/backend-go/src/main/resources/formosa-backends/go/stdlib/bundled`.
 
+## Native distribution
+
+The Apple Silicon archive pairs a GraalVM native CLI in `bin/formosa` with a private SDK under
+`toolchains/go`. `NativeDistribution` resolves the backend directory from the real executable path,
+including when the CLI is symlinked. `GoToolchain` owns tool invocation and isolates packaged builds
+from the user's Go configuration, workspace and C compiler. JVM and standalone development builds
+continue to use tools on `PATH`. See the [packaging guide](scripts/README.md).
+
 ## Behavioral Boundaries And Invariants
 When editing this codebase, preserve these core assumptions unless the task is explicitly changing the language/runtime contract:
 

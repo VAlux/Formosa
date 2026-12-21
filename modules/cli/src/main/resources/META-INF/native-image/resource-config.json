@@ -9,9 +9,19 @@
   }, {
     "pattern":"\\QMETA-INF/services/java.time.zone.ZoneRulesProvider\\E"
   }, {
-    "pattern":"java.base:\\Qjdk/internal/icu/impl/data/icudt72b/nfc.nrm\\E"
+    "pattern":"\\Qformosa-backends/go/stdlib/bundled/blocks/add.go\\E"
   }, {
-    "pattern":"\\Qgo/\\E.*"
+    "pattern":"\\Qformosa-backends/go/stdlib/bundled/manifest.json\\E"
+  }, {
+    "pattern":"\\Qgo/templates/flow_with_return.go.tmpl\\E"
+  }, {
+    "pattern":"\\Qgo/templates/formosa_unit.go.tmpl\\E"
+  }, {
+    "pattern":"\\Qgo/templates/go_file.go.tmpl\\E"
+  }, {
+    "pattern":"\\Qstdlib/foundation/int.fz\\E"
+  }, {
+    "pattern":"java.base:\\Qjdk/internal/icu/impl/data/icudt72b/nfc.nrm\\E"
   }]},
   "bundles":[]
 }
