@@ -6,9 +6,11 @@ import lang.backend.GeneratedArtifact
 import lang.model.flow.Flow.StructDef
 import lang.model.{BlockDef, BlockKind, FormosaType}
 import _root_.backend.go.source.GoSourceTemplateEngine
-import lang.{Diagnostic, DiagnosticDomain, DiagnosticReport, Result}
+import lang.{Diagnostic, DiagnosticDomain, DiagnosticRenderer, DiagnosticReport, Result}
 import logging.Logger
-import prompt.GoGenerationPrompt
+import prompt.{GoGenerationPrompt, ImplementationPrompt}
+import _root_.backend.go.VerifiedGoLowering
+import lang.verification.{BlockImplementation, ProgramVerifier, Verifier}
 
 import java.nio.file.{Files, Path}
 import java.util.regex.Pattern
@@ -17,7 +19,8 @@ import scala.concurrent.{ExecutionContext, Future}
 
 final class LLMCompiler(
     client: CompletionClient,
-    middlewares: CrystallizationMiddlewareChain = CrystallizationMiddlewareChain.empty
+    middlewares: CrystallizationMiddlewareChain = CrystallizationMiddlewareChain.empty,
+    verifier: Option[Verifier] = None
 ) extends Compiler:
 
   private val maxAttempts = 10
@@ -43,18 +46,42 @@ final class LLMCompiler(
               s"LLMCompiler.generate should never be invoked for StaticAsset block '${block.name}'; " +
                 s"Crystalliser must short-circuit static assets before reaching the backend compiler"
             )
+          case BlockKind.Function if verifier.nonEmpty =>
+            BlockImplementation.validateSignature(block).flatMap { _ =>
+              val system = ChatMessage("system", ImplementationPrompt.system)
+              val user = ChatMessage("user", ImplementationPrompt.user(block, structs))
+              retry(block, structs, Seq(system, user), 1, buildDir)
+            }
           case BlockKind.Function =>
             val systemPrompt =
               if block.output.tpe == FormosaType.Unit then GoGenerationPrompt.renderSystemForEffect
               else GoGenerationPrompt.renderSystem
             val sys = ChatMessage("system", systemPrompt)
             val user = ChatMessage("user", GoGenerationPrompt.renderUser(block, structs))
-            val source = retry(block, structs, messages = Seq(sys, user), attempt = 1, buildDir = buildDir)
-            Right(GeneratedArtifact.single(GeneratedArtifact.GoBackendId, s"${sanitizeName(block.name)}.go", source))
+            retry(block, structs, Seq(sys, user), 1, buildDir)
       catch
         case error: RuntimeException =>
           Left(DiagnosticReport.one(Diagnostic(DiagnosticDomain.compiling, error.getMessage, None)))
     }
+
+  private case class Rejection(report: DiagnosticReport, repairable: Boolean = true)
+
+  private def candidate(
+      block: BlockDef,
+      structs: List[StructDef],
+      text: String
+  ): Either[Rejection, GeneratedArtifact] =
+    verifier match
+      case None =>
+        val source = blockSource(sanitizeGo(block, structs, text))
+        Right(GeneratedArtifact.single(GeneratedArtifact.GoBackendId, s"${sanitizeName(block.name)}.go", source))
+      case Some(engine) =>
+        for
+          ir <- BlockImplementation.parse(block, text).left.map(Rejection(_))
+          _ <- ProgramVerifier.verifyBlock(ir, engine).left.map { failure =>
+            Rejection(failure.report, repairable = failure.counterexample.isDefined)
+          }
+        yield VerifiedGoLowering.lower(ir).copy(implementation = Some(ir))
 
   @tailrec
   private def retry(
@@ -63,13 +90,46 @@ final class LLMCompiler(
       messages: Seq[ChatMessage],
       attempt: Int,
       buildDir: Option[Path]
-  ): String =
+  ): Result[GeneratedArtifact] =
     Logger.debug("llm", s"sending request for '${block.name}' (attempt $attempt/$maxAttempts)")
     val completion = client.complete(messages, temperature = requestTemperature)
     middlewares.onLlmCallCompleted(block, attempt, completion, requestTemperature)
-    val functionCode = sanitizeGo(block, structs, completion.content)
-    val source = blockSource(functionCode)
+    val checked = candidate(block, structs, completion.content).flatMap { artifact =>
+      validate(block, structs, artifact.primaryContent, buildDir).left.map(Rejection(_)).map(_ => artifact)
+    }
+    checked match
+      case Right(artifact) => Right(artifact)
+      case Left(Rejection(report, repairable)) =>
+        val failures = DiagnosticRenderer.render(report)
+        Logger.error("validate", s"Validation failed for '${block.name}' (attempt $attempt/$maxAttempts):\n$failures")
+        // Solver/tool failures and impossible preconditions cannot be repaired by changing a candidate.
+        if !repairable then Left(report)
+        else if attempt >= maxAttempts then
+          Left(
+            report ++ DiagnosticReport.one(
+              Diagnostic(
+                DiagnosticDomain.compiling,
+                s"Block '${block.name}' failed validation after $maxAttempts attempts."
+              )
+            )
+          )
+        else
+          val (previous, request) = verifier match
+            case Some(_) =>
+              completion.content -> s"$failures\nCorrect the implementation. Return only the complete scalar IR."
+            case None =>
+              val code = sanitizeGo(block, structs, completion.content)
+              val types = block.inputs.map(_.tpe) :+ block.output.tpe
+              code -> GoGenerationPrompt.renderRetry(code, failures, structs, types)
+          val next = messages :+ ChatMessage("assistant", previous) :+ ChatMessage("user", request)
+          retry(block, structs, next, attempt + 1, buildDir)
 
+  private def validate(
+      block: BlockDef,
+      structs: List[StructDef],
+      source: String,
+      buildDir: Option[Path]
+  ): Result[Unit] =
     Logger.debug("llm", s"received ${source.linesIterator.length} lines for '${block.name}':\n$source\n")
     Logger.debug("validate", s"building and running Go harness for '${block.name}'")
 
@@ -93,22 +153,8 @@ final class LLMCompiler(
           Logger.debug("validate", s"harness written -> $artifact")
         }
       Logger.info("validate", s"✓ all ${block.tests.size} test(s) passed for '${block.name}'")
-      source
-    else if attempt >= maxAttempts then
-      sys.error(
-        s"Block '${block.name}' failed validation after $maxAttempts attempts.\n" +
-          LLMCompiler.renderValidationFailure(result)
-      )
-    else
-      val failures = LLMCompiler.renderValidationFailure(result)
-      Logger.error("validate", s"✗ tests failed for '${block.name}' (attempt $attempt/$maxAttempts):\n$failures")
-      val nextMessages = messages
-        :+ ChatMessage("assistant", functionCode)
-        :+ ChatMessage(
-          "user",
-          GoGenerationPrompt.renderRetry(functionCode, failures, structs, block.inputs.map(_.tpe) :+ block.output.tpe)
-        )
-      retry(block, structs, nextMessages, attempt + 1, buildDir)
+      Right(())
+    else Result.failure(DiagnosticDomain.compiling, LLMCompiler.renderValidationFailure(result))
 
   private def buildValidationHarness(block: BlockDef, structs: List[StructDef]): String =
     TestHarnessGenerator.renderCallableTests(

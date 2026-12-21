@@ -248,6 +248,18 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
     assert(go.contains("return result"))
     assertGoBranchLayout(go)
 
+  test("literal recur arguments preserve the declared loop width"):
+    val src =
+      """flow Helper(b: bool, n: int) -> r: int
+        |  r = loop (active = b, i = n):
+        |    if active then
+        |      recur(false, 0)
+        |    else
+        |      yield i
+        |""".stripMargin
+    val go = renderFlow(src, "Helper")
+    assert(go.contains("var i__next int32 = 0"), go)
+
   test("renders array literals and indexing via Go fixed arrays"):
     val src =
       """flow Helper() -> result: int

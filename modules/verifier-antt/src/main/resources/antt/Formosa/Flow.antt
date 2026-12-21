@@ -1,0 +1,9 @@
+from Formosa.Types use Bit
+from Formosa.Contracts use Holds
+
+-- One hypothesis for each established fact along a control path.
+abbrev pub Given : Bit → Type 0 → Type 0
+Given guard goal = Holds guard → goal
+
+pub identityProof : {A : Type 0} → A → A
+identityProof p = p

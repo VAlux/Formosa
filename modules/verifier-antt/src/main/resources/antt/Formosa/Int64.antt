@@ -1,0 +1,8 @@
+from Formosa.Types use Width, Word, eight
+from Formosa.Int32 use width32
+
+abbrev pub width64 : Width
+width64 = eight (eight (eight (eight width32)))
+
+abbrev pub Int64 : Type 0
+Int64 = Word width64

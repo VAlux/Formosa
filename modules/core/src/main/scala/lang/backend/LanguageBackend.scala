@@ -36,6 +36,15 @@ trait LanguageBackend:
   def id: BackendId
   def blockSignaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String
   def compiler(client: CompletionClient, middlewares: CrystallizationMiddlewareChain): BlockCompiler
+  def verifiedCompiler(
+      client: CompletionClient,
+      middlewares: CrystallizationMiddlewareChain,
+      verifier: lang.verification.Verifier
+  ): BlockCompiler = throw UnsupportedOperationException(s"Backend $id does not support verified generation")
+
+  def lower(ir: lang.verification.BlockImplementation): GeneratedArtifact =
+    throw UnsupportedOperationException(s"Backend $id does not support verified generation")
+
   def linker: ProgramLinker
   def testRunner: BackendTestRunner
   def stdlib: BackendStdlib

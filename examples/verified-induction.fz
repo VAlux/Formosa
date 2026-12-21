@@ -1,0 +1,28 @@
+block isZero(n: int) -> bool
+  @ensures result == (n == 0)
+  Return whether n equals zero.
+
+block previous(n: int) -> int
+  @requires n > 0
+  @ensures result == n - 1
+  Return the preceding integer.
+
+flow countdown(n: int) -> value: int
+  @requires n >= 0
+  @ensures result == 0
+  @decreases n
+
+  value = if isZero(n) then 0 else countdown(previous(n))
+
+flow Main(n: int) -> value: int
+  @requires n >= 0
+  @ensures result == 0
+  @invariant i >= 0
+  @invariant i <= n
+  @decreases i
+
+  value = loop (i = n):
+    if isZero(i) then
+      yield i
+    else
+      recur(previous(i))

@@ -1,0 +1,28 @@
+from Formosa.Types use Bit, Width, Word, off, on, next, bit, end
+from Formosa.Expressions use choose, invert, equalBit
+
+-- Final carry is discarded at the word boundary, including in the partial products.
+abbrev pub addCarry : {n : Width} → Bit → Word n → Word n → Word n
+addCarry c end end = end
+addCarry c (bit a x) (bit b y) =
+  bit (equalBit c (equalBit a b)) (addCarry (choose (equalBit a b) a c) x y)
+
+abbrev pub complement : {n : Width} → Word n → Word n
+complement end = end
+complement (bit a x) = bit (invert a) (complement x)
+
+abbrev pub zeros : {n : Width} → Word n → Word n
+zeros end = end
+zeros (bit a x) = bit off (zeros x)
+
+abbrev pub minus : {n : Width} → Word n → Word n → Word n
+minus x y = addCarry on x (complement y)
+
+abbrev pub dropHigh : {n : Width} → Word (next n) → Word n
+dropHigh (bit a end) = end
+dropHigh (bit a (bit b x)) = bit a (dropHigh (bit b x))
+
+abbrev pub times : {n : Width} → Word n → Word n → Word n
+times end end = end
+times (bit a x) y =
+  addCarry off (choose a y (zeros y)) (bit off (times x (dropHigh y)))

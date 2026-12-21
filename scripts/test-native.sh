@@ -7,7 +7,15 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/test home"
 mkdir -p "$HOME" "$work/project" "$work/bad"
-cp examples/first.fz "$work/project/"
+cp examples/{first,verified-clamp,verification-overflow}.fz "$work/project/"
+cp examples/{verified-induction,verified-projections,verified-explicit}.fz examples/verified-explicit.proof "$work/project/"
+echo corrupt > "$work/bad/z3.zip"
+if FORMOSA_Z3_ARCHIVE="$work/bad/z3.zip" ./scripts/prepare-z3.sh "$work/z3" > "$work/z3.log" 2>&1; then
+  echo "Accepted a corrupt Z3 download" >&2
+  exit 1
+fi
+grep -q 'SHA-256 verification failed' "$work/z3.log"
+test ! -e "$work/z3/bin/z3"
 cd "$work/project"
 
 # A bad download must never become the active compiler.
@@ -22,15 +30,77 @@ fi
 grep -q 'SHA-256 verification failed' "$work/failure.log"
 test ! -L "$HOME/.local/bin/formosa"
 
-for attempt in 1 2; do
-  sh "$dist/install.sh" "file://${dist// /%20}"
-done
+sh "$dist/install.sh" "file://${dist// /%20}"
+compiler=$(readlink "$HOME/.local/bin/formosa")
+sh "$dist/install.sh" "file://${dist// /%20}"
+test "$(readlink "$HOME/.local/bin/formosa")" = "$compiler"
 
-# No JDK, system Go, C compiler, developer config or warm caches.
+# An incomplete release with a valid checksum must leave the active installation intact.
+(
+  cd "$work/bad"
+  mkdir -p formosa/bin
+  cp "$compiler" formosa/bin/
+  for checksum in *.sha256; do
+    tar -czf "${checksum%.sha256}" formosa
+    shasum -a 256 "${checksum%.sha256}" > "$checksum"
+  done
+)
+if sh "$dist/install.sh" "file://${work// /%20}/bad" > "$work/incomplete.log" 2>&1; then
+  echo "Installed an archive without Z3" >&2
+  exit 1
+fi
+grep -q 'Incomplete Formosa archive' "$work/incomplete.log"
+test "$(readlink "$HOME/.local/bin/formosa")" = "$compiler"
+
+# No JDK, system Go or Z3, C compiler, developer config or warm caches.
 run_formosa() {
   env -i HOME="$HOME" TMPDIR="$work" PATH="$HOME/.local/bin" \
     GOROOT=/missing GOFLAGS=-invalid formosa "$@"
 }
+run_formosa verify verified-clamp.fz --flow Main | tee "$work/verify.log"
+grep -Fq 'Verified 1 flow under 1 block assumption.' "$work/verify.log"
+if run_formosa verify verification-overflow.fz > "$work/overflow.log" 2>&1; then
+  echo "Unexpected proof of signed overflow" >&2
+  exit 1
+fi
+grep -Fq 'result = -2147483648' "$work/overflow.log"
+run_formosa verify verified-induction.fz > "$work/induction.log"
+grep -Fq 'strict decrease of i at recur' "$work/induction.log"
+run_formosa verify verified-projections.fz > "$work/projections.log"
+grep -Fq 'index in [0, 2)' "$work/projections.log"
+if run_formosa verify verified-explicit.fz > "$work/required.log" 2>&1; then
+  echo "Skipped a required explicit proof" >&2
+  exit 1
+fi
+grep -Fq -- '--proofs' "$work/required.log"
+if [[ -n "${FORMOSA_ANTT_HOME:-}" ]]; then
+  env -i HOME="$HOME" TMPDIR="$work" PATH="$HOME/.local/bin" FORMOSA_ANTT_HOME="$FORMOSA_ANTT_HOME" \
+    formosa verify verified-explicit.fz --proofs verified-explicit.proof --timeout 30 > "$work/explicit.log"
+  grep -Fq 'Verified 2 flows under 0 block assumptions.' "$work/explicit.log"
+fi
+test ! -e .formosa
+
+# The package must prefer its own solver even when PATH contains another executable.
+solver="${compiler%/bin/formosa}/toolchains/z3/bin/z3"
+test -s "${solver%/bin/z3}/LICENSE.txt"
+ln -s /usr/bin/false "$HOME/.local/bin/z3"
+run_formosa verify verified-clamp.fz > "$work/precedence.log"
+mv "$solver" "$work/alternate z3"
+if run_formosa verify verified-clamp.fz > "$work/missing.log" 2>&1; then
+  echo "Unexpected proof without bundled Z3" >&2
+  exit 1
+fi
+grep -Fq 'Reinstall Formosa' "$work/missing.log"
+env -i HOME="$HOME" TMPDIR="$work" PATH="$HOME/.local/bin" FORMOSA_Z3_PATH="$work/alternate z3" \
+  formosa verify verified-clamp.fz > "$work/override.log"
+grep -Fq 'Verified 1 flow' "$work/override.log"
+
+# Reinstalling the same release restores the solver without modifying the damaged copy.
+sh "$dist/install.sh" "file://${dist// /%20}"
+test ! -e "$solver"
+run_formosa verify verified-clamp.fz > "$work/restored.log"
+grep -Fq 'Verified 1 flow' "$work/restored.log"
+
 run_formosa parse first.fz > "$work/parse.log"
 run_formosa test first.fz | tee "$work/test.log"
 grep -Fq "flow 'Main' tests passed" "$work/test.log"

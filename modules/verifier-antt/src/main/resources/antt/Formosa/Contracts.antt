@@ -1,0 +1,35 @@
+from Formosa.Types use Bit, Width, Word, off, on, zero, next, bit, end
+from Formosa.Expressions use invert, equalBit, equalWord
+from Formosa.Evaluation use addCarry
+
+pub data Witness : Type 0 where
+  done : Witness
+
+pub data Empty : Type 0 where
+
+abbrev pub Holds : Bit → Type 0
+Holds on = Witness
+Holds off = Empty
+
+pub sameBit : (b : Bit) → Holds (equalBit b b)
+sameBit on = done
+sameBit off = done
+
+-- Structural induction on the word, for either signed width.
+pub sameWord : {n : Width} (x : Word n) → Holds (equalWord x x)
+sameWord end = done
+sameWord (bit on x) = sameWord x
+sameWord (bit off x) = sameWord x
+
+abbrev pub wordZero : (n : Width) → Word n
+wordZero zero = end
+wordZero (next n) = bit off (wordZero n)
+
+pub addZero : {n : Width} (x : Word n) → Holds (equalWord (addCarry off x (wordZero n)) x)
+addZero end = done
+addZero (bit off x) = addZero x
+addZero (bit on x) = addZero x
+
+pub doubleInvert : (b : Bit) → Holds (equalBit (invert (invert b)) b)
+doubleInvert on = done
+doubleInvert off = done

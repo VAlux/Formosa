@@ -4,6 +4,7 @@ import lang.backend.LanguageBackend
 import lang.compiler.CrystallizationBlockReport
 import lang.model.flow.Flow.StructDef
 import lang.model.{Block, BlockDef, BlockState}
+import lang.verification.BlockImplementation
 
 import scala.util.Try
 
@@ -11,7 +12,8 @@ class BlockStorage(private val repository: CasRepository, backend: LanguageBacke
   def storeBlock(
       block: Block,
       structs: List[StructDef] = Nil,
-      report: Option[CrystallizationBlockReport] = None
+      report: Option[CrystallizationBlockReport] = None,
+      proofContext: Option[ProofContext] = None
   ): StoredBlock =
     val metadata = BlockVersionMetadata(
       toolchain = ToolchainMetadata.System,
@@ -28,7 +30,13 @@ class BlockStorage(private val repository: CasRepository, backend: LanguageBacke
         )
     )
     val defHash = BlockDigests.defDigest(block.definition, structs, backend)
-    val snapshot = Snapshot(block, metadata, defHash)
+    val proof = proofContext.map { context =>
+      val ir = block.artifact.implementation.getOrElse(sys.error("Missing verified implementation"))
+      require(ir.block == block.definition.copy(state = BlockState.Fluid))
+      require(backend.lower(ir) == block.artifact.copy(implementation = None))
+      context.evidence(ir, defHash)
+    }
+    val snapshot = Snapshot(block, metadata, defHash, proof)
     val versionRef = repository.commit(backendId = backend.id.value, blockId = block.definition.name, snapshot = snapshot)
     StoredBlock(block, versionRef)
 
@@ -45,6 +53,16 @@ class BlockStorage(private val repository: CasRepository, backend: LanguageBacke
       if storedDefHash.nonEmpty && storedDefHash == BlockDigests.defDigest(blockDef, structs, backend)
       artifact <- loadArtifact(ref)
     yield Block(blockDef.copy(state = BlockState.Crystallized), artifact)
+
+  def tryLoadVerified(block: BlockDef, structs: List[StructDef], context: ProofContext): Option[Block] =
+    lazy val hash = BlockDigests.defDigest(block, structs, backend)
+    for
+      (artifact, evidence) <- repository.verifiedEntry(backend.id.value, block.name, hash)
+      source <- Try(evidence("ir").str).toOption
+      ir <- BlockImplementation.parse(block, source).toOption
+      if context.evidence(ir, hash) == evidence
+      if backend.lower(ir) == artifact
+    yield Block(block.copy(state = BlockState.Crystallized), artifact.copy(implementation = Some(ir)))
 
   def loadArtifact(versionRef: String): Option[lang.backend.GeneratedArtifact] =
     Try(repository.loadArtifact(versionRef)).toOption

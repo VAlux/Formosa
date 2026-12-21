@@ -1,6 +1,6 @@
-name: Flow verification
+name: Formal verification
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
@@ -17,6 +17,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: sbt/setup-sbt@v1
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: false
       - name: Install Z3
         run: |
           sudo apt-get update
@@ -25,4 +29,29 @@ jobs:
       - name: Test contracts, Z3 and the verification CLI
         env:
           FORMOSA_Z3_PATH: /usr/bin/z3
-        run: sbt core/test verifierSmt/test cli/test
+        run: sbt core/test verifierSmt/test verifierAntt/test cli/test
+
+  explicit-proofs:
+    # The research checker has a large Rust build. Make the full two-kernel run available on demand.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: sbt/setup-sbt@v1
+      - name: Build pinned external proof checkers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          rustup toolchain install stable --profile minimal
+          ./scripts/prepare-antt.sh
+      - name: Check the proof library, counterexamples and CLI integration
+        env:
+          FORMOSA_ANTT_HOME: ${{ github.workspace }}/target/antt
+          FORMOSA_Z3_PATH: /usr/bin/z3
+        run: sbt verifierAntt/test 'cli/testOnly *VerificationCliSuite'

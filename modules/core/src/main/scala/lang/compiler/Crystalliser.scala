@@ -7,6 +7,7 @@ import lang.model.flow.Flow.StructDef
 import lang.model.flow.OrderedFlow
 import lang.model.{AssetPaths, Block, BlockDef, BlockKind, BlockState, BuiltinDef}
 import logging.Logger
+import versioning.cas.ProofContext
 
 import java.nio.file.{Files, Path}
 import scala.concurrent.duration.DurationInt
@@ -22,7 +23,11 @@ object Crystalliser:
       core.crystallizationMiddlewares.onRunStarted(reachableBlocks)
 
       try
-        val blockResults = reachableBlocks.map(crystallizeBlock(structs, _, programDef.sources)(core))
+        val proofContext = core.verifier.map(new ProofContext(programDef, _))
+        val blockResults = reachableBlocks.map { block =>
+          val proof = proofContext.filter(_ => block.contract.clauses.nonEmpty)
+          crystallizeBlock(structs, block, programDef.sources, proof)(core)
+        }
         Result.sequence(blockResults).flatMap { blocks =>
           val blockArtifacts: Map[String, GeneratedArtifact] = blocks.map(block => block.definition.name -> block.artifact).toMap
           val blockDefs: Map[String, BlockDef] = blocks.map(block => block.definition.name -> block.definition).toMap
@@ -60,9 +65,12 @@ object Crystalliser:
       finally core.crystallizationMiddlewares.onRunFinished()
     }
 
-  private def crystallizeBlock(structs: List[StructDef], blockDef: BlockDef, sources: ProgramSources)(core: Core)(using
-      ExecutionContext
-  ): Result[Block] =
+  private def crystallizeBlock(
+      structs: List[StructDef],
+      blockDef: BlockDef,
+      sources: ProgramSources,
+      proof: Option[ProofContext]
+  )(core: Core)(using ExecutionContext): Result[Block] =
     blockDef.kind match
       case BlockKind.StaticAsset(contentType, outputPath, content) =>
         val relativePath = AssetPaths.relativePath(blockDef.name, contentType, outputPath)
@@ -72,17 +80,24 @@ object Crystalliser:
         Logger.info("crystallise", s"'${blockDef.name}' is a static asset - using literal body")
         Right(Block(blockDef.copy(state = BlockState.Crystallized), artifact))
       case _ =>
-        crystallizeFluidBlock(structs, blockDef, sources)(core)
+        crystallizeFluidBlock(structs, blockDef, sources, proof)(core)
 
-  private def crystallizeFluidBlock(structs: List[StructDef], blockDef: BlockDef, sources: ProgramSources)(core: Core)(
-      using ExecutionContext
-  ): Result[Block] =
-    core.stdlib.tryLoadBlock(blockDef, structs) match
-      case Some(bundled) =>
+  private def crystallizeFluidBlock(
+      structs: List[StructDef],
+      blockDef: BlockDef,
+      sources: ProgramSources,
+      proof: Option[ProofContext]
+  )(core: Core)(using ExecutionContext): Result[Block] =
+    val bundled = if proof.isDefined then None else core.stdlib.tryLoadBlock(blockDef, structs)
+    bundled match
+      case Some(block) =>
         core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.Bundled)
-        Right(bundled)
+        Right(block)
       case None =>
-        core.blockStorage.tryLoad(blockDef, structs) match
+        val cached = proof match
+          case Some(context) => core.blockStorage.tryLoadVerified(blockDef, structs, context)
+          case None          => core.blockStorage.tryLoad(blockDef, structs)
+        cached match
           case Some(cached) =>
             core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.CacheHit)
             Logger.info("crystallise", s"'${blockDef.name}' definition unchanged - using cached version")
@@ -90,15 +105,12 @@ object Crystalliser:
           case None =>
             core.crystallizationMiddlewares.onBlockStarted(blockDef)
             try
-              val stored = Crystalliser
-                .crystallise(blockDef, core.compiler, core.buildDir, structs)
-                .map {
-                  case Left(report) => Left(report)
-                  case Right(block) =>
-                    val report = core.crystallizationMiddlewares.blockReport(blockDef.name)
-                    Right(core.blockStorage.storeBlock(block, structs, report))
-                }
-              val done = Await.result(stored, core.timeoutSeconds.seconds)
+              val compiler = proof.fold(core.compiler)(p => core.verifiedCompiler(p.verifier))
+              val generated = crystallise(blockDef, compiler, core.buildDir, structs)
+              val done = Await.result(generated, core.timeoutSeconds.seconds).map { block =>
+                val report = core.crystallizationMiddlewares.blockReport(blockDef.name)
+                core.blockStorage.storeBlock(block, structs, report, proof)
+              }
               core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.Generated)
               done match
                 case Left(report) =>

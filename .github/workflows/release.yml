@@ -31,9 +31,13 @@ jobs:
         with:
           go-version: '1.26.x'
           cache: false
+      - name: Prepare the pinned Z3 release
+        run: |
+          ./scripts/prepare-z3.sh "$RUNNER_TEMP/z3"
+          echo "FORMOSA_Z3_PATH=$RUNNER_TEMP/z3/bin/z3" >> "$GITHUB_ENV"
       - run: sbt test
       - run: ./scripts/build-native.sh --skip-agent
-      - name: Package the compiler and private Go SDK
+      - name: Package the compiler, Go SDK and Z3
         run: |
           go_bin=$(command -v go)
           ./scripts/package-native.sh "${go_bin%/bin/go}"

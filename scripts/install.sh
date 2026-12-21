@@ -2,6 +2,11 @@
 # Install the latest release, or pass a release asset directory URL for an offline mirror.
 set -eu
 
+complete_install() {
+  [ -x "$1/bin/formosa" ] && [ -x "$1/toolchains/z3/bin/z3" ] &&
+    [ -s "$1/toolchains/z3/LICENSE.txt" ]
+}
+
 install_formosa() {
   case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) target=darwin-arm64 ;;
@@ -32,10 +37,20 @@ install_formosa() {
     exit 1
   fi
 
-  dest="$root/${actual%% *}"
+  # Leave damaged copies untouched and switch the link only after validating the replacement.
+  release="$root/${actual%% *}"
+  dest="$release"
+  attempt=0
+  while [ -d "$dest" ] && ! complete_install "$dest"; do
+    attempt=$((attempt + 1))
+    dest="$release.$attempt"
+  done
   if [ ! -d "$dest" ]; then
     tar -xzf "$archive"
-    test -x formosa/bin/formosa
+    if ! complete_install formosa; then
+      echo "Incomplete Formosa archive. Expected the compiler and bundled Z3." >&2
+      exit 1
+    fi
     mv formosa "$dest"
   fi
   ln -s "$dest/bin/formosa" formosa-link

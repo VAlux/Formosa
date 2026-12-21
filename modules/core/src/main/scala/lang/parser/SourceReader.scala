@@ -150,14 +150,16 @@ private[parser] final class SourceReader(src: String, path: String):
       declared: Option[EffectSet],
       mime: Option[String],
       directory: Option[String],
-      contract: Contract
+      contract: Contract,
+      flowClauses: List[RawClause]
   )
 
-  private val contractPattern = """@(requires|ensures)\b(.*)""".r
+  private val contractPattern = """@(requires|ensures|invariant|decreases|proof)\b(.*)""".r
 
   private def readMetadata(kind: String, name: String, inputs: List[Port], output: Port): Metadata =
     val requires = ListBuffer.empty[ContractClause]
     val ensures = ListBuffer.empty[ContractClause]
+    val flowClauses = ListBuffer.empty[RawClause]
     val literal = kind == "static asset"
     val asset = kind.endsWith("asset")
     var declared = Option.empty[EffectSet]
@@ -173,8 +175,10 @@ private[parser] final class SourceReader(src: String, path: String):
           if rest.isEmpty || !rest.head.isWhitespace then sys.error(s"Expected an expression after @$directive")
           val text = rest.trim
           val ref = source(cursor).copy(column = Some(3 + line.length - text.length))
-          if directive == "requires" then requires += ContractTypeChecker.check(text, ref, inputs, None)
-          else ensures += ContractTypeChecker.check(text, ref, inputs, Some(output.tpe))
+          if kind == "flow" then flowClauses += RawClause(directive, text, ref)
+          else if directive == "requires" then requires += ContractTypeChecker.check(text, ref, inputs, None)
+          else if directive == "ensures" then ensures += ContractTypeChecker.check(text, ref, inputs, Some(output.tpe))
+          else sys.error(s"@$directive is only supported on flows")
         case s"@effects $names" =>
           val values = checked(parse(names.trim, effects(using _)), "effects")
           declared = Some(declared.getOrElse(Set.empty) ++ values)
@@ -189,7 +193,7 @@ private[parser] final class SourceReader(src: String, path: String):
         case _ => metadata = false
       if metadata then cursor += 1
 
-    Metadata(declared, mime, directory, Contract(requires.toList, ensures.toList))
+    Metadata(declared, mime, directory, Contract(requires.toList, ensures.toList), flowClauses.toList)
 
   private def atTest: Boolean =
     lines(cursor).stripTrailing match
@@ -232,7 +236,7 @@ private[parser] final class SourceReader(src: String, path: String):
     val header = source(location)
     val literal = kind == "static asset"
     val asset = kind.endsWith("asset")
-    val Metadata(declared, mime, directory, contract) = readMetadata(kind, name, inputs, output)
+    val Metadata(declared, mime, directory, contract, clauses) = readMetadata(kind, name, inputs, output)
     val bodyStart = cursor
     val body = ListBuffer.empty[String]
     while inBody && (literal || !atTest) do
@@ -250,7 +254,7 @@ private[parser] final class SourceReader(src: String, path: String):
       case "flow" =>
         sources = sources.copy(flows = sources.flows.updated(name, header))
         flows += located(bodyStart) {
-          FlowBodyParser.parse(name, inputs, output, body.mkString("\n"), declared).copy(tests = tests, contract = contract)
+          FlowBodyParser.parse(name, inputs, output, body.mkString("\n"), declared).copy(tests = tests, clauses = clauses)
         }
       case "builtin" =>
         sources = sources.copy(builtins = sources.builtins.updated(name, header))

@@ -400,7 +400,8 @@ object FlowGoSourceGenerator:
           case OrderedValue.Recur(args) =>
             val renderedArgs = args.zip(loopCtx.bindingTypes).zipWithIndex.map { case ((arg, argType), idx) =>
               val tempName = s"${loopCtx.bindingVars(idx)}__next"
-              val decl = s"$tempName := ${renderAtom(arg, Some(argType), env)}"
+              // A short declaration would infer Go int for a literal and lose the carried width.
+              val decl = s"var $tempName ${mapType(argType)} = ${renderAtom(arg, Some(argType), env)}"
               (decl, s"${loopCtx.bindingVars(idx)} = $tempName")
             }
             renderedArgs.map(_._1) ++ renderedArgs.map(_._2) ++ List("continue")

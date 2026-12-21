@@ -1,0 +1,2 @@
+// Reuse the structural induction lemma at both word widths.
+rightIdentity = addZero v0

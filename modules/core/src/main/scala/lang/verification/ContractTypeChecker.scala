@@ -16,8 +16,9 @@ object ContractTypeChecker:
     case Atom(text: String, at: Int) extends Expr(at)
     case Unary(op: String, arg: Expr, at: Int) extends Expr(at)
     case Infix(op: Operator, left: Expr, right: Expr, at: Int) extends Expr(at)
+    case Conditional(test: Expr, yes: Expr, no: Expr, at: Int) extends Expr(at)
 
-  private val tokens = """[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+|==|!=|<=|>=|\S""".r
+  private val tokens = """[a-zA-Z_][a-zA-Z_0-9]*(?:\.[a-zA-Z_][a-zA-Z_0-9]*|\[[0-9]+\])?|[0-9]+|==|!=|<=|>=|\S""".r
   private val operators = Operator.values.map(op => op.token -> op).toMap
 
   final case class Error(message: String, source: SourceRef) extends RuntimeException(message)
@@ -32,6 +33,16 @@ object ContractTypeChecker:
     if names.contains("result") then throw Error("Contracted inputs cannot be named 'result'", source)
     if names.size != inputs.size then throw Error("Contracted inputs must have distinct names", source)
     val env = names ++ result.map("result" -> _)
+    ContractClause(expression(text, source, env, Bool, allowConditional = false), source)
+
+  private[verification] def expression(
+      text: String,
+      source: SourceRef,
+      env: Map[String, FormosaType],
+      expectedType: FormosaType,
+      allowConditional: Boolean,
+      measure: Boolean = false
+  ): Predicate =
     val stream = tokens.findAllMatchIn(text).buffered
 
     def fail(message: String, offset: Int): Nothing =
@@ -45,6 +56,13 @@ object ContractTypeChecker:
       val token = stream.next()
       val at = token.start
       var left = token.matched match
+        case "if" if allowConditional =>
+          def until(delimiter: String): Expr =
+            val value = parse(1)
+            if current != delimiter then fail(s"Expected '$delimiter'", stream.headOption.fold(text.length)(_.start))
+            stream.next()
+            value
+          Conditional(until("then"), until("else"), parse(1), at)
         case "(" =>
           val nested = parse(1)
           if current != ")" then fail("Expected ')' in contract", stream.headOption.fold(text.length)(_.start))
@@ -73,6 +91,7 @@ object ContractTypeChecker:
       case Expr.Atom(n, _) if n.head.isDigit        => None
       case Expr.Atom(name, at)                      => Some(reference(name, at))
       case Expr.Unary("-", arg, _)                  => hint(arg)
+      case Expr.Conditional(_, y, n, _)             => hint(y).orElse(hint(n))
       case Expr.Infix(op, l, r, _) if op.arithmetic => hint(l).orElse(hint(r))
       case _                                        => Some(Bool)
 
@@ -80,6 +99,7 @@ object ContractTypeChecker:
       case Expr.Unary("-", Expr.Atom(n, _), _) if n.head.isDigit => !(-BigInt(n)).isValidInt
       case Expr.Atom(n, _) if n.head.isDigit                     => !BigInt(n).isValidInt
       case Expr.Unary(_, arg, _)                                 => needsLong(arg)
+      case Expr.Conditional(_, y, n, _)                          => needsLong(y) || needsLong(n)
       case Expr.Infix(_, l, r, _)                                => needsLong(l) || needsLong(r)
       case _                                                     => false
 
@@ -100,6 +120,8 @@ object ContractTypeChecker:
         case Expr.Unary(_, arg, at) =>
           if expected == Bool then fail("Unary minus requires an integer", at)
           Neg(typed(arg, expected))
+        case Expr.Conditional(test, yes, no, _) =>
+          Choose(typed(test, Bool), typed(yes, expected), typed(no, expected))
         case Expr.Infix(op, l, r, at) =>
           val operand = op match
             case And | Or | Implies => Bool
@@ -111,6 +133,10 @@ object ContractTypeChecker:
       if term.tpe != expected then fail(s"Expected $expected, found ${term.tpe} in contract", expr.offset)
       term
 
-    val expression = parse(1)
+    val parsed = parse(1)
     if stream.hasNext then fail(s"Unexpected '$current' in contract", stream.head.start)
-    ContractClause(typed(expression, Bool), source)
+    if measure then
+      val width = hint(parsed).getOrElse(if needsLong(parsed) then Int64 else Int32)
+      if width == Bool then fail("@decreases requires an integer measure", parsed.offset)
+      typed(parsed, width)
+    else typed(parsed, expectedType)

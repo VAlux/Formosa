@@ -16,7 +16,7 @@ private[parser] object FlowLowering:
 
   def toFlowSource(raw: RawFlow): Flow =
     val lowering = new Lowering(raw)
-    Flow(raw.name, raw.inputs, raw.output, lowering.statements, raw.tests, raw.declaredEffects, contract = raw.contract)
+    Flow(raw.name, raw.inputs, raw.output, lowering.statements, raw.tests, raw.declaredEffects)
 
   /** Encapsulates the per-flow lowering state (the running call-site index). */
   private final class Lowering(raw: RawFlow):

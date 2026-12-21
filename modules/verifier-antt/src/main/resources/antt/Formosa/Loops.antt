@@ -1,0 +1,12 @@
+from Formosa.Types use Width, zero, next
+
+-- The base and step cases establish the invariant at every finite iteration.
+pub iterate : {A : Type 0} → (A → A) → A → Width → A
+iterate step x zero = x
+iterate step x (next n) = step (iterate step x n)
+
+pub invariant : {A : Type 0} (step : A → A) (p : A → Type 0) (x : A)
+  → p x → ((y : A) → p y → p (step y)) → (n : Width) → p (iterate step x n)
+unfolding iterate
+invariant step p x base keep zero = base
+invariant step p x base keep (next n) = keep (iterate step x n) (invariant step p x base keep n)

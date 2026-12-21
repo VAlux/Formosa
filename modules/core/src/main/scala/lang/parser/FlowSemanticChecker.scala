@@ -17,9 +17,11 @@ private[parser] final class FlowSemanticChecker(
 
   /** Validate every statement of `flow` assuming the flows listed in `visibleFlows` are already defined. */
   def check(flow: Flow, visibleFlows: Set[String]): Vector[Diagnostic] =
+    val recursive = flow.contract.decreases.isDefined && flow.contract.invariants.isEmpty
+    val visible = if recursive then visibleFlows + flow.name else visibleFlows
     flow.statements.toVector.flatMap {
-      case FlowStmt.Let(FlowBinding(_, expr)) => validateExpr(expr, flow.name, visibleFlows)
-      case FlowStmt.Discard(expr)             => validateExpr(expr, flow.name, visibleFlows)
+      case FlowStmt.Let(FlowBinding(_, expr)) => validateExpr(expr, flow.name, visible)
+      case FlowStmt.Discard(expr)             => validateExpr(expr, flow.name, visible)
     }
 
   private def diag(flowName: String, message: String): Diagnostic =
@@ -68,7 +70,7 @@ private[parser] final class FlowSemanticChecker(
   private def validateCall(flowName: String, calleeName: String, visibleFlows: Set[String]): Vector[Diagnostic] =
     if calleeName.equalsIgnoreCase("Main") then
       Vector(diag(flowName, s"Flow 'Main' cannot be called from flow '$flowName'"))
-    else if calleeName == flowName && !callableSymbols.contains(calleeName) then
+    else if calleeName == flowName && !callableSymbols.contains(calleeName) && !visibleFlows.contains(flowName) then
       Vector(diag(flowName, s"Recursive calls to flow '$flowName' are unsupported"))
     else if !callableSymbols.contains(calleeName) && !visibleFlows.contains(calleeName) then
       Vector(

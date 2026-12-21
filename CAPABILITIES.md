@@ -77,30 +77,53 @@ such as `modules/backend-go/src/main/resources/formosa-backends/go/stdlib/bundle
 
 ## Optional flow verification
 
-`formosa verify file.fz [--flow Name] [--timeout seconds]` checks pure flows after parsing, import resolution and normalization. With no name it selects all resolved flows with postconditions. A focused target must have postconditions. Empty selections, invalid programs, unsupported operations, solver failures, unknown results, timeouts and counterexamples produce exit code 1. Only complete proofs produce exit code 0. The command never initializes a model client, a backend or block storage. Builds do not invoke verification.
+`formosa verify file.fz [--flow Name] [--timeout seconds] [--proofs FILE]` checks pure flows after parsing, import resolution and normalization. With no name it selects all resolved flows with postconditions. A focused target must have postconditions. Empty selections, invalid programs, unsupported operations, solver failures, unknown results, timeouts and counterexamples produce exit code 1. Only complete proofs produce exit code 0. The command needs no model settings, API keys, Go installation or generated artifacts. It can read matching local proof records and reproduce the Go source in memory. Ordinary builds skip verification.
 
 ### Contract language
 
 - Pure blocks and pure flows accept `@requires` and `@ensures` metadata before the body. Each set of clauses is a conjunction. Omitting preconditions admits all inputs.
 - Preconditions refer to inputs. Postconditions may also refer to the output as `result`. Contracted declarations cannot name an input `result`. Local bindings and the declared output label are outside the contract scope.
 - Each clause is Boolean. The grammar supports `int`, `long`, `bool`, decimal integers, `true`, `false` and parentheses. From highest to lowest precedence the operators are unary minus, `*`, binary `+` and `-`, signed ordering, `==` and `!=`, `not`, `and`, `or` and right-associative `implies`. Literals take their width from context. Mixing integer widths is an error. Arithmetic wraps at signed 32-bit or 64-bit boundaries.
-- `parse` checks contracts and displays them. Each clause retains its own source location. Contract operators are separate from executable flow syntax. Contracts do not enter prompts, tests or block artifact digests.
+- `parse` checks contracts and displays them. Each clause retains its own source location. Contract operators are separate from executable flow syntax. Ordinary generation excludes contracts from prompts and artifact digests. Verified generation includes them in the IR prompt and proof identity.
 
 ### Proof boundary
 
-Core owns typed predicates, verification conditions and symbolic execution over `OrderedFlow`. V1 handles scalar bindings, booleans, literals, equality, pure calls and conditional regions including normalized `match` and `do`. It rejects reachable loops, recursion, effects, unsupported types, assets, generated callables and blocks without postconditions. It checks preconditions for satisfiability and proves each call requirement under the current path. It verifies flows with postconditions independently before using their guarantees. Other flows are inlined after checking any requirements.
+Core owns typed predicates, verification conditions and symbolic execution over `OrderedFlow`. It handles scalar bindings, booleans, literals, equality, pure calls and conditional regions including normalized `match` and `do`. It rejects unannotated loops and recursion, effects, unsupported types, assets, generated callables and blocks without postconditions. It checks preconditions for satisfiability and proves each call requirement under the current path. It verifies flows with postconditions independently before using their guarantees. Other flows are inlined after checking any requirements.
 
-Block guarantees are assumptions. Reports list every transitively assumed block once. Consistency checks reject contradictory clauses and impossible calls, but cannot establish the existence of a valid implementation for every input. V1 leaves generated implementations and backend lowering outside the proof. See [the composition example](examples/verified-composition.fz) and [the overflow counterexample](examples/verification-overflow.fz).
+Block guarantees start as assumptions. Reports list each remaining transitive assumption once after any V2 proof replay. Consistency checks reject contradictory clauses and impossible calls, but cannot establish the existence of a valid implementation for every input. V1 leaves generated implementations and backend lowering outside the proof. See [the composition example](examples/verified-composition.fz) and [the overflow counterexample](examples/verification-overflow.fz).
 
-`modules/verifier-smt` implements the core `Verifier` interface. Its `Z3Toolchain` runs `FORMOSA_Z3_PATH` or `z3` on `PATH` with a default deadline of 10 seconds per query. The encoder uses quantifier-free bitvectors and Booleans. A property holds when the assumptions and its negation are unsatisfiable. Satisfiable queries can yield signed decimal counterexamples.
+`modules/verifier-smt` implements the core `Verifier` interface. Its `Z3Toolchain` runs a local Z3 process with a default deadline of 10 seconds per query. The encoder uses quantifier-free bitvectors and Booleans. A property holds when the assumptions and its negation are unsatisfiable. Satisfiable queries can yield signed decimal counterexamples.
+
+## Verified block generation
+
+`formosa crystallize file.fz --verified [--timeout seconds]` opts into V2 for every reachable block with contract metadata. A pure scalar signature and at least one postcondition are required. Uncontracted blocks, assets and effects retain normal generation. The flag does not prove flow contracts. Use `formosa verify file.fz` for those.
+
+- The model receives the signature, interpolated description, formal clauses and executable tests. It returns zero or more `let name: type = expression` lines and a final `return expression`. Bindings are immutable and cannot shadow inputs, earlier locals or reserved words. Only inputs and previous bindings are in scope. The output type comes from the signature.
+- Core checks this IR with the V1 expression checker, adding nested `if condition then value else value` only in implementation expressions. Both arms have the same type. Calls, effects, loops, mutation and arbitrary backend source are excluded. Each binding contributes a defining equality. The shared verification condition generator checks that preconditions are satisfiable and proves every postcondition with the implementation substituted for `result`.
+- The Go backend retries invalid IR, solver counterexamples and harness failures within the existing ten-attempt budget. Solver errors, unknown results and contradictory preconditions fail closed. Only proven candidates reach deterministic lowering and the existing GoToolchain harness. Lowering uses fresh local names and typed variables for wrapping arithmetic. Both arms of a choice are safe to evaluate because all operations are pure and total.
+- The ordinary artifact digest remains unchanged. The backend lock can also pin a separate proof digest under the artifact shard's `proofs/<digest>.json`. This record binds the canonical IR, contract, block definition, artifact reference, semantics and IR versions, verifier configuration (including Z3 executable fingerprint and timeout), and harness success. Because the IR has no calls yet, the cache conservatively includes every other resolved contract, including imports. A change to an unrelated contract can cause a cache miss.
+- Verified builds bypass bundled blocks and ordinary cache entries for contracted targets. Cache hits require the exact current evidence, a successful type check and identical regenerated backend files. Standalone flow verification also replays matching IR proofs with Z3 before removing assumptions. Missing, corrupt or stale evidence leaves the block assumed. No provider or Go tool runs during replay. The trust boundary includes lowering, Go compilation and runtime behavior.
+
+## Induction and explicit proofs (V3)
+
+- Pure flows with `@ensures` can declare a single integer `@decreases` measure for direct self-recursion outside `Main`. Core proves nonnegativity on entry, each call precondition, and a strict decrease to a nonnegative value before applying the induction hypothesis. Mutual recursion and forward calls remain unsupported. Ordinary execution does not enforce annotations or guarantee stack space.
+- An explicit final `loop` producing the output uses one or more `@invariant` clauses plus `@decreases`. Loop proof bindings have distinct names separate from inputs, output and `result`. Initialize them with scalar literals or inputs. Core checks entry, an arbitrary invariant state, all reachable back edges and each exit separately. Nested loops and combined loop and recursion proofs are unsupported.
+- Resolve flow contract references after import resolution. Supported aggregate inputs are one level of structs with scalar fields or fixed arrays of 1 to 256 scalar elements. Contract projections use literal indices. Each dynamic `int` index is bounds-checked by a proof under the current path before selection is lowered to scalar choices. Return values and verified block IR remain scalar.
+- Attach `@proof NAME` to an individual flow postcondition and pass `--proofs FILE` to use the experimental `modules/verifier-antt` checker. Core's `Verifier.route` sends these conditions to the explicit checker. Z3 handles reachability, consistency, termination, invariant checks, unmarked goals and cached block replay. Explicit proof results are never stored in the block CAS. No provider is called. A required proof cannot fall back to Z3.
+- Formosa constructs theorem statements and checks restricted terms in fresh projects with caches disabled. See the [AnTT guide](modules/verifier-antt/README.md) for pinning, kernel selection and supported proof terms. Generated executables have no proof tool dependency.
 
 ## Native distribution
 
-The Apple Silicon archive pairs a GraalVM native CLI in `bin/formosa` with a private SDK under
-`toolchains/go`. `NativeDistribution` resolves the backend directory from the real executable path,
-including when the CLI is symlinked. `GoToolchain` owns tool invocation and isolates packaged builds
-from the user's Go configuration, workspace and C compiler. JVM and standalone development builds
-continue to use tools on `PATH`. See the [packaging guide](scripts/README.md).
+The Apple Silicon archive includes the GraalVM native CLI in `bin/formosa`, a private SDK under
+`toolchains/go` and a pinned solver at `toolchains/z3/bin/z3`. `NativeDistribution` resolves both
+relative to the real executable path, including when the CLI is symlinked. `GoToolchain` isolates
+packaged builds from the user's Go configuration, workspace and C compiler.
+
+`Z3Toolchain` honors a nonempty `FORMOSA_Z3_PATH` first. Otherwise packaged builds use the private
+solver and report a damaged installation if it is missing. JVM and standalone development builds use
+`z3` on `PATH`. Bundled solver fingerprints depend on executable contents and remain stable across
+installation paths. Both flow verification and verified generation use this resolution. Generated
+applications have no solver dependency. See the [packaging guide](scripts/README.md).
 
 ## Behavioral Boundaries And Invariants
 When editing this codebase, preserve these core assumptions unless the task is explicitly changing the language/runtime contract:

@@ -35,6 +35,15 @@ object GoBackend extends LanguageBackend:
   override def compiler(client: CompletionClient, middlewares: CrystallizationMiddlewareChain): BlockCompiler =
     LLMCompiler(client, middlewares)
 
+  override def verifiedCompiler(
+      client: CompletionClient,
+      middlewares: CrystallizationMiddlewareChain,
+      verifier: _root_.lang.verification.Verifier
+  ): BlockCompiler = LLMCompiler(client, middlewares, Some(verifier))
+
+  override def lower(ir: _root_.lang.verification.BlockImplementation): GeneratedArtifact =
+    VerifiedGoLowering.lower(ir)
+
   override def linker: ProgramLinker = Linker()
 
   override def testRunner: _root_.lang.backend.BackendTestRunner = _root_.lang.compiler.TestRunner

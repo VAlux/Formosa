@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package a native compiler with a private, relocatable backend toolchain.
+# Package a native compiler with private, relocatable Go and Z3 toolchains.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,6 +24,7 @@ package="$stage/formosa"
 mkdir -p "$package/bin" "$package/toolchains"
 cp "$compiler" "$package/bin/formosa"
 cp LICENSE "$package/"
+./scripts/prepare-z3.sh "$package/toolchains/z3"
 cp -R "$go_root" "$package/toolchains/go"
 
 archive="formosa-$target.tar.gz"

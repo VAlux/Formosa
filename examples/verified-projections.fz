@@ -1,0 +1,15 @@
+struct Point
+  x: int
+  y: int
+
+flow xCoordinate(point: Point) -> value: int
+  @ensures result == point.x
+
+  value = point.x
+
+flow select(values: [int: 2], i: int) -> value: int
+  @requires i >= 0 and i < 2
+  @ensures i == 0 implies result == values[0]
+  @ensures i == 1 implies result == values[1]
+
+  value = values[i]

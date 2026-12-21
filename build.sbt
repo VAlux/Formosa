@@ -36,10 +36,16 @@ lazy val verifierSmt = project
   .settings(commonSettings)
   .settings(name := "formosa-verifier-smt")
 
+lazy val verifierAntt = project
+  .in(file("modules/verifier-antt"))
+  .dependsOn(core % "compile->compile;test->test")
+  .settings(commonSettings)
+  .settings(name := "formosa-verifier-antt")
+
 lazy val cli = project
   .in(file("modules/cli"))
   .enablePlugins(NativeImagePlugin)
-  .dependsOn(core % "compile->compile;test->test", backendGo % "compile->compile;test->test", verifierSmt)
+  .dependsOn(core % "compile->compile;test->test", backendGo % "compile->compile;test->test", verifierSmt, verifierAntt)
   .settings(commonSettings)
   .settings(
     name := "Formosa",
@@ -59,7 +65,7 @@ lazy val cli = project
       "-H:+ReportExceptionStackTraces",
       "--enable-url-protocols=http,https",
       "-H:+UnlockExperimentalVMOptions",
-      "-H:IncludeResources=stdlib/.*|formosa-backends/.*|go/.*|prompts/.*",
+      "-H:IncludeResources=stdlib/.*|formosa-backends/.*|go/.*|prompts/.*|antt/.*",
       "-H:-UnlockExperimentalVMOptions"
     ),
 
@@ -81,7 +87,7 @@ lazy val cli = project
 
 lazy val root = project
   .in(file("."))
-  .aggregate(core, backendGo, verifierSmt, cli)
+  .aggregate(core, backendGo, verifierSmt, verifierAntt, cli)
   .settings(
     publish / skip := true,
     name := "formosa-root",

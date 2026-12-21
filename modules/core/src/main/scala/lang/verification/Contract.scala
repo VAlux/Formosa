@@ -3,13 +3,21 @@ package lang.verification
 import lang.SourceRef
 import lang.model.FormosaType
 
-final case class Contract(requires: List[ContractClause] = Nil, ensures: List[ContractClause] = Nil):
-  def clauses: List[ContractClause] = requires ++ ensures
+final case class Contract(
+    requires: List[ContractClause] = Nil,
+    ensures: List[ContractClause] = Nil,
+    invariants: List[ContractClause] = Nil,
+    decreases: Option[ContractClause] = None
+):
+  def clauses: List[ContractClause] = requires ++ ensures ++ invariants ++ decreases
 
   def render: String =
-    clauses.map(c => "\n  " + c.source.snippet.getOrElse("").trim).mkString
+    clauses.flatMap(c => c.source :: c.proof.toList.map(_.source))
+      .sortBy(_.line).map(s => "\n  " + s.snippet.getOrElse("").trim).mkString
 
-final case class ContractClause(predicate: Predicate, source: SourceRef):
+final case class ProofRequest(name: String, source: SourceRef)
+
+final case class ContractClause(predicate: Predicate, source: SourceRef, proof: Option[ProofRequest] = None):
   def expression: String = source.snippet.getOrElse("").drop(source.column.getOrElse(1) - 1).trim
 
 enum Operator(val token: String, val precedence: Int):
@@ -47,3 +55,13 @@ enum Predicate(val tpe: FormosaType):
     case Not(arg)                => Not(arg.substitute(bindings))
     case Binary(op, l, r)        => Binary(op, l.substitute(bindings), r.substitute(bindings))
     case Choose(c, yes, no)      => Choose(c.substitute(bindings), yes.substitute(bindings), no.substitute(bindings))
+
+  /** Fully parenthesized source, independent of clause locations and whitespace. */
+  def canonical: String = this match
+    case Ref(name, _)       => name
+    case Number(value, _)   => value.toString
+    case Truth(value)       => value.toString
+    case Neg(arg)           => s"(-${arg.canonical})"
+    case Not(arg)           => s"(not ${arg.canonical})"
+    case Binary(op, l, r)   => s"(${l.canonical} ${op.token} ${r.canonical})"
+    case Choose(c, yes, no) => s"(if ${c.canonical} then ${yes.canonical} else ${no.canonical})"

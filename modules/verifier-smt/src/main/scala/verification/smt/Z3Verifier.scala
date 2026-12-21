@@ -1,11 +1,15 @@
 package verification.smt
 
 import lang.{DiagnosticDomain, Result}
-import lang.verification.{VerificationCondition, VerificationResult, Verifier}
+import lang.verification.{VerificationCondition, VerificationResult, ConfiguredVerifier}
 import lang.verification.VerificationResult.*
 
-final class Z3Verifier(timeoutSeconds: Int = 10, toolchain: Z3Toolchain = Z3Toolchain.system) extends Verifier:
+final class Z3Verifier(timeoutSeconds: Int = 10, toolchain: Z3Toolchain = Z3Toolchain.system)
+    extends ConfiguredVerifier:
+  def configuration: String = s"z3:qf-bv-v1:timeout=$timeoutSeconds:${toolchain.identity}"
+
   def verify(condition: VerificationCondition): Result[VerificationResult] =
+    if condition.proof.isDefined then return Right(Unsupported("explicit proof requires --proofs"))
     if timeoutSeconds <= 0 then
       return Result.failure(DiagnosticDomain.verification, "The Z3 timeout must be positive", condition.source)
 

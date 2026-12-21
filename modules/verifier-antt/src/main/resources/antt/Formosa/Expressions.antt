@@ -1,0 +1,32 @@
+from Formosa.Types use Bit, Width, Word, off, on, bit, end
+
+abbrev pub choose : {A : Type 0} → Bit → A → A → A
+choose on x y = x
+choose off x y = y
+
+abbrev pub invert : Bit → Bit
+invert b = choose b off on
+
+abbrev pub both : Bit → Bit → Bit
+both a b = choose a b off
+
+abbrev pub either : Bit → Bit → Bit
+either a b = choose a on b
+
+abbrev pub implies : Bit → Bit → Bit
+implies a b = choose a b on
+
+abbrev pub equalBit : Bit → Bit → Bit
+equalBit a b = choose a b (invert b)
+
+abbrev pub equalWord : {n : Width} → Word n → Word n → Bit
+equalWord end end = on
+equalWord (bit a x) (bit b y) = both (equalBit a b) (equalWord x y)
+
+-- Compare from low to high. Each more significant difference overrides the previous decision.
+-- At the sign bit, on is less than off.
+abbrev pub signedLess : {n : Width} → Bit → Word n → Word n → Bit
+signedLess less end end = less
+signedLess less (bit a end) (bit b end) = choose (equalBit a b) less a
+signedLess less (bit a (bit x xs)) (bit b (bit y ys)) =
+  signedLess (choose (equalBit a b) less b) (bit x xs) (bit y ys)

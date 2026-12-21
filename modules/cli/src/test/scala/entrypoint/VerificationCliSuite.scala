@@ -41,6 +41,29 @@ class VerificationCliSuite extends munit.FunSuite:
     assert(text.contains("Assumed block contracts:\n  clamp"), text)
     assert(text.contains("Generated block implementations were not checked."), text)
 
+  test("a named proof requires an explicit artifact even when Z3 can prove the formula"):
+    val (exit, text) = verify("examples/verified-explicit.fz")
+    assertEquals(exit, 1)
+    assert(text.contains("--proofs"), text)
+
+  test("explicit proofs are rechecked for each selected flow with no provider settings"):
+    assume(sys.env.contains("FORMOSA_ANTT_HOME"), "Build AnTT for end-to-end proofs")
+    requireSolver()
+    val src = "examples/verified-explicit.fz"
+    val (exit, text) = verify(src, "--proofs", "examples/verified-explicit.proof", "--timeout", "30")
+    assertEquals(exit, 0, text)
+    assert(text.contains("Verified 2 flows under 0 block assumptions."), text)
+    assert(text.contains("experimental AnTT"), text)
+    val wrong = Files.createTempFile("wrong", ".proof")
+    try
+      Files.writeString(wrong, "rightIdentity = done")
+      val (failed, diagnostic) = verify(src, "--proofs", wrong.toString, "--flow", "Main")
+      assertEquals(failed, 1)
+      assert(diagnostic.contains(wrong.toString) && !diagnostic.contains("Verified "), diagnostic)
+      assert(diagnostic.contains("rightIdentity") && diagnostic.contains("result + 0 == x"), diagnostic)
+      assert(!diagnostic.contains("declaration(s) admitted"), diagnostic)
+    finally Files.deleteIfExists(wrong)
+
   test("failed properties and call preconditions exit with signed counterexamples at the original clause"):
     requireSolver()
     val (exit, text) = verify("examples/verification-overflow.fz")

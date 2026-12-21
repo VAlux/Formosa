@@ -5,6 +5,7 @@ import lang.model.*
 import lang.model.flow.{Flow, OrderedFlow}
 import lang.model.flow.Flow.StructDef
 import lang.source.SourceTemplateEngine
+import lang.verification.{ContractTypeChecker, FlowContracts}
 
 import scala.collection.mutable.ListBuffer
 import scala.util.control.NonFatal
@@ -65,7 +66,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     val builtinMap = builtins.map(b => b.name -> b).toMap
     val generatedMap = generatedCallables.map(g => g.name -> g).toMap
 
-    val flows = lowerRawFlows()
+    val flows = lowerRawFlows(allStructMap)
     validateFlowExprs(flows, blockMap, builtinMap, generatedMap)
     val flowsWithEffects = inferFlowEffects(flows, blockMap, builtinMap)
 
@@ -272,10 +273,15 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       case _ => ()
     }
 
-  private def lowerRawFlows(): List[Flow] =
+  private def lowerRawFlows(structMap: Map[String, StructDef]): List[Flow] =
     rawFlows.flatMap { rawFlow =>
-      try Some(FlowParser.toFlowSource(rawFlow))
+      try
+        val flow = FlowParser.toFlowSource(rawFlow)
+        Some(flow.copy(contract = FlowContracts.check(flow, rawFlow.clauses, structMap)))
       catch
+        case error: ContractTypeChecker.Error =>
+          add(error.message, Some(error.source))
+          None
         case NonFatal(error) =>
           add(Option(error.getMessage).getOrElse("Invalid flow"), flowSource(rawFlow.name))
           None

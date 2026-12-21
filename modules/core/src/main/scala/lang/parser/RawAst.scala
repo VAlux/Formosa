@@ -74,6 +74,8 @@ private[lang] case class RawDeriveDef(
 ):
   def generatedNames: List[String] = encoderName :: decoderName.toList
 
+private[lang] case class RawClause(directive: String, text: String, source: SourceRef)
+
 /** Surface-level flow as parsed from .fz source, before desugaring and type validation. */
 private[lang] case class RawFlow(
     name: String,
@@ -82,7 +84,7 @@ private[lang] case class RawFlow(
     surfaceStatements: List[RawFlowSurfaceStmt],
     tests: List[CallableTest] = Nil,
     declaredEffects: Option[EffectSet] = None,
-    contract: lang.verification.Contract = lang.verification.Contract()
+    clauses: List[RawClause] = Nil
 )
 
 /** All raw definitions parsed from a single source file. No cross-definition validation has run yet. */

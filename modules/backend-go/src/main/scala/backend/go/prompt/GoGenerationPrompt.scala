@@ -162,7 +162,7 @@ object GoGenerationPrompt extends FormosaPrompt:
         case TestCompareOp.Gte => ">="
       s"${renderExpr(lhs)} $symbol ${renderExpr(rhs)}"
 
-  private def renderTest(test: CallableTest): String =
+  def renderTest(test: CallableTest): String =
     val lines = test.statements.map {
       case TestStmt.Flow(stmt)           => renderStmt(stmt, "    ")
       case TestStmt.Expect(assertion, _) => s"    expect ${renderAssertion(assertion)}"

@@ -6,7 +6,7 @@ Formosa is a programming language for building native programs from plain text. 
 
 ## Install on Apple Silicon
 
-The macOS arm64 package includes the native compiler and its own Go toolchain. You don’t need Java, sbt, Go or an API key for the quickstart.
+The macOS arm64 package includes the native compiler, a private Go SDK and Z3. You can run the quickstart and verify flows without installing additional tools or setting up a model.
 
 ```sh
 curl -fsSL https://github.com/VAlux/Formosa/releases/latest/download/install.sh | sh
@@ -111,7 +111,9 @@ Formosa asks the configured provider to implement `twice`, checks both examples,
 
 ## Verify a flow
 
-Use `formosa verify` to check whether a pure flow meets its guarantees for every input that satisfies its preconditions. Verification is optional. It needs the Z3 executable on `PATH` or an executable path in `FORMOSA_Z3_PATH`. On macOS you can install it with `brew install z3`. Verification works without Go, model configuration, API keys or generated artifacts.
+Use `formosa verify` to check whether a pure flow meets its guarantees for every input that satisfies its preconditions. The Apple Silicon package includes Z3, so you can verify local files offline without Go, model configuration, API keys or generated artifacts.
+
+Source builds use `z3` on `PATH`. On macOS you can install it with `brew install z3`. Set `FORMOSA_Z3_PATH` to an executable path to override the solver in either build.
 
 In [verified-clamp.fz](examples/verified-clamp.fz), the block promises to return a value within the supplied bounds. The flow must establish that the lower bound is at most the upper bound before it can use that promise.
 
@@ -139,7 +141,7 @@ formosa verify examples/verified-composition.fz --flow Main --timeout 30
 
 By default the command checks all flows with `@ensures` in the resolved program, including imports. Use `--flow` to select one such flow and its dependencies. The timeout defaults to 10 seconds per solver query. The command exits with code 1 if it finds a counterexample, cannot finish a proof, encounters unsupported code or has no valid target.
 
-**Read the assumptions in the report.** A proof of `Main` depends on the listed blocks meeting their contracts. Formosa checks the flow logic and basic contract consistency. Generated block implementations remain unchecked by the verifier. Keep writing executable tests for them. Contracts leave generation and cached artifacts unchanged.
+**Read the assumptions in the report.** A proof of `Main` depends on the listed blocks meeting their contracts. Formosa checks the flow logic and basic contract consistency. By default, generation leaves block contracts as assumptions. If the local cache contains matching verified implementations, Formosa rechecks them and lists each successful proof separately.
 
 Contracts support `int`, `long`, `bool`, parentheses, `+`, `-`, `*`, comparisons, `and`, `or`, `not` and `implies`. Integers wrap at 32 or 64 bits. [verification-overflow.fz](examples/verification-overflow.fz) demonstrates why adding one can make a number smaller. [verification-precondition.fz](examples/verification-precondition.fz) passes a potentially negative upper bound to `clamp`. Both examples intentionally fail.
 
@@ -149,6 +151,55 @@ formosa verify examples/verification-precondition.fz
 ```
 
 The first reports `x = 2147483647` and `result = -2147483648`. Add `@requires x < 2147483647` to its flow to exclude overflow. In the second, add `@requires limit >= 0` to the flow to establish the block precondition.
+
+### Prove termination and safe array reads
+
+In [verified-induction.fz](examples/verified-induction.fz), `countdown` calls itself with a smaller argument. Its `@decreases n` clause lets the verifier use the contract of a recursive call once it has checked the preconditions and proved that the new measure is nonnegative and strictly smaller. The proof covers every input allowed by the preconditions, subject to the two reported block assumptions. It gives no bound on the stack consumed by compiled code.
+
+The same example uses `@invariant i >= 0`, `@invariant i <= n` and `@decreases i` on a loop. Formosa checks the invariants on entry, assumes them for an arbitrary iteration, and checks their preservation and the decrease on every reachable `recur`. Each reachable `yield` must establish the flow's postconditions. This first version supports a final loop assigned to the flow output, with scalar bindings initialized from inputs or literals.
+
+Flow contracts can refer to a struct field such as `point.x` or a fixed array element such as `values[0]`. Executable reads such as `values[i]` require a proof that `0 <= i` and `i < size`. See [verified-projections.fz](examples/verified-projections.fz) for both examples.
+
+```sh
+formosa verify examples/verified-induction.fz
+formosa verify examples/verified-projections.fz
+```
+
+### Supply an explicit proof with AnTT (experimental)
+
+Place `@proof NAME` directly after a flow's `@ensures` to require an explicit proof. Formosa generates the statement from the typed flow and its assumptions. The [proof file](examples/verified-explicit.proof) supplies a term such as `rightIdentity = addZero v0`. This applies a lemma proved by induction over word bits. [The example](examples/verified-explicit.fz) checks the same lemma at 32 and 64 bits. Z3 handles the remaining automatic checks. A missing or rejected proof fails verification.
+
+From the repository root, with rustup, stable Rust and a C compiler available, build the pinned external tools once. The native distribution includes the proof library. The external checker is optional and runs only with `--proofs`.
+
+```sh
+./scripts/prepare-antt.sh
+export FORMOSA_ANTT_HOME="$PWD/target/antt"
+formosa verify examples/verified-explicit.fz --proofs examples/verified-explicit.proof
+```
+
+For a source build use `sbt "run verify examples/verified-explicit.fz --proofs examples/verified-explicit.proof"`. See the [proof guide](modules/verifier-antt/README.md) for available terms, platform differences and the trust boundary.
+
+## Verify generated blocks
+
+Use `--verified` to ask the configured model for restricted implementations of reachable contracted blocks. This build needs your usual provider settings. The native package supplies Go and Z3. Run `verify` separately to check how flows use those blocks.
+
+```sh
+formosa crystallize examples/verified-clamp.fz --verified
+formosa verify examples/verified-clamp.fz
+```
+
+For example, the model can implement `clamp` with two lines of intermediate representation (IR).
+
+```text
+let bounded: int = if x < low then low else x
+return if bounded > high then high else bounded
+```
+
+Formosa checks the types, asks Z3 to prove every postcondition under the preconditions, then translates the proven IR to Go and runs the block tests. Counterexamples include inputs and the candidate's result. The model can use them to correct its next attempt. **Keep writing tests.** A block that always returns the lower bound meets a range guarantee alone but fails the upper-bound example in [verified-clamp.fz](examples/verified-clamp.fz).
+
+Each contracted block needs at least one `@ensures` and a pure signature using only `int`, `long` and `bool`. An inconclusive proof or exhausted retries stop that block from being built. Use `--verified --timeout 30` to allow 30 seconds per solver query and use the same `--timeout 30` when verifying the flow. Blocks without contracts, assets and effects keep their usual generation paths. Omitting `--verified` preserves ordinary generation and cache behavior.
+
+With matching evidence, the second command reports `Reverified block IR: clamp.` and zero block assumptions. A missing or stale record leaves the assumption visible. Edits to any resolved contract, a different Z3 executable or a different solver timeout can invalidate evidence. **The proof covers the IR.** Go lowering, compilation and the runtime remain trusted. The report makes no claim about a previously built binary.
 
 ## Language at a glance
 
@@ -178,6 +229,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | Symptom | What to check |
 | --- | --- |
 | `go` or `gofmt` is missing | Check that the package still has `toolchains/go` beside `bin`. Source builds need Go on `PATH`. |
+| Z3 fails to start | Check `FORMOSA_Z3_PATH` first. If the installer’s copy of `toolchains/z3/bin/z3` is missing or lacks execute permission, rerun the installer. Source builds need `z3` on `PATH` or an explicit override. |
 | The model connection fails | Check `OPENAI_BASE_URL` and `OPENAI_MODEL`. For a local provider, make sure the server is running. |
 | `no pure flow tests found` | Put a named test inside a pure `flow`, as in `first.fz`. |
 | The output reflects an older edit | Run `crystallize` on the file you want to run. Programs share the executable at `.formosa/build/go/main`. |

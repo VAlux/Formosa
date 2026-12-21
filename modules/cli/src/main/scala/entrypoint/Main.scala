@@ -7,9 +7,11 @@ import lang.backend.LanguageBackend
 import lang.*
 import lang.compiler.Crystalliser
 import lang.parser.Parser
-import lang.verification.ProgramVerifier
+import lang.verification.{ProgramVerifier, Verifier}
+import _root_.verification.antt.AnttVerifier
 import _root_.verification.smt.Z3Verifier
 import logging.Logger
+import versioning.cas.{BlockStorage, CasRepository, ProofContext}
 
 import java.nio.file.{Files, Path, Paths}
 import scala.concurrent.ExecutionContext
@@ -34,26 +36,36 @@ object Main:
   def run(args: Array[String]): ExitCode =
     run(args, () => FormosaConfig.load(Paths.get(".formosa")))
 
-  private[entrypoint] def run(args: Array[String], loadSettings: () => FormosaConfig.Settings): ExitCode =
+  private[entrypoint] def run(
+      args: Array[String],
+      loadSettings: () => FormosaConfig.Settings,
+      baseDir: Path = Paths.get(".formosa")
+  ): ExitCode =
     try
-      lazy val core =
+      def createCore(solverTimeout: Option[Int]) =
         val settings = loadSettings()
         Logger.setLevel(settings.logLevel)
         Core(
           client = settings.client,
           timeoutSeconds = settings.timeoutSeconds,
           buildArtifacts = settings.buildArtifacts,
-          backend = resolveBackend(settings.backendLanguage)
+          backend = resolveBackend(settings.backendLanguage),
+          verifier = solverTimeout.map(seconds => new Z3Verifier(seconds)),
+          formosaBaseDir = baseDir
         )
 
+      lazy val core = createCore(None)
       val context = CliContext(
         runFile = RunFileCliContext((path, args) => runFile(core)(path, args)),
-        crystallize = CrystallizeCliContext(path => crystallize(core, path)),
+        crystallize = CrystallizeCliContext { (path, timeout) =>
+          if timeout.exists(_ <= 0) then Result.failure(DiagnosticDomain.verification, "--timeout must be positive")
+          else crystallize(createCore(timeout), path)
+        },
         parse = ParseCliContext { path =>
           Logger.setLevel(loadSettings().logLevel)
           parse(path)
         },
-        verify = VerifyCliContext(verify),
+        verify = VerifyCliContext(verify(baseDir)),
         test = TestCliContext(path => test(core, path)),
         bundleStdlib = BundleStdlibCliContext(() => bundleStdlib(core)())
       )
@@ -74,16 +86,33 @@ object Main:
         )
         ExitCode.ERROR
 
-  private def verify(path: Path, flow: Option[String], timeoutSeconds: Int): Result[Unit] =
+  private def verify(baseDir: Path)(
+      path: Path, flow: Option[String], timeoutSeconds: Int, proofFile: Option[Path]
+  ): Result[Unit] =
     if timeoutSeconds <= 0 then Result.failure(DiagnosticDomain.verification, "--timeout must be positive")
     else validateProgramPath(path) match
       case Left(message) => Result.failure(DiagnosticDomain.verification, message, Some(SourceRef(path.toString, 1)))
       case Right(file) =>
         println(s"Verifying $path")
+        val automatic = new Z3Verifier(timeoutSeconds)
+        val storage = BlockStorage(CasRepository(baseDir), GoBackend)
         for
           program <- Parser.parseProgramDef(file)
-          report <- ProgramVerifier.verify(program, new Z3Verifier(timeoutSeconds), flow)
+          verifier <- proofFile match
+            case None => Right(automatic)
+            case Some(file) => AnttVerifier.load(file, timeoutSeconds).map(Verifier.route(automatic, _))
+          proofs = new ProofContext(program, automatic)
+          report <- ProgramVerifier.verify(program, verifier, flow, block =>
+            storage.tryLoadVerified(block, program.structs, proofs).flatMap(_.artifact.implementation)
+          )
+          _ <-
+            val checked = report.flows.map(_.name).toSet
+            val explicit = program.flows.exists(f => checked(f.name) && f.contract.ensures.exists(_.proof.isDefined))
+            if proofFile.isDefined && !explicit then
+              Result.failure(DiagnosticDomain.verification, "No selected flow requires an explicit @proof")
+            else Right(())
         yield
+          if proofFile.isDefined then println("Checked explicit proofs with experimental AnTT.")
           report.flows.foreach { proof =>
             println(s"\n  ${proof.name}")
             proof.obligations.foreach(label => println(s"    ✓ $label"))
@@ -95,7 +124,10 @@ object Main:
           val verified = count(report.flows.size, "flow")
           val assumptions = count(report.assumedBlocks.size, "block assumption")
           println(s"\nVerified $verified under $assumptions.")
-          println("Generated block implementations were not checked.")
+          if report.verifiedBlocks.isEmpty then println("Generated block implementations were not checked.")
+          else
+            println(s"Reverified block IR: ${report.verifiedBlocks.mkString(", ")}.")
+            println("Go lowering and compilation remain trusted.")
 
   private def test(core: Core, path: Path) = {
     validateProgramPath(path) match

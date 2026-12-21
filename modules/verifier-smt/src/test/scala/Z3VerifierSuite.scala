@@ -7,6 +7,8 @@ import lang.verification.Predicate.*
 import lang.verification.VerificationResult.*
 import testsupport.TestSupport.*
 
+import java.nio.file.Files
+
 class Z3VerifierSuite extends munit.FunSuite:
   private val arg = Ref("user_supplied_name", Int32)
   private val goal = Binary(Operator.Gt, Binary(Operator.Add, arg, Number(1, Int32)), arg)
@@ -71,3 +73,26 @@ class Z3VerifierSuite extends munit.FunSuite:
     val verifier = new Z3Verifier(toolchain = Z3Toolchain.external("/nonexistent/formosa-test-z3"))
     val report = expectFailure(verifier.verify(condition))
     assert(render(report).contains("FORMOSA_Z3_PATH"))
+
+  test("development builds use PATH and explicit overrides take precedence over a package"):
+    assertEquals(lang.backend.NativeDistribution.executable("z3"), None)
+    assertEquals(Z3Toolchain.resolve(None, None).identity, Z3Toolchain.external("z3").identity)
+    val explicit = "/missing/override/z3"
+    val solver = Z3Toolchain.resolve(Some(explicit), fail("an override should skip package lookup"))
+    assertEquals(solver.identity, s"missing:$explicit")
+
+  test("bundled proof identity follows solver contents across installation paths"):
+    val dir = Files.createTempDirectory("formosa solver ")
+    val original = dir.resolve("first")
+    val relocated = dir.resolve("second")
+    try
+      Files.writeString(original, "version one")
+      assert(original.toFile.setExecutable(true))
+      val identity = Z3Toolchain.resolve(None, Some(original)).identity
+      Files.move(original, relocated)
+      assertEquals(Z3Toolchain.resolve(Some(""), Some(relocated)).identity, identity)
+      Files.writeString(relocated, "version two")
+      assertNotEquals(Z3Toolchain.resolve(None, Some(relocated)).identity, identity)
+      val missing = new Z3Verifier(toolchain = Z3Toolchain.resolve(None, Some(original)))
+      assert(render(expectFailure(missing.verify(condition))).contains("Reinstall Formosa"))
+    finally List(original, relocated, dir).foreach(Files.deleteIfExists)

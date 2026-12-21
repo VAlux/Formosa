@@ -18,9 +18,9 @@ case class CliContext(
 
 object CliContext:
   case class RunFileCliContext(run: (path: Path, flowArgs: List[String]) => Result[Unit])
-  case class CrystallizeCliContext(path: Path => Result[Unit])
+  case class CrystallizeCliContext(run: (Path, Option[Int]) => Result[Unit])
   case class ParseCliContext(path: Path => Result[Unit])
-  case class VerifyCliContext(run: (Path, Option[String], Int) => Result[Unit])
+  case class VerifyCliContext(run: (Path, Option[String], Int, Option[Path]) => Result[Unit])
   case class TestCliContext(path: Path => Result[Unit])
   case class BundleStdlibCliContext(run: () => Result[Unit])
 
@@ -33,11 +33,14 @@ class CLI(val context: CliContext):
       file.map(context.parse.path)
     }
 
+  private val solverTimeout =
+    Opts.option[Int]("timeout", help = "Seconds per solver query (default 10)").withDefault(10)
+
   private val verifyCommand: Command[Result[Unit]] =
-    Command("verify", "Prove pure flow contracts with Z3") {
+    Command("verify", "Prove pure flow contracts with Z3 and optional explicit proofs") {
       val flow = Opts.option[String]("flow", help = "Verify a single flow and its dependencies").orNone
-      val timeout = Opts.option[Int]("timeout", help = "Seconds per solver query (default 10)").withDefault(10)
-      (file, flow, timeout).mapN(context.verify.run)
+      val proofs = Opts.option[Path]("proofs", help = "Check named @proof terms with experimental AnTT").orNone
+      (file, flow, solverTimeout, proofs).mapN(context.verify.run)
     }
 
   private val flowArgs = Opts.arguments[String]("value").orEmpty
@@ -48,7 +51,9 @@ class CLI(val context: CliContext):
 
   private val crystallizeCmd: Command[Result[Unit]] =
     Command("crystallize", "Compile blocks via LLM + selected backend and link into an executable artifact") {
-      file.map(context.crystallize.path)
+      val verified = Opts.flag("verified", help = "Prove contracted blocks with Z3 before lowering")
+      val verification = (verified, solverTimeout).mapN((_, seconds) => seconds).orNone
+      (file, verification).mapN(context.crystallize.run)
     }
 
   private val testCmd: Command[Result[Unit]] = Command("test", "Run callable Tests suites for the given program") {

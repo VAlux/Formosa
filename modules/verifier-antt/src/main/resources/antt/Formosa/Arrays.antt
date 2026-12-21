@@ -1,0 +1,14 @@
+from Formosa.Types use Width, zero, next
+
+pub data Index : Width → Type 0 where
+  first : {n : Width} → Index (next n)
+  later : {n : Width} → Index n → Index (next n)
+
+pub data Array (A : Type 0) : Width → Type 0 where
+  empty : Array A zero
+  push : {n : Width} → A → Array A n → Array A (next n)
+
+abbrev pub readAt : {A : Type 0} {n : Width} → Array A n → Index n → A
+readAt empty i = elim i [ ]
+readAt (push a xs) first = a
+readAt (push a xs) (later i) = readAt xs i

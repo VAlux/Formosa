@@ -14,7 +14,7 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
 final case class VersionRef(digest: String)
-final case class Snapshot(block: Block, metadata: BlockVersionMetadata, defHash: String)
+final case class Snapshot(block: Block, metadata: BlockVersionMetadata, defHash: String, proof: Option[Obj] = None)
 
 /** Content-addressed storage for crystallized blocks and their definition digests.
   *
@@ -49,16 +49,44 @@ class CasRepository(private val root: Path):
       try Files.move(tempDir, dir, StandardCopyOption.ATOMIC_MOVE)
       catch case _: FileAlreadyExistsException => () // concurrent commit; our copy is redundant
 
+    val proofId = snapshot.proof.map { evidence =>
+      val text = Obj("artifact" -> ref, "evidence" -> evidence).render()
+      val id = sha256Hex(text.getBytes("UTF-8"))
+      val proofs = Files.createDirectories(dir.resolve("proofs"))
+      Files.writeString(proofs.resolve(s"$id.json"), text)
+      id
+    }
     appendHistory(backendId, blockId, ref, snapshot)
-    pin(backendId, blockId, ref, snapshot.defHash)
+    pin(backendId, blockId, ref, snapshot.defHash, proofId)
     VersionRef(ref)
 
-  private def pin(backendId: String, blockId: String, ref: String, defHash: String): Unit =
+  private def pin(backendId: String, blockId: String, ref: String, defHash: String, proofId: Option[String]): Unit =
     val lockPath = lock(backendId)
     Files.createDirectories(lockPath.getParent)
     val json = if Files.exists(lockPath) then ujson.read(Files.readString(lockPath)) else Obj()
     json(blockId) = Obj("ref" -> ref, "defHash" -> defHash)
+    proofId.foreach(id => json(blockId)("proof") = id)
     Files.writeString(lockPath, json.render(2))
+
+  /** Resolve the artifact and proof from the same pin. Missing, stale or corrupt records are cache misses. */
+  private[cas] def verifiedEntry(
+      backendId: String,
+      blockId: String,
+      definitionHash: => String
+  ): Option[(GeneratedArtifact, ujson.Value)] =
+    scala.util.Try {
+      val pin = ujson.read(Files.readString(lock(backendId)))(blockId)
+      val id = pin("proof").str
+      require(pin("defHash").str == definitionHash)
+      val ref = pin("ref").str
+      require(ref.matches("sha256:[0-9a-f]{64}") && id.matches("[0-9a-f]{64}"))
+      val dir = shardDir(backendId, ref.stripPrefix("sha256:"))
+      val bytes = Files.readAllBytes(dir.resolve("proofs").resolve(s"$id.json"))
+      require(sha256Hex(bytes) == id)
+      val record = ujson.read(bytes)
+      require(record("artifact").str == ref)
+      readArtifact(dir) -> record("evidence")
+    }.toOption
 
   private def appendHistory(backendId: String, blockId: String, ref: String, s: Snapshot): Unit =
     val artifactBytes = s.block.artifact.files.map(_.content.getBytes("UTF-8").length).sum
@@ -150,12 +178,18 @@ class CasRepository(private val root: Path):
       .toList
       .filter(path => Files.isDirectory(path) && path.getFileName.toString == digest)
     val dir = candidates.headOption.getOrElse(throw RuntimeException(s"Missing CAS artifact: $ref"))
+    readArtifact(dir)
+
+  private def readArtifact(dir: Path): GeneratedArtifact =
     val manifest = ujson.read(Files.readString(dir.resolve("artifact.json")), false)
     val backendId = BackendId(manifest("backendId").str)
     val primaryPath = manifest("primaryPath").str
     val files = manifest("files").arr.map { file =>
       val relative = file("path").str
-      GeneratedFile(relative, Files.readString(dir.resolve("files").resolve(relative)))
+      val filesRoot = dir.resolve("files")
+      val path = filesRoot.resolve(relative).normalize()
+      require(path.startsWith(filesRoot.normalize()), "Artifact file outside the cache entry")
+      GeneratedFile(relative, Files.readString(path))
     }.toList
     GeneratedArtifact(backendId, files, primaryPath)
 

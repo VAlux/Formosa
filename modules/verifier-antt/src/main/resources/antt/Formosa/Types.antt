@@ -1,0 +1,14 @@
+-- A word is exactly n bits, least significant bit first.
+pub data Bit : Type 0 where
+  off on : Bit
+
+pub data Width : Type 0 where
+  zero : Width
+  next : Width → Width
+
+pub data Word : Width → Type 0 where
+  end : Word zero
+  bit : {n : Width} → Bit → Word n → Word (next n)
+
+abbrev pub eight : Width → Width
+eight n = next (next (next (next (next (next (next (next n)))))))
