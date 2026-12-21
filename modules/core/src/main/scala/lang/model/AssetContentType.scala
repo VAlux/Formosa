@@ -9,21 +9,14 @@ package lang.model
 sealed abstract class AssetContentType(
     val mime: String,
     val extension: String,
-    val promptResourceName: String,
-    val languageTags: Set[String]
-) derives CanEqual:
-  /** Whether the fenced-code language tag on a `StaticAsset` body matches this content type. Case- and
-    * whitespace-insensitive. An empty tag never matches; the parser surfaces a clearer diagnostic in that case.
-    */
-  def matchesLanguageTag(tag: String): Boolean =
-    val normalized = tag.trim.toLowerCase
-    normalized.nonEmpty && languageTags.contains(normalized)
+    val promptResourceName: String
+) derives CanEqual
 
 object AssetContentType:
-  case object Html extends AssetContentType("text/html", "html", "asset_html.md", Set("html"))
-  case object Css extends AssetContentType("text/css", "css", "asset_css.md", Set("css"))
+  case object Html extends AssetContentType("text/html", "html", "asset_html.md")
+  case object Css extends AssetContentType("text/css", "css", "asset_css.md")
   case object JavaScript
-      extends AssetContentType("text/javascript", "js", "asset_js.md", Set("js", "javascript"))
+      extends AssetContentType("text/javascript", "js", "asset_js.md")
 
   val all: List[AssetContentType] = List(Html, Css, JavaScript)
   val supportedMimes: List[String] = all.map(_.mime)

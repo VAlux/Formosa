@@ -35,13 +35,11 @@ class LLMCompilerSuite extends munit.FunSuite:
 
     val blockDef = unwrap(
       Parser.parseProgramDef(
-        """### add1(x: int) -> result: int
-          |Returns x plus one.
+        """block add1(x: int) -> result: int
+          |  Returns x plus one.
           |
-          |#### Tests
-          |
-          |##### adds one
-          |expect add1(1) == 2
+          |  test adds one
+          |    expect add1(1) == 2
           |""".stripMargin
       )
     ).blocks
@@ -87,16 +85,14 @@ class LLMCompilerSuite extends munit.FunSuite:
     Logger.setLevel(Logger.Level.Error)
 
     val parsed = unwrap(Parser.parseProgramDef(
-      """## Struct: TodoDomIds
-        |- taskInput: string
+      """struct TodoDomIds
+        |  taskInput: string
         |
-        |### renderTodoShell(ids: TodoDomIds) -> body: string
-        |Returns the literal ok string.
+        |block renderTodoShell(ids: TodoDomIds) -> body: string
+        |  Returns the literal ok string.
         |
-        |#### Tests
-        |
-        |##### returns ok
-        |expect renderTodoShell(ids={"taskInput":"task-input"}) == "ok"
+        |  test returns ok
+        |    expect renderTodoShell(ids={"taskInput":"task-input"}) == "ok"
         |""".stripMargin
     ))
     val blockDef = parsed.blocks.headOption.getOrElse(fail("expected parsed block"))
@@ -131,12 +127,12 @@ class LLMCompilerSuite extends munit.FunSuite:
 
   test("shared type boilerplate stripper removes repeated Go type definitions after package/import boilerplate"):
     val parsed = unwrap(Parser.parseProgramDef(
-      """## Struct: FlightStatuses
-        |- scheduled: string
-        |- delayed: string
+      """struct FlightStatuses
+        |  scheduled: string
+        |  delayed: string
         |
-        |## Struct: AppText
-        |- appName: string
+        |struct AppText
+        |  appName: string
         |""".stripMargin
     ))
     val typeDefs = GoSourceTemplateEngine.renderTypeDefinitions(parsed.structs)
@@ -169,16 +165,14 @@ class LLMCompilerSuite extends munit.FunSuite:
     Logger.setLevel(Logger.Level.Error)
 
     val parsed = unwrap(Parser.parseProgramDef(
-      """## Struct: TodoDomIds
-        |- taskInput: string
+      """struct TodoDomIds
+        |  taskInput: string
         |
-        |### renderTodoShell(ids: TodoDomIds) -> body: string
-        |Returns the literal ok string.
+        |block renderTodoShell(ids: TodoDomIds) -> body: string
+        |  Returns the literal ok string.
         |
-        |#### Tests
-        |
-        |##### returns ok
-        |expect renderTodoShell(ids={"taskInput":"task-input"}) == "ok"
+        |  test returns ok
+        |    expect renderTodoShell(ids={"taskInput":"task-input"}) == "ok"
         |""".stripMargin
     ))
     val blockDef = parsed.blocks.headOption.getOrElse(fail("expected parsed block"))

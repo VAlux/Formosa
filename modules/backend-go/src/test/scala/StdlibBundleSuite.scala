@@ -8,12 +8,12 @@ class StdlibBundleSuite extends munit.FunSuite:
 
   test("loads bundled stdlib source"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-source-")
-    val main = tempDir.resolve("main.md")
+    val main = tempDir.resolve("main.fz")
     Files.writeString(
       main,
-      """@import std/foundation.md
-        |### Flow: Main(n: int) -> result: int
-        |result = clamp(n, 0, 10)
+      """@import std/foundation.fz
+        |flow Main(n: int) -> result: int
+        |  result = clamp(n, 0, 10)
         |""".stripMargin
     )
 
@@ -26,8 +26,8 @@ class StdlibBundleSuite extends munit.FunSuite:
 
   test("loads bundled stdlib crystallized block artifact"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-bundle-")
-    val main = tempDir.resolve("main.md")
-    Files.writeString(main, "@import std/foundation.md\n### Flow: Main(n: int) -> result: int\nresult = inc(n)\n")
+    val main = tempDir.resolve("main.fz")
+    Files.writeString(main, "@import std/foundation.fz\nflow Main(n: int) -> result: int\n  result = inc(n)\n")
 
     val program = unwrap(ImportResolver.load(main))
     val blockDef = program.blocks.find(_.name == "inc").getOrElse(fail("expected stdlib inc block"))
@@ -38,10 +38,10 @@ class StdlibBundleSuite extends munit.FunSuite:
 
   test("loads bundled stdlib artifact for nested foundation module"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-string-bundle-")
-    val main = tempDir.resolve("main.md")
+    val main = tempDir.resolve("main.fz")
     Files.writeString(
       main,
-      "@import std/foundation.md\n### Flow: Main() -> result: bool\nresult = eqString(\"a\", \"a\")\n"
+      "@import std/foundation.fz\nflow Main() -> result: bool\n  result = eqString(\"a\", \"a\")\n"
     )
 
     val program = unwrap(ImportResolver.load(main))
@@ -53,17 +53,17 @@ class StdlibBundleSuite extends munit.FunSuite:
 
   test("loads bundled stdlib artifact when application defines unrelated structs"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-bundle-extra-structs-")
-    val main = tempDir.resolve("main.md")
+    val main = tempDir.resolve("main.fz")
     Files.writeString(
       main,
-      """@import std/foundation.md
+      """@import std/foundation.fz
         |
-        |## Struct: AppConfig
+        |struct AppConfig
         |
-        |- name: string
+        |  name: string
         |
-        |### Flow: Main() -> result: string
-        |result = concatString("a", "b")
+        |flow Main() -> result: string
+        |  result = concatString("a", "b")
         |""".stripMargin
     )
 
@@ -73,3 +73,8 @@ class StdlibBundleSuite extends munit.FunSuite:
 
     assert(loaded.nonEmpty, "expected unrelated application structs not to shadow bundled stdlib")
     assert(loaded.get.goSource.contains("left + right"))
+
+  test("the migrated add example retains its original Go definition digest"):
+    val program = unwrap(ImportResolver.load(java.nio.file.Path.of("examples/add.fz")))
+    val digest = versioning.cas.BlockDigests.defDigest(program.blocks.head, program.structs, backend.go.GoBackend)
+    assertEquals(digest, "260e7485d9f297b86af6e200bc136af84d309e712bc4badcee322adb24e872a7")

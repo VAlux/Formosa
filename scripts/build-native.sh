@@ -55,12 +55,12 @@ else
   echo "==> [2/3] Running native-image agent to capture reflection/resource config..."
   mkdir -p "$AGENT_CONFIG_DIR"
 
-  # First pass: parse — exercises config loading (YAML), CLI parsing, markdown
+  # First pass: parse — exercises config loading (YAML), CLI parsing, Formosa
   # parser, logging. Use config-output-dir to create fresh config files.
   java \
     -agentlib:native-image-agent=config-output-dir="$AGENT_CONFIG_DIR" \
     -jar "$FAT_JAR" \
-    parse examples/add.md
+    parse examples/add.fz
 
   # Second pass: help text path — ensures decline's help renderer is reachable.
   # config-merge-dir accumulates into the files written by the first pass.

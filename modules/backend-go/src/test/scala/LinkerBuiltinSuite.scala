@@ -26,7 +26,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   private def linkImportedProgram(src: String) =
     val dir = Files.createTempDirectory("formosa-linker-imported-")
-    val main = dir.resolve("main.md")
+    val main = dir.resolve("main.fz")
     Files.writeString(main, src)
     val program = unwrap(Parser.parseProgramDef(main))
     val outputDir = Files.createTempDirectory("formosa-linker-builtin-")
@@ -49,8 +49,8 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("cleans stale top-level Go files before linking"):
     val program = unwrap(Parser.parseProgramDef(
-      """### Flow: Main() -> result: int
-        |result = 1
+      """flow Main() -> result: int
+        |  result = 1
         |""".stripMargin
     ))
     val outputDir = Files.createTempDirectory("formosa-linker-stale-")
@@ -79,8 +79,8 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val outputDir = Files.createTempDirectory(Path.of("target"), "formosa-linker-relative-")
     assert(!outputDir.isAbsolute, s"test setup expected a relative output directory, got $outputDir")
     val program = unwrap(Parser.parseProgramDef(
-      """### Flow: Main() -> result: int
-        |result = 7
+      """flow Main() -> result: int
+        |  result = 7
         |""".stripMargin
     ))
 
@@ -123,12 +123,12 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links a program that uses a runtime-backed builtin"):
     val (_, result) = linkProgram(
-      """### Builtin: randomInt() -> result: int
-        |@effects random
-        |Returns a pseudo-random integer.
+      """builtin randomInt() -> result: int
+        |  @effects random
+        |  Returns a pseudo-random integer.
         |
-        |### Flow: Main() -> result: int
-        |result = randomInt()
+        |flow Main() -> result: int
+        |  result = randomInt()
         |""".stripMargin
     )
 
@@ -139,13 +139,13 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val dir = Files.createTempDirectory("formosa-web-asset-")
     Files.createDirectories(dir.resolve("web"))
     Files.writeString(dir.resolve("web/app.css"), "body { color: red; }\n")
-    val main = dir.resolve("main.md")
+    val main = dir.resolve("main.fz")
     Files.writeString(
       main,
       """@asset web/app.css as appCss
         |
-        |### Flow: Main() -> body: string
-        |body = appCss()
+        |flow Main() -> body: string
+        |  body = appCss()
         |""".stripMargin
     )
 
@@ -156,18 +156,18 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val dir = Files.createTempDirectory("formosa-web-template-")
     Files.createDirectories(dir.resolve("web"))
     Files.writeString(dir.resolve("web/index.html"), "<h1>{{ model.title }}</h1><script>seed={{ json model }}</script>")
-    val main = dir.resolve("main.md")
+    val main = dir.resolve("main.fz")
     Files.writeString(
       main,
       """@asset web/index.html as renderIndex(model: PageModel)
         |
-        |## Struct: PageModel
-        |- title: string
-        |- count: int
+        |struct PageModel
+        |  title: string
+        |  count: int
         |
-        |### Flow: Main() -> body: string
-        |model = {"title": "A & B", "count": 7}
-        |body = renderIndex(model)
+        |flow Main() -> body: string
+        |  model = {"title": "A & B", "count": 7}
+        |  body = renderIndex(model)
         |""".stripMargin
     )
 
@@ -178,17 +178,17 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links derived JSON encoder for structs"):
     val dir = Files.createTempDirectory("formosa-web-to-json-")
-    val main = dir.resolve("main.md")
+    val main = dir.resolve("main.fz")
     Files.writeString(
       main,
-      """## Struct: PageModel
-        |@derives json as pageModelToJson
-        |- title: string
-        |- count: int
+      """struct PageModel
+        |  @derives json as pageModelToJson
+        |  title: string
+        |  count: int
         |
-        |### Flow: Main() -> body: string
-        |model = {"title": "Quote \" here", "count": 7}
-        |body = pageModelToJson(model)
+        |flow Main() -> body: string
+        |  model = {"title": "Quote \" here", "count": 7}
+        |  body = pageModelToJson(model)
         |""".stripMargin
     )
 
@@ -199,22 +199,22 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links derived JSON decoder with validation"):
     val dir = Files.createTempDirectory("formosa-json-decode-")
-    val main = dir.resolve("main.md")
+    val main = dir.resolve("main.fz")
     Files.writeString(
       main,
-      """## Struct: Counts
-        |- items: [int: 2]
+      """struct Counts
+        |  items: [int: 2]
         |
-        |## Struct: PageModel
-        |@derives json as pageModelToJson, pageModelFromJson
-        |- title: string
-        |- count: int
-        |- flags: [bool: 2]
-        |- nested: Counts
+        |struct PageModel
+        |  @derives json as pageModelToJson, pageModelFromJson
+        |  title: string
+        |  count: int
+        |  flags: [bool: 2]
+        |  nested: Counts
         |
-        |### Flow: Main() -> body: string
-        |decoded = pageModelFromJson("{\"title\":\"A\",\"count\":7,\"flags\":[true,false],\"nested\":{\"items\":[3,4]},\"extra\":1}")
-        |body = if decoded.ok then pageModelToJson(decoded.value) else decoded.error
+        |flow Main() -> body: string
+        |  decoded = pageModelFromJson("{\"title\":\"A\",\"count\":7,\"flags\":[true,false],\"nested\":{\"items\":[3,4]},\"extra\":1}")
+        |  body = if decoded.ok then pageModelToJson(decoded.value) else decoded.error
         |""".stripMargin
     )
 
@@ -223,17 +223,17 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("derived JSON decoder reports shape errors"):
     val dir = Files.createTempDirectory("formosa-json-decode-error-")
-    val main = dir.resolve("main.md")
+    val main = dir.resolve("main.fz")
     Files.writeString(
       main,
-      """## Struct: PageModel
-        |@derives json as pageModelToJson, pageModelFromJson
-        |- title: string
-        |- count: int
+      """struct PageModel
+        |  @derives json as pageModelToJson, pageModelFromJson
+        |  title: string
+        |  count: int
         |
-        |### Flow: Main() -> body: string
-        |decoded = pageModelFromJson("{\"title\":\"A\"}")
-        |body = if decoded.ok then pageModelToJson(decoded.value) else decoded.error
+        |flow Main() -> body: string
+        |  decoded = pageModelFromJson("{\"title\":\"A\"}")
+        |  body = if decoded.ok then pageModelToJson(decoded.value) else decoded.error
         |""".stripMargin
     )
 
@@ -243,12 +243,12 @@ class LinkerBuiltinSuite extends munit.FunSuite:
   test("toJson is unresolved without a user-defined callable"):
     val report = expectFailure(
       Parser.parseProgramDef(
-        """## Struct: PageModel
-          |- title: string
+        """struct PageModel
+          |  title: string
           |
-          |### Flow: Main() -> body: string
-          |model = {"title": "A"}
-          |body = toJson(model)
+          |flow Main() -> body: string
+          |  model = {"title": "A"}
+          |  body = toJson(model)
           |""".stripMargin
       )
     )
@@ -257,12 +257,12 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("effect-driven unit Main runs without synthetic output"):
     val (outputDir, result) = linkProgram(
-      """### Builtin: sleepMs(ms: int) -> unit
-        |@effects time.sleep
-        |Sleeps for the requested number of milliseconds.
+      """builtin sleepMs(ms: int) -> unit
+        |  @effects time.sleep
+        |  Sleeps for the requested number of milliseconds.
         |
-        |### Flow: Main() -> unit
-        |_ = sleepMs(1)
+        |flow Main() -> unit
+        |  _ = sleepMs(1)
         |""".stripMargin
     )
 
@@ -272,13 +272,13 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs a structured loop in Main"):
     val (outputDir, result) = linkProgram(
-      """### Flow: Main() -> unit
-        |_ =
-        |  loop (i = 0):
-        |    if true then
-        |      yield unit
-        |    else
-        |      recur(i)
+      """flow Main() -> unit
+        |  _ =
+        |    loop (i = 0):
+        |      if true then
+        |        yield unit
+        |      else
+        |        recur(i)
         |""".stripMargin
     )
 
@@ -288,10 +288,10 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs mutable-looking while sugar in Main"):
     val (outputDir, result) = linkProgram(
-      """### Flow: Main() -> unit
-        |var done = false
-        |while done:
-        |  done := false
+      """flow Main() -> unit
+        |  var done = false
+        |  while done:
+        |    done := false
         |""".stripMargin
     )
 
@@ -301,12 +301,12 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs expanded terminal stdout helpers"):
     val (outputDir, result) = linkImportedProgram(
-      """@import std/runtime/terminal.md
+      """@import std/runtime/terminal.fz
         |
-        |### Flow: Main() -> unit
-        |@effects terminal.write
-        |terminalWrite("ready")
-        |printLine(" ok")
+        |flow Main() -> unit
+        |  @effects terminal.write
+        |  terminalWrite("ready")
+        |  printLine(" ok")
         |""".stripMargin
     )
 
@@ -316,11 +316,11 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs imported terminal stdout output"):
     val (outputDir, result) = linkImportedProgram(
-      """@import std/runtime/terminal.md
+      """@import std/runtime/terminal.fz
         |
-        |### Flow: Main(line: string) -> unit
-        |@effects terminal.write
-        |_ = printLine(line)
+        |flow Main(line: string) -> unit
+        |  @effects terminal.write
+        |  _ = printLine(line)
         |""".stripMargin
     )
 
@@ -330,13 +330,13 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links imported raw terminal helpers"):
     val (_, result) = linkImportedProgram(
-      """@import std/runtime/terminal.md
+      """@import std/runtime/terminal.fz
         |
-        |### Flow: Main() -> result: int
-        |@effects terminal.raw, terminal.read
-        |terminalEnableRaw()
-        |result = readKey(0)
-        |terminalRestore()
+        |flow Main() -> result: int
+        |  @effects terminal.raw, terminal.read
+        |  terminalEnableRaw()
+        |  result = readKey(0)
+        |  terminalRestore()
         |""".stripMargin
     )
 
@@ -344,17 +344,17 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs a minimal http provider sketch"):
     val (outputDir, result) = linkProgram(
-      """### Builtin: httpListen(port: int) -> server: int
-        |@effects http.listen
-        |Starts a blocking TCP listener on the given port and returns a server handle.
+      """builtin httpListen(port: int) -> server: int
+        |  @effects http.listen
+        |  Starts a blocking TCP listener on the given port and returns a server handle.
         |
-        |### Builtin: httpClose(conn: int) -> unit
-        |@effects http.close
-        |Closes a connection or server handle.
+        |builtin httpClose(conn: int) -> unit
+        |  @effects http.close
+        |  Closes a connection or server handle.
         |
-        |### Flow: Main() -> unit
-        |server = httpListen(0)
-        |_ = httpClose(server)
+        |flow Main() -> unit
+        |  server = httpListen(0)
+        |  _ = httpClose(server)
         |""".stripMargin
     )
 
@@ -364,15 +364,15 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links expanded http request helpers"):
     val (_, result) = linkImportedProgram(
-      """@import std/runtime/http.md
+      """@import std/runtime/http.fz
         |
-        |### Flow: Main(conn: int) -> unit
-        |@effects http.read, http.write
-        |body = httpBody(conn)
-        |contentType = httpHeader(conn, "content-type")
-        |httpSendText(conn, 200, body)
-        |httpSendJson(conn, 200, contentType)
-        |httpSendHtml(conn, 200, "<p>ok</p>")
+        |flow Main(conn: int) -> unit
+        |  @effects http.read, http.write
+        |  body = httpBody(conn)
+        |  contentType = httpHeader(conn, "content-type")
+        |  httpSendText(conn, 200, body)
+        |  httpSendJson(conn, 200, contentType)
+        |  httpSendHtml(conn, 200, "<p>ok</p>")
         |""".stripMargin
     )
 
@@ -380,9 +380,9 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs array literals and indexing in Main"):
     val (outputDir, result) = linkProgram(
-      """### Flow: Main() -> result: int
-        |values = [4, 5, 6]
-        |result = values[1]
+      """flow Main() -> result: int
+        |  values = [4, 5, 6]
+        |  result = values[1]
         |""".stripMargin
     )
 
@@ -392,12 +392,12 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs filesystem stat on a missing path"):
     val (outputDir, result) = linkImportedProgram(
-      """@import std/runtime/fs.md
+      """@import std/runtime/fs.fz
         |
-        |### Flow: Main(path: string) -> result: bool
-        |@effects fs.stat
-        |stat = fsStat(path)
-        |result = stat.exists
+        |flow Main(path: string) -> result: bool
+        |  @effects fs.stat
+        |  stat = fsStat(path)
+        |  result = stat.exists
         |""".stripMargin
     )
 
@@ -407,14 +407,14 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs a text filesystem roundtrip"):
     val (outputDir, result) = linkImportedProgram(
-      """@import std/runtime/fs.md
+      """@import std/runtime/fs.fz
         |
-        |### Flow: Main(path: string) -> result: string
-        |@effects fs.write, fs.append, fs.read
-        |_ = fsWriteText(path, "hello")
-        |_ = fsAppendText(path, " world")
-        |read = fsReadText(path)
-        |result = read.content
+        |flow Main(path: string) -> result: string
+        |  @effects fs.write, fs.append, fs.read
+        |  _ = fsWriteText(path, "hello")
+        |  _ = fsAppendText(path, " world")
+        |  read = fsReadText(path)
+        |  result = read.content
         |""".stripMargin
     )
 
@@ -426,17 +426,17 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs expanded filesystem operations and helper flows"):
     val (outputDir, result) = linkImportedProgram(
-      """@import std/runtime/fs.md
+      """@import std/runtime/fs.fz
         |
-        |### Flow: Main(dir: string, first: string, second: string) -> result: bool
-        |@effects fs.stat, fs.write
-        |created = fsCreateDir(dir)
-        |_ = fsWriteText(first, "hello")
-        |renamed = fsRename(first, second)
-        |isFile = fsIsFile(second)
-        |removedFile = fsRemoveFile(second)
-        |removedDir = fsRemoveDir(dir)
-        |result = created.ok and renamed.ok and isFile and removedFile.ok and removedDir.ok
+        |flow Main(dir: string, first: string, second: string) -> result: bool
+        |  @effects fs.stat, fs.write
+        |  created = fsCreateDir(dir)
+        |  _ = fsWriteText(first, "hello")
+        |  renamed = fsRename(first, second)
+        |  isFile = fsIsFile(second)
+        |  removedFile = fsRemoveFile(second)
+        |  removedDir = fsRemoveDir(dir)
+        |  result = created.ok and renamed.ok and isFile and removedFile.ok and removedDir.ok
         |""".stripMargin
     )
 
@@ -449,12 +449,12 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("returns a non-zero error code for invalid UTF-8 text reads"):
     val (outputDir, result) = linkImportedProgram(
-      """@import std/runtime/fs.md
+      """@import std/runtime/fs.fz
         |
-        |### Flow: Main(path: string) -> result: int
-        |@effects fs.read
-        |read = fsReadText(path)
-        |result = read.code
+        |flow Main(path: string) -> result: int
+        |  @effects fs.read
+        |  read = fsReadText(path)
+        |  result = read.code
         |""".stripMargin
     )
 
@@ -466,15 +466,15 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("reads, writes, and appends raw bytes through the filesystem runtime"):
     val (outputDir, result) = linkImportedProgram(
-      """@import std/runtime/fs.md
+      """@import std/runtime/fs.fz
         |
-        |### Flow: Main(src: string, dst: string) -> result: long
-        |@effects fs.read, fs.write, fs.append, fs.stat
-        |raw = fsReadBytes(src)
-        |_ = fsWriteBytes(dst, raw.content)
-        |_ = fsAppendBytes(dst, raw.content)
-        |stat = fsStat(dst)
-        |result = stat.size
+        |flow Main(src: string, dst: string) -> result: long
+        |  @effects fs.read, fs.write, fs.append, fs.stat
+        |  raw = fsReadBytes(src)
+        |  _ = fsWriteBytes(dst, raw.content)
+        |  _ = fsAppendBytes(dst, raw.content)
+        |  stat = fsStat(dst)
+        |  result = stat.size
         |""".stripMargin
     )
 
@@ -489,14 +489,14 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs expanded random and time helpers"):
     val (outputDir, result) = linkImportedProgram(
-      """@import std/runtime/random.md
-        |@import std/runtime/time.md
+      """@import std/runtime/random.fz
+        |@import std/runtime/time.fz
         |
-        |### Flow: Main() -> result: int
-        |@effects random, time.now
-        |n = randomIntBetween(3, 1)
-        |_ = nowUnixMs()
-        |result = n
+        |flow Main() -> result: int
+        |  @effects random, time.now
+        |  n = randomIntBetween(3, 1)
+        |  _ = nowUnixMs()
+        |  result = n
         |""".stripMargin
     )
 
@@ -506,12 +506,12 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
   test("links and runs process capture with stderr"):
     val (outputDir, result) = linkImportedProgram(
-      """@import std/runtime/process.md
+      """@import std/runtime/process.fz
         |
-        |### Flow: Main() -> result: string
-        |@effects process.spawn
-        |run = processRunCapture("printf err >&2")
-        |result = run.err
+        |flow Main() -> result: string
+        |  @effects process.spawn
+        |  run = processRunCapture("printf err >&2")
+        |  result = run.err
         |""".stripMargin
     )
 

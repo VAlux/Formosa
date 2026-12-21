@@ -54,9 +54,6 @@ private[lang] object RawFlowSurfaceStmt:
       extends RawFlowSurfaceStmt
   final case class While(cond: RawFlowExpr, body: List[RawFlowSurfaceStmt]) extends RawFlowSurfaceStmt
 
-/** Metadata gathered from `@effects` directives attached to a callable heading. */
-private[lang] case class RawCallableMeta(declaredEffects: Option[EffectSet] = None)
-
 /** Pre-validation asset directive description. `content` is populated by [[lang.ImportResolver]] once the asset file
   * has been read.
   */
@@ -77,7 +74,7 @@ private[lang] case class RawDeriveDef(
 ):
   def generatedNames: List[String] = encoderName :: decoderName.toList
 
-/** Surface-level flow as parsed from markdown, before desugaring and type validation. */
+/** Surface-level flow as parsed from .fz source, before desugaring and type validation. */
 private[lang] case class RawFlow(
     name: String,
     inputs: List[Port],

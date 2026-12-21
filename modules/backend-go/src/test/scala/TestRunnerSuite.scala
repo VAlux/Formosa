@@ -22,24 +22,22 @@ class TestRunnerSuite extends munit.FunSuite:
     )
 
   private def writeTempProgram(contents: String) =
-    val file = Files.createTempFile("formosa-test-runner-", ".md")
+    val file = Files.createTempFile("formosa-test-runner-", ".fz")
     Files.writeString(file, contents)
     file
 
   test("runs tests for a pure flow that is not reachable from Main"):
     val file = writeTempProgram(
-      """@import std/foundation.md
+      """@import std/foundation.fz
         |
-        |### Flow: helper(n: int) -> result: int
-        |result = clamp(add(n, 3), 0, 10)
+        |flow helper(n: int) -> result: int
+        |  result = clamp(add(n, 3), 0, 10)
         |
-        |#### Tests
+        |  test clamps after addition
+        |    expect helper(4) == 7
         |
-        |##### clamps after addition
-        |expect helper(4) == 7
-        |
-        |##### clamps upper bound
-        |expect helper(9) == 10
+        |  test clamps upper bound
+        |    expect helper(9) == 10
         |""".stripMargin
     )
     val program = unwrap(Parser.parseProgramDef(file))
@@ -47,21 +45,17 @@ class TestRunnerSuite extends munit.FunSuite:
 
   test("fails when a flow test reaches a fluid block dependency"):
     val program = unwrap(Parser.parseProgramDef(
-      """### add1(x: int) -> result: int
-        |Returns x plus one.
+      """block add1(x: int) -> result: int
+        |  Returns x plus one.
         |
-        |#### Tests
+        |  test self check
+        |    expect add1(1) == 2
         |
-        |##### self check
-        |expect add1(1) == 2
+        |flow helper(n: int) -> result: int
+        |  result = add1(n)
         |
-        |### Flow: helper(n: int) -> result: int
-        |result = add1(n)
-        |
-        |#### Tests
-        |
-        |##### depends on fluid block
-        |expect helper(1) == 2
+        |  test depends on fluid block
+        |    expect helper(1) == 2
         |""".stripMargin
     ))
 
@@ -70,18 +64,16 @@ class TestRunnerSuite extends munit.FunSuite:
 
   test("runs tests for bundled concatString when each call reuses the previous result"):
     val file = writeTempProgram(
-      """@import std/foundation.md
+      """@import std/foundation.fz
         |
-        |### Flow: helper() -> result: string
-        |step1 = concatString("form", "osa")
-        |step2 = concatString(step1, "-")
-        |step3 = concatString(step2, "lang")
-        |result = concatString("[", step3)
+        |flow helper() -> result: string
+        |  step1 = concatString("form", "osa")
+        |  step2 = concatString(step1, "-")
+        |  step3 = concatString(step2, "lang")
+        |  result = concatString("[", step3)
         |
-        |#### Tests
-        |
-        |##### reuses prior concat results safely
-        |expect helper() == "[formosa-lang"
+        |  test reuses prior concat results safely
+        |    expect helper() == "[formosa-lang"
         |""".stripMargin
     )
     val program = unwrap(Parser.parseProgramDef(file))
@@ -89,24 +81,20 @@ class TestRunnerSuite extends munit.FunSuite:
 
   test("aggregates failures across multiple tested flows"):
     val program = unwrap(Parser.parseProgramDef(
-      """### add1(x: int) -> result: int
-        |Returns x plus one.
+      """block add1(x: int) -> result: int
+        |  Returns x plus one.
         |
-        |### Flow: helperA(n: int) -> result: int
-        |result = add1(n)
+        |flow helperA(n: int) -> result: int
+        |  result = add1(n)
         |
-        |#### Tests
+        |  test helper a
+        |    expect helperA(1) == 2
         |
-        |##### helper a
-        |expect helperA(1) == 2
+        |flow helperB(n: int) -> result: int
+        |  result = add1(n)
         |
-        |### Flow: helperB(n: int) -> result: int
-        |result = add1(n)
-        |
-        |#### Tests
-        |
-        |##### helper b
-        |expect helperB(1) == 2
+        |  test helper b
+        |    expect helperB(1) == 2
         |""".stripMargin
     ))
 

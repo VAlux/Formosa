@@ -21,7 +21,7 @@ object ProgramTrace:
           DiagnosticReport.one(
             Diagnostic(
               DiagnosticDomain.compiling,
-              "No MAIN flow found — add a '### Flow: Main(...)' section"
+              "No MAIN flow found — add a 'flow Main(...)' section"
             )
           )
         )

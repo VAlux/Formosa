@@ -64,13 +64,11 @@ class TokenUsageMiddlewareSuite extends munit.FunSuite:
   test("llm compiler emits usage events for each retry"):
     val blockDef = unwrap(
       lang.parser.Parser.parseProgramDef(
-        """### add1(x: int) -> result: int
-          |Returns x plus one.
+        """block add1(x: int) -> result: int
+          |  Returns x plus one.
           |
-          |#### Tests
-          |
-          |##### adds one
-          |expect add1(1) == 2
+          |  test adds one
+          |    expect add1(1) == 2
           |""".stripMargin
       )
     ).blocks

@@ -4,112 +4,112 @@
   "blocks": [
     {
       "name": "abs",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/abs.go"
     },
     {
       "name": "add",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/add.go"
     },
     {
       "name": "between",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/between.go"
     },
     {
       "name": "clamp",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/clamp.go"
     },
     {
       "name": "concatString",
-      "module": "foundation/string.md",
+      "module": "foundation/string.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/concatString.go"
     },
     {
       "name": "dec",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/dec.go"
     },
     {
       "name": "div",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/div.go"
     },
     {
       "name": "eq",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/eq.go"
     },
     {
       "name": "eqString",
-      "module": "foundation/string.md",
+      "module": "foundation/string.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/eqString.go"
     },
     {
       "name": "gt",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/gt.go"
     },
     {
       "name": "gte",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/gte.go"
     },
     {
       "name": "inc",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/inc.go"
     },
     {
       "name": "isEmptyString",
-      "module": "foundation/string.md",
+      "module": "foundation/string.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/isEmptyString.go"
     },
     {
       "name": "lt",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/lt.go"
     },
     {
       "name": "lte",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/lte.go"
     },
     {
       "name": "max",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/max.go"
     },
     {
       "name": "min",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/min.go"
     },
     {
       "name": "mod",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/mod.go"
     },
     {
       "name": "mul",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/mul.go"
     },
     {
       "name": "neq",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/neq.go"
     },
     {
       "name": "neqString",
-      "module": "foundation/string.md",
+      "module": "foundation/string.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/neqString.go"
     },
     {
       "name": "sub",
-      "module": "foundation/int.md",
+      "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/sub.go"
     }
   ]

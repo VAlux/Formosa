@@ -1,0 +1,35 @@
+// Calculator
+
+// A calculator that evaluates arithmetic expressions with `+`, `-`, `*`, `/`, and parentheses.
+
+// ```
+// expr ──► evalExpr ──► result
+// ```
+
+block evalExpr(expr: string) -> float
+  Evaluates an arithmetic expression string that may contain floating-point literals,
+  the operators +, -, *, /, and arbitrarily nested parentheses.
+  Uses a recursive-descent parser with standard precedence (* and / bind tighter than + and -).
+  Unary minus is supported (e.g. "-(3+2)" or "-4*2").
+
+  test example 1
+    expect evalExpr(expr="1+2") == 3.0
+
+  test example 2
+    expect evalExpr(expr="2*3+4") == 10.0
+
+  test example 3
+    expect evalExpr(expr="2*(3+4)") == 14.0
+
+  test example 4
+    expect evalExpr(expr="10/(2+3)") == 2.0
+
+  test example 5
+    expect evalExpr(expr="(1+2)*(3+4)") == 21.0
+
+  test example 6
+    expect evalExpr(expr="100-4*25") == 0.0
+
+flow Main(expr: string) -> result: float
+  // Evaluates the expression string and returns the floating-point result.
+  result = evalExpr(expr)

@@ -7,7 +7,7 @@ Keep that file as the canonical shared context when language or runtime behavior
 
 ## Current Backend
 
-Formosa is a markdown-first language and compiler. Markdown programs are parsed into typed structs, blocks, builtins,
+Formosa is a plain-text language and compiler. Formosa programs are parsed into typed structs, blocks, builtins,
 generated callables, and ordered flows. Fluid blocks are crystallized by an LLM into Go functions, validated with Go
 test harnesses, cached in the CAS as `block.go`, and linked with generated Go flow/runtime sources into a native binary.
 
@@ -20,9 +20,9 @@ are emitted by `runtime/GoRuntimeLibrary.scala` using the Go standard library.
 sbt compile
 sbt test
 sbt "testOnly ParserSuite"
-sbt "run parse examples/add.md"
-sbt "run crystallize examples/add.md"
-sbt "run run examples/add.md 10 20"
+sbt "run parse examples/flow.fz"
+sbt "run crystallize examples/flow.fz"
+sbt "run run examples/flow.fz 10 20"
 sbt assembly
 ```
 
@@ -31,16 +31,12 @@ Crystallization may call configured model providers.
 
 ## Key Areas
 
-- `src/main/scala/lang/parser/` parses markdown and validates language semantics.
-- `src/main/scala/prompt/GoGenerationPrompt.scala` builds LLM prompts for Go functions.
-- `src/main/scala/lang/FormosaGoTypeMapping.scala` maps Formosa names, types, and literals to Go.
-- `src/main/scala/lang/compiler/GoToolchain.scala` wraps all Go tool execution, including `go build`, `gofmt`,
-  and validation harness execution.
-- `src/main/scala/lang/compiler/FlowGoSourceGenerator.scala` and `StructuredFlowGoGenerator.scala` emit Go flows.
-- `src/main/scala/lang/source/SourceTemplateEngine.scala` renders Go files for assets, main, flows, output, and types.
-- `src/main/scala/lang/source/serialization/GoJsonSerialization.scala` emits JSON derived callables.
-- `src/main/scala/runtime/GoRuntimeLibrary.scala` emits Go stdlib-backed runtime builtin functions.
-- `src/main/resources/stdlib/` contains importable stdlib markdown and bundled pure block `.go` artifacts.
+- `modules/core/src/main/scala/lang/parser/` reads .fz files and validates language semantics.
+- `modules/core/src/main/resources/stdlib/` contains importable .fz modules.
+- `modules/backend-go/src/main/scala/backend/go/` contains prompting, lowering and Go runtime generation.
+  Use `compiler/GoToolchain.scala` in that directory for all Go tool invocations.
+- `modules/backend-go/src/main/resources/formosa-backends/go/stdlib/bundled/` holds prebuilt stdlib sources.
+- `modules/cli/` contains CLI commands and backend registration.
 
 ## Local Execution Notes
 

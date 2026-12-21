@@ -1,0 +1,12 @@
+@import std/runtime/fs.fz
+
+// Filesystem Text Roundtrip
+
+// Writes text to a file, appends more text, then reads it back.
+
+flow Main(path: string, suffix: string) -> result: string
+  @effects fs.write, fs.append, fs.read
+  fsWriteText(path, "Hello")
+  fsAppendText(path, suffix)
+  read = fsReadText(path)
+  result = read.content

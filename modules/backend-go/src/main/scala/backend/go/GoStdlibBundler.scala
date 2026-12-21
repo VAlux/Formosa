@@ -4,7 +4,6 @@ import _root_.lang.ImportResolver
 import _root_.lang.backend.{BackendStdlib, BlockCompiler}
 import _root_.lang.compiler.Crystalliser
 import _root_.lang.model.Block
-import _root_.lang.parser.Parser
 import lang.model.flow.Flow
 import logging.Logger
 import versioning.cas.BlockStorage
@@ -13,6 +12,7 @@ import java.nio.file.{Files, Path, StandardOpenOption}
 import scala.concurrent.duration.*
 import scala.concurrent.{Await, ExecutionContext}
 import scala.jdk.CollectionConverters.*
+import scala.util.Using
 
 object GoStdlib extends BackendStdlib:
   override def tryLoadBlock(blockDef: _root_.lang.model.BlockDef, structs: List[Flow.StructDef] = Nil): Option[Block] =
@@ -36,29 +36,23 @@ final class GoStdlibBundler(
 ):
 
   def bundle(sourceDir: Path, bundledDir: Path)(using ExecutionContext): Unit =
-    val modules = Files
-      .walk(sourceDir)
-      .iterator()
-      .asScala
-      .filter(path => Files.isRegularFile(path) && path.toString.endsWith(".md"))
-      .toList
-      .sorted
+    val modules = Using.resource(Files.walk(sourceDir)) { paths =>
+      paths.iterator().asScala
+        .filter(path => Files.isRegularFile(path) && path.toString.endsWith(".fz"))
+        .toList
+        .sorted
+    }
 
     val blocks = modules.foldLeft(Map.empty[String, (String, String, Block)]) { (acc, module) =>
       val modulePath = normalizeModulePath(sourceDir.relativize(module))
-      val (_, localRaw) = Parser.parseRaw(Files.readString(module), module.toString).fold(
-        report => sys.error(report.diagnostics.map(_.message).mkString("\n")),
-        identity
-      )
       val program = ImportResolver.load(module).fold(
         report => sys.error(report.diagnostics.map(_.message).mkString("\n")),
         identity
       )
-      val blocksByName = program.blocks.map(block => block.name -> block).toMap
-
-      localRaw.blocks.foldLeft(acc) { (inner, localBlock) =>
-        val blockDef =
-          blocksByName.getOrElse(localBlock.name, sys.error(s"Missing resolved stdlib block '${localBlock.name}'"))
+      // Aggregate modules import other modules. Bundle each definition only at its source.
+      val origin = module.toAbsolutePath.normalize().toString
+      val localBlocks = program.blocks.filter(block => program.sources.blocks(block.name).path == origin)
+      localBlocks.foldLeft(acc) { (inner, blockDef) =>
         inner.get(blockDef.name) match
           case Some((_, existingSignature, existing)) =>
             val nextSignature = GoBackend.blockSignaturePayload(blockDef, program.structs)

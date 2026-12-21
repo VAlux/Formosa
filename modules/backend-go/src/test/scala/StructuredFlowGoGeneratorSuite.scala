@@ -51,19 +51,19 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders if expressions as structured Go branches"):
     val src =
-      """### add(a: int, b: int) -> int
-        |Returns sum.
-        |- add(a=1, b=2) == 3
+      """block add(a: int, b: int) -> int
+        |  Returns sum.
+        |  - add(a=1, b=2) == 3
         |
-        |### Flow: Helper(flag: bool, n: int) -> result: int
-        |result =
-        |  if flag then
-        |    do:
-        |      x = add(n, 1)
-        |      yield x
-        |  else
-        |    do:
-        |      yield 0
+        |flow Helper(flag: bool, n: int) -> result: int
+        |  result =
+        |    if flag then
+        |      do:
+        |        x = add(n, 1)
+        |        yield x
+        |    else
+        |      do:
+        |        yield 0
         |""".stripMargin
 
     val go = renderFlow(src, "Helper")
@@ -78,18 +78,18 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders discarded unit conditionals with Go branch braces on the control-flow lines"):
     val src =
-      """### noop() -> unit
-        |Does nothing.
+      """block noop() -> unit
+        |  Does nothing.
         |
-        |### Flow: Helper(flag: bool) -> unit
-        |_ =
-        |  if flag then
-        |    do:
-        |      noop()
-        |      yield unit
-        |  else
-        |    do:
-        |      yield unit
+        |flow Helper(flag: bool) -> unit
+        |  _ =
+        |    if flag then
+        |      do:
+        |        noop()
+        |        yield unit
+        |    else
+        |      do:
+        |        yield unit
         |""".stripMargin
 
     val go = renderFlow(src, "Helper")
@@ -100,20 +100,20 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders boolean combinators through nested structured branches"):
     val src =
-      """### left(flag: bool) -> bool
-        |Returns flag unchanged.
-        |- left(flag=true) == true
+      """block left(flag: bool) -> bool
+        |  Returns flag unchanged.
+        |  - left(flag=true) == true
         |
-        |### right(flag: bool) -> bool
-        |Returns flag unchanged.
-        |- right(flag=true) == true
+        |block right(flag: bool) -> bool
+        |  Returns flag unchanged.
+        |  - right(flag=true) == true
         |
-        |### other(flag: bool) -> bool
-        |Returns flag unchanged.
-        |- other(flag=true) == true
+        |block other(flag: bool) -> bool
+        |  Returns flag unchanged.
+        |  - other(flag=true) == true
         |
-        |### Flow: Helper(flag: bool) -> result: bool
-        |result = left(flag) and right(flag) or not other(flag)
+        |flow Helper(flag: bool) -> result: bool
+        |  result = left(flag) and right(flag) or not other(flag)
         |""".stripMargin
 
     val go = renderFlow(src, "Helper")
@@ -129,12 +129,12 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders string match expressions through Go equality"):
     val src =
-      """### Flow: Helper(method: string) -> result: int
-        |result =
-        |  method match
-        |    case "GET": 1
-        |    case "POST": 2
-        |    default: 0
+      """flow Helper(method: string) -> result: int
+        |  result =
+        |    method match
+        |      case "GET": 1
+        |      case "POST": 2
+        |      default: 0
         |""".stripMargin
 
     val go = renderFlow(src, "Helper")
@@ -148,11 +148,11 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("accepts numeric widening for long match scrutinees"):
     val src =
-      """### Flow: Helper(n: long) -> result: int
-        |result =
-        |  n match
-        |    case 1: 10
-        |    default: 0
+      """flow Helper(n: long) -> result: int
+        |  result =
+        |    n match
+        |      case 1: 10
+        |      default: 0
         |""".stripMargin
 
     val go = renderFlow(src, "Helper")
@@ -163,11 +163,11 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("rejects mismatched match case types during structured codegen"):
     val src =
-      """### Flow: Helper(method: string) -> result: int
-        |result =
-        |  method match
-        |    case 1: 10
-        |    default: 0
+      """flow Helper(method: string) -> result: int
+        |  result =
+        |    method match
+        |      case 1: 10
+        |      default: 0
         |""".stripMargin
 
     val err = intercept[RuntimeException](renderFlow(src, "Helper"))
@@ -175,14 +175,14 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("rejects unsupported match scrutinee types during structured codegen"):
     val src =
-      """## Struct: Route
-        |- id: int
+      """struct Route
+        |  id: int
         |
-        |### Flow: Helper(route: Route) -> result: int
-        |result =
-        |  route match
-        |    case 1: 10
-        |    default: 0
+        |flow Helper(route: Route) -> result: int
+        |  result =
+        |    route match
+        |      case 1: 10
+        |      default: 0
         |""".stripMargin
 
     val err = intercept[RuntimeException](renderFlow(src, "Helper"))
@@ -190,10 +190,10 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("rejects non-unit branches in statement-form match"):
     val src =
-      """### Flow: Helper(routeId: int) -> unit
-        |routeId match
-        |  case 1: 10
-        |  default: 20
+      """flow Helper(routeId: int) -> unit
+        |  routeId match
+        |    case 1: 10
+        |    default: 20
         |""".stripMargin
 
     val err = intercept[RuntimeException](renderFlow(src, "Helper"))
@@ -201,16 +201,16 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("rejects non-bool operands for boolean combinators during structured codegen"):
     val andSrc =
-      """### Flow: Helper(n: int, flag: bool) -> result: bool
-        |result = n and flag
+      """flow Helper(n: int, flag: bool) -> result: bool
+        |  result = n and flag
         |""".stripMargin
 
     val andErr = intercept[RuntimeException](renderFlow(andSrc, "Helper"))
     assert(andErr.getMessage.contains("If condition must be bool"))
 
     val notSrc =
-      """### Flow: Helper(n: int) -> result: bool
-        |result = not n
+      """flow Helper(n: int) -> result: bool
+        |  result = not n
         |""".stripMargin
 
     val notErr = intercept[RuntimeException](renderFlow(notSrc, "Helper"))
@@ -218,21 +218,21 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders loop expressions as structured Go loops with recur and yield control"):
     val src =
-      """### lt(a: int, b: int) -> bool
-        |Returns true if a is less than b.
-        |- lt(a=1, b=2) == true
+      """block lt(a: int, b: int) -> bool
+        |  Returns true if a is less than b.
+        |  - lt(a=1, b=2) == true
         |
-        |### add(a: int, b: int) -> int
-        |Returns sum.
-        |- add(a=1, b=2) == 3
+        |block add(a: int, b: int) -> int
+        |  Returns sum.
+        |  - add(a=1, b=2) == 3
         |
-        |### Flow: Helper(n: int) -> result: int
-        |result =
-        |  loop (i = 0, acc = 0):
-        |    if lt(i, n) then
-        |      recur(add(i, 1), add(acc, i))
-        |    else
-        |      yield acc
+        |flow Helper(n: int) -> result: int
+        |  result =
+        |    loop (i = 0, acc = 0):
+        |      if lt(i, n) then
+        |        recur(add(i, 1), add(acc, i))
+        |      else
+        |        yield acc
         |""".stripMargin
 
     val go = renderFlow(src, "Helper")
@@ -250,9 +250,9 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders array literals and indexing via Go fixed arrays"):
     val src =
-      """### Flow: Helper() -> result: int
-        |values = [4, 5, 6]
-        |result = values[1]
+      """flow Helper() -> result: int
+        |  values = [4, 5, 6]
+        |  result = values[1]
         |""".stripMargin
 
     val go = renderFlow(src, "Helper")

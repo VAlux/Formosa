@@ -6,7 +6,7 @@ import java.nio.file.{Files, Paths}
 class MainSuite extends munit.FunSuite:
 
   test("validateProgramPath returns a user-facing error for a missing program file"):
-    val missingPath = Paths.get("examples", "does-not-exist.md")
+    val missingPath = Paths.get("examples", "does-not-exist.fz")
 
     val result = Main.validateProgramPath(missingPath)
 
@@ -19,7 +19,7 @@ class MainSuite extends munit.FunSuite:
     val stderr = ByteArrayOutputStream()
     val exitCode =
       Console.withErr(PrintStream(stderr)) {
-        Main.run(Array("parse", "examples/does-not-exist.md"))
+        Main.run(Array("parse", "examples/does-not-exist.fz"))
       }
 
     val rendered = stderr.toString("UTF-8")
@@ -29,8 +29,8 @@ class MainSuite extends munit.FunSuite:
     assert(!rendered.contains("java.lang"), rendered)
 
   test("run renders a parsing diagnostic for malformed source without a stack trace"):
-    val file = Files.createTempFile("formosa-main-suite-", ".md")
-    Files.writeString(file, "### Flow: Main() -> result: int\nresult =\n")
+    val file = Files.createTempFile("formosa-main-suite-", ".fz")
+    Files.writeString(file, "flow Main() -> result: int\n  result =\n")
 
     val stderr = ByteArrayOutputStream()
     val exitCode =
@@ -43,3 +43,7 @@ class MainSuite extends munit.FunSuite:
     assert(rendered.contains("[parsing]"), rendered)
     assert(rendered.contains(file.toString), rendered)
     assert(!rendered.contains("java.lang"), rendered)
+
+  test("directs users of old program paths to the .fz migration"):
+    val error = Main.validateProgramPath(Paths.get("examples", "add.md")).left.toOption.get
+    assert(error.contains("Markdown") && error.contains(".fz"), error)

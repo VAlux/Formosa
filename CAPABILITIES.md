@@ -1,7 +1,7 @@
 # Formosa Capabilities
 
 ## Project Description
-Formosa is a markdown-first programming language and toolchain for building typed native programs with a mix of natural-language block specifications, declarative tests, explicit flow wiring, and runtime-backed builtins. A Formosa program is written as markdown, parsed into a backend-neutral typed program model, lowered by the selected backend, compiled, and linked into an executable under `.formosa/build/<backend>/main`.
+Formosa is a plain-text programming language and toolchain for building typed native programs with a mix of natural-language block specifications, declarative tests, explicit flow wiring, and runtime-backed builtins. A Formosa program is written in UTF-8 plain text (`.fz`), parsed into a backend-neutral typed program model, lowered by the selected backend, compiled, and linked into an executable under `.formosa/build/<backend>/main`.
 
 At a high level, Formosa lets users:
 
@@ -20,7 +20,7 @@ This repository contains the language parser, semantic model, flow normalization
 ## Core Mental Model For Agents
 Formosa is not a general chat app or prompt runner. It is a compiler-oriented system with a source language, typed IR, backend code generation, backend runtime emission, and a reproducible build pipeline. When changing behavior, keep the full pipeline in mind:
 
-1. Resolve imports and parse markdown source into structs, blocks, builtins, flows, and tests.
+1. Resolve imports and parse `.fz` source into structs, blocks, builtins, flows, and tests.
 2. Validate prompt interpolation, signatures, effects, types, and callable structure.
 3. Normalize expression-oriented flows into an ordered representation suitable for backend generation.
 4. Crystallize only the reachable fluid blocks from `Main`, using cached artifacts or bundled stdlib artifacts when possible.
@@ -28,6 +28,13 @@ Formosa is not a general chat app or prompt runner. It is a compiler-oriented sy
 6. Link reachable flows, crystallized blocks, and runtime-backed builtins into the native binary.
 
 Reachability from `Main` matters: crystallization, linking, and some reporting only consider the transitive callable set used by the program entrypoint.
+
+## Source syntax
+
+Use `.fz` for programs and imports. Declarations start in column one with `struct`, `block`, `effect`,
+`builtin`, `flow`, `asset` or `static asset`. Indent bodies by two spaces per level. Metadata precedes
+the body. Named `test <name>` cases follow the body at the same indentation with assertions one level
+deeper. Standalone `//` comments are allowed outside prompts and literal assets. See [README.md](README.md).
 
 ## Language Capabilities That Matter Most
 The source language currently supports these major concepts:
@@ -39,8 +46,7 @@ The source language currently supports these major concepts:
   and an optional `@path <dir>` directive; the LLM produces raw content at crystallize time, the linker writes the
   file to disk alongside the binary, and a backend-generated loader reads it at runtime
 - `StaticAsset` blocks for hand-authored browser assets that share the on-disk + loader runtime mechanic with
-  `Asset` blocks but skip the LLM. The body is a single fenced code block whose language tag must match the
-  declared `@content-type`; content is written verbatim to the same `<binary-dir>/<@path>/<name>.<ext>` location
+  `Asset` blocks but skip the LLM. The body is indented literal text. Its content is written verbatim to the same `<binary-dir>/<@path>/<name>.<ext>` location
 - `Builtin` declarations for capabilities implemented by backend runtime functions
 - file-backed web assets exposed as deterministic generated callables
 - `Flow` definitions for user-authored executable logic
@@ -71,7 +77,7 @@ such as `modules/backend-go/src/main/resources/formosa-backends/go/stdlib/bundle
 ## Behavioral Boundaries And Invariants
 When editing this codebase, preserve these core assumptions unless the task is explicitly changing the language/runtime contract:
 
-- Formosa is source-first: markdown is the canonical program representation.
+- Formosa is source-first: `.fz` is the canonical program representation.
 - Natural-language block descriptions are semantically meaningful and participate in cache invalidation.
 - Block cache keys change when signatures, descriptions, tests, or dependent struct shapes change.
 - Only reachable uncached blocks should be regenerated.
@@ -83,22 +89,20 @@ When editing this codebase, preserve these core assumptions unless the task is e
   asset filename and disk layout are deterministic (`<sanitized-name>.<extension>` under the optional `@path`
   directory). At runtime a missing asset file is a fatal error, not a recoverable condition.
 - `StaticAsset` blocks share the closed content-type registry and the on-disk layout with `Asset` blocks but never
-  invoke the LLM or the CAS; v1 requires an empty parameter list and a single fenced code block whose language
-  tag matches the declared `@content-type` (e.g. ` ```html ` for `text/html`).
+  invoke the LLM or the CAS; v1 requires an empty parameter list and an indented literal body.
 - `StaticAsset` bodies may include `${name()}` references to other asset blocks (StaticAsset or LLM `Asset`); the
   linker resolves each marker against the referenced asset's content before writing the file to disk. Resolution
   is recursive across StaticAssets, opaque for LLM `Asset` content, and rejects unknown names, non-asset targets,
   and cycles with a link-time diagnostic.
 - Flow tests are currently limited to pure flows and pure reachable dependencies in V1.
 - CLI argument parsing currently supports scalar `Main` inputs, not structs or arrays.
-- Runtime builtins use the Go standard library where available. Raw terminal mode and timed key reads are intentionally
-  not part of the stdlib surface.
+- Runtime builtins use the Go standard library where available. The terminal module includes raw mode and timed key reads.
 
 ## Agent Hints
 The most useful mental shortcuts for agents working here are:
 
-- If a change affects syntax, inspect `lang/parser/*`, `FormosaProgramModel.scala`, normalization, code generation, and tests together.
+- If a change affects syntax, inspect `lang/parser/*`, `ProgramDef.scala`, normalization, code generation, and tests together.
 - If a change affects execution semantics, inspect both `FlowNormalizer.scala` and the selected backend linker/generator path, not just the parser.
 - If a change affects generation behavior, check prompt construction, prompt interpolation, crystallization middleware, cache digests, and stdlib bundling.
-- If a change affects builtins or effects, inspect the backend runtime library, linker integration, and markdown parsing.
+- If a change affects builtins or effects, inspect the backend runtime library, linker integration, and `.fz` parsing.
 - If a change affects developer-facing behavior, remember the CLI surface is `parse`, `test`, `crystallize`, `run`, and `bundle-stdlib`.

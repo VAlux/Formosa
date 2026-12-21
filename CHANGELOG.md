@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Breaking change to Formosa source files
+
+Programs and imports now use UTF-8 `.fz` files. Lowercase declarations, indented bodies and named tests
+replace Markdown headings, bullets and fences.
+
 ## 2026-05-14
 
 ### StaticAsset inline asset references

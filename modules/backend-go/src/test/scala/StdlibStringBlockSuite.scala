@@ -9,14 +9,14 @@ class StdlibStringBlockSuite extends munit.FunSuite:
 
   private def bundledConcatStringSource(): String =
     val tempDir = Files.createTempDirectory("formosa-stdlib-concat-")
-    val main = tempDir.resolve("main.md")
+    val main = tempDir.resolve("main.fz")
 
     try
       Files.writeString(
         main,
-        """@import std/foundation.md
-          |### Flow: Main() -> result: string
-          |result = concatString("a", "b")
+        """@import std/foundation.fz
+          |flow Main() -> result: string
+          |  result = concatString("a", "b")
           |""".stripMargin
       )
 

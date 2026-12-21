@@ -43,7 +43,7 @@ class CasRepository(private val root: Path):
       Files.createDirectories(dir.getParent)
       val tempDir = dir.resolveSibling(s"${dir.getFileName}.partial")
       Files.createDirectories(tempDir)
-      Files.writeString(tempDir.resolve("block.md"), snapshot.block.definition.show())
+      Files.writeString(tempDir.resolve("block.txt"), snapshot.block.definition.show())
       writeArtifact(tempDir, snapshot.block.artifact)
       Files.writeString(tempDir.resolve("metadata.json"), snapshot.metadata.asJson.render(2))
       try Files.move(tempDir, dir, StandardCopyOption.ATOMIC_MOVE)

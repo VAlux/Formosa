@@ -1,0 +1,6 @@
+effect printGreeting(name: string)
+  @effects terminal.write
+  Prints "Hello, <name>!" followed by a newline to stdout.
+
+flow Main(name: string) -> unit
+  printGreeting(name)

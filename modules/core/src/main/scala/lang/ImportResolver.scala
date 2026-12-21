@@ -6,7 +6,7 @@ import java.nio.file.Path
 import scala.collection.mutable.ListBuffer
 import scala.util.control.NonFatal
 
-/** Loads a Formosa program from a markdown file, resolving all transitive `@import` directives into a single flat
+/** Loads a Formosa program from a .fz file, resolving all transitive `@import` directives into a single flat
   * [[ProgramDef]] that is then passed unchanged to the compilation pipeline.
   *
   * Handles:
@@ -203,7 +203,9 @@ object ImportResolver:
         )
 
   private def read(source: ImportSource, importSource: Option[SourceRef]): Result[String] =
-    try Right(source.readText())
+    try
+      if !source.displayPath.endsWith(".fz") then sys.error(Parser.extensionError(source.displayPath))
+      Right(source.readText())
     catch
       case NonFatal(error) =>
         Left(

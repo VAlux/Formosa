@@ -30,10 +30,10 @@ class ImportResolverSuite extends munit.FunSuite:
   // ---------------------------------------------------------------------------
 
   tmp.test("single file without imports loads identically to parseProgramDef") { dir =>
-    val f = write(dir, "prog.md",
-      """|### add(a: int, b: int) -> int
-         |Returns sum.
-         |- add(a=1, b=2) == 3
+    val f = write(dir, "prog.fz",
+      """|block add(a: int, b: int) -> int
+         |  Returns sum.
+         |  - add(a=1, b=2) == 3
          |""".stripMargin)
     val pd = load(f)
     assertEquals(pd.blocks.length, 1)
@@ -41,15 +41,15 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("imported block is visible to the importer's flow") { dir =>
-    write(dir, "lib.md",
-      """|### double(x: int) -> int
-         |Returns x * 2.
-         |- double(x=3) == 6
+    write(dir, "lib.fz",
+      """|block double(x: int) -> int
+         |  Returns x * 2.
+         |  - double(x=3) == 6
          |""".stripMargin)
-    val main = write(dir, "main.md",
-      """|@import lib.md
-         |### Flow: Main(n: int) -> r: int
-         |r = double(n)
+    val main = write(dir, "main.fz",
+      """|@import lib.fz
+         |flow Main(n: int) -> r: int
+         |  r = double(n)
          |""".stripMargin)
     val pd = load(main)
     assertEquals(pd.blocks.map(_.name), List("double"))
@@ -58,16 +58,16 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("imported struct is usable as a port type in importer's block") { dir =>
-    write(dir, "types.md",
-      """|## Struct: Vec2
-         |- x: double
-         |- y: double
+    write(dir, "types.fz",
+      """|struct Vec2
+         |  x: double
+         |  y: double
          |""".stripMargin)
-    val main = write(dir, "main.md",
-      """|@import types.md
-         |### norm(v: Vec2) -> double
-         |Returns the length of v.
-         |- norm(v={"x": 3.0, "y": 4.0}) == 5.0
+    val main = write(dir, "main.fz",
+      """|@import types.fz
+         |block norm(v: Vec2) -> double
+         |  Returns the length of v.
+         |  - norm(v={"x": 3.0, "y": 4.0}) == 5.0
          |""".stripMargin)
     val pd = load(main)
     assertEquals(pd.structs.map(_.name), List("Vec2"))
@@ -75,21 +75,21 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("transitive import: A imports B imports C; C's block visible in A's flow") { dir =>
-    write(dir, "c.md",
-      """|### triple(x: int) -> int
-         |Returns x * 3.
-         |- triple(x=2) == 6
+    write(dir, "c.fz",
+      """|block triple(x: int) -> int
+         |  Returns x * 3.
+         |  - triple(x=2) == 6
          |""".stripMargin)
-    write(dir, "b.md",
-      """|@import c.md
-         |### double(x: int) -> int
-         |Returns x * 2.
-         |- double(x=3) == 6
+    write(dir, "b.fz",
+      """|@import c.fz
+         |block double(x: int) -> int
+         |  Returns x * 2.
+         |  - double(x=3) == 6
          |""".stripMargin)
-    val main = write(dir, "a.md",
-      """|@import b.md
-         |### Flow: Main(n: int) -> t: int
-         |t = triple(n)
+    val main = write(dir, "a.fz",
+      """|@import b.fz
+         |flow Main(n: int) -> t: int
+         |  t = triple(n)
          |""".stripMargin)
     val pd = load(main)
     val blockNames = pd.blocks.map(_.name).toSet
@@ -98,28 +98,28 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("diamond import: shared dependency is included exactly once") { dir =>
-    write(dir, "d.md",
-      """|### base(x: int) -> int
-         |Returns x.
-         |- base(x=1) == 1
+    write(dir, "d.fz",
+      """|block base(x: int) -> int
+         |  Returns x.
+         |  - base(x=1) == 1
          |""".stripMargin)
-    write(dir, "b.md",
-      """|@import d.md
-         |### bfn(x: int) -> int
-         |Returns x + 1.
-         |- bfn(x=1) == 2
+    write(dir, "b.fz",
+      """|@import d.fz
+         |block bfn(x: int) -> int
+         |  Returns x + 1.
+         |  - bfn(x=1) == 2
          |""".stripMargin)
-    write(dir, "c.md",
-      """|@import d.md
-         |### cfn(x: int) -> int
-         |Returns x + 2.
-         |- cfn(x=1) == 3
+    write(dir, "c.fz",
+      """|@import d.fz
+         |block cfn(x: int) -> int
+         |  Returns x + 2.
+         |  - cfn(x=1) == 3
          |""".stripMargin)
-    val main = write(dir, "a.md",
-      """|@import b.md
-         |@import c.md
-         |### Flow: Main(n: int) -> r: int
-         |r = base(n)
+    val main = write(dir, "a.fz",
+      """|@import b.fz
+         |@import c.fz
+         |flow Main(n: int) -> r: int
+         |  r = base(n)
          |""".stripMargin)
     val pd = load(main)
     val baseCount = pd.blocks.count(_.name == "base")
@@ -127,18 +127,18 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("Main flow in imported file is excluded from the result") { dir =>
-    write(dir, "lib.md",
-      """|### add(a: int, b: int) -> int
-         |Returns sum.
-         |- add(a=1, b=2) == 3
+    write(dir, "lib.fz",
+      """|block add(a: int, b: int) -> int
+         |  Returns sum.
+         |  - add(a=1, b=2) == 3
          |
-         |### Flow: Main(a: int, b: int) -> int
-         |r = add(a, b)
+         |flow Main(a: int, b: int) -> int
+         |  r = add(a, b)
          |""".stripMargin)
-    val main = write(dir, "main.md",
-      """|@import lib.md
-         |### Flow: Main(x: int, y: int) -> r: int
-         |r = add(x, y)
+    val main = write(dir, "main.fz",
+      """|@import lib.fz
+         |flow Main(x: int, y: int) -> r: int
+         |  r = add(x, y)
          |""".stripMargin)
     val pd = load(main)
     // Only one Main flow — the local one
@@ -146,40 +146,40 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("circular import raises an error") { dir =>
-    write(dir, "b.md", "@import a.md\n### f(x: int) -> f: int\nDesc.\n- f(x=1) == 1\n")
-    val a = write(dir, "a.md", "@import b.md\n### g(x: int) -> g: int\nDesc.\n- g(x=1) == 1\n")
+    write(dir, "b.fz", "@import a.fz\nblock f(x: int) -> f: int\n  Desc.\n  - f(x=1) == 1\n")
+    val a = write(dir, "a.fz", "@import b.fz\nblock g(x: int) -> g: int\n  Desc.\n  - g(x=1) == 1\n")
     assert(expectFailure(ImportResolver.load(a)).diagnostics.nonEmpty)
   }
 
   tmp.test("name conflict between two imported files raises an error") { dir =>
-    write(dir, "lib1.md",
-      """|### add(a: int, b: int) -> int
-         |Returns sum.
-         |- add(a=1, b=2) == 3
+    write(dir, "lib1.fz",
+      """|block add(a: int, b: int) -> int
+         |  Returns sum.
+         |  - add(a=1, b=2) == 3
          |""".stripMargin)
-    write(dir, "lib2.md",
-      """|### add(a: int, b: int) -> int
-         |Also returns sum.
-         |- add(a=2, b=3) == 5
+    write(dir, "lib2.fz",
+      """|block add(a: int, b: int) -> int
+         |  Also returns sum.
+         |  - add(a=2, b=3) == 5
          |""".stripMargin)
-    val main = write(dir, "main.md",
-      """|@import lib1.md
-         |@import lib2.md
+    val main = write(dir, "main.fz",
+      """|@import lib1.fz
+         |@import lib2.fz
          |""".stripMargin)
     assert(expectFailure(ImportResolver.load(main)).diagnostics.nonEmpty)
   }
 
   tmp.test("name conflict between local definition and import raises an error") { dir =>
-    write(dir, "lib.md",
-      """|### add(a: int, b: int) -> int
-         |Returns sum.
-         |- add(a=1, b=2) == 3
+    write(dir, "lib.fz",
+      """|block add(a: int, b: int) -> int
+         |  Returns sum.
+         |  - add(a=1, b=2) == 3
          |""".stripMargin)
-    val main = write(dir, "main.md",
-      """|@import lib.md
-         |### add(a: int, b: int) -> add: int
-         |Also returns sum.
-         |- add(a=2, b=3) == 5
+    val main = write(dir, "main.fz",
+      """|@import lib.fz
+         |block add(a: int, b: int) -> add: int
+         |  Also returns sum.
+         |  - add(a=2, b=3) == 5
          |""".stripMargin)
     assert(expectFailure(ImportResolver.load(main)).diagnostics.nonEmpty)
   }
@@ -187,32 +187,32 @@ class ImportResolverSuite extends munit.FunSuite:
   tmp.test("import path is resolved relative to the importing file's directory") { dir =>
     val sub = dir.resolve("sub")
     Files.createDirectories(sub)
-    write(sub, "lib.md",
-      """|### inc(x: int) -> int
-         |Returns x + 1.
-         |- inc(x=1) == 2
+    write(sub, "lib.fz",
+      """|block inc(x: int) -> int
+         |  Returns x + 1.
+         |  - inc(x=1) == 2
          |""".stripMargin)
-    val main = write(dir, "main.md",
-      """|@import sub/lib.md
-         |### Flow: Main(n: int) -> r: int
-         |r = inc(n)
+    val main = write(dir, "main.fz",
+      """|@import sub/lib.fz
+         |flow Main(n: int) -> r: int
+         |  r = inc(n)
          |""".stripMargin)
     val pd = load(main)
     assertEquals(pd.blocks.map(_.name), List("inc"))
   }
 
   tmp.test("importing a non-existent file raises an error") { dir =>
-    val main = write(dir, "main.md", "@import missing.md\n")
+    val main = write(dir, "main.fz", "@import missing.fz\n")
     val report = expectFailure(ImportResolver.load(main))
     assertEquals(report.diagnostics.head.domain, DiagnosticDomain.importing)
     assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
   }
 
   tmp.test("bundled stdlib import is visible to a filesystem program") { dir =>
-    val main = write(dir, "main.md",
-      """|@import std/foundation.md
-         |### Flow: Main(n: int) -> r: bool
-         |r = between(n, 0, 10)
+    val main = write(dir, "main.fz",
+      """|@import std/foundation.fz
+         |flow Main(n: int) -> r: bool
+         |  r = between(n, 0, 10)
          |""".stripMargin)
     val pd = load(main)
     assert(pd.blocks.exists(_.name == "inc"))
@@ -222,15 +222,15 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("bundled stdlib runtime import contributes builtins") { dir =>
-    val main = write(dir, "main.md",
-      """|@import std/runtime/time.md
-         |@import std/runtime/random.md
-         |@import std/runtime/terminal.md
-         |### Flow: Main() -> result: int
-         |@effects random, time.sleep, terminal.write
-         |_ = sleepMs(1)
-         |_ = printLine("seed")
-         |result = randomInt()
+    val main = write(dir, "main.fz",
+      """|@import std/runtime/time.fz
+         |@import std/runtime/random.fz
+         |@import std/runtime/terminal.fz
+         |flow Main() -> result: int
+         |  @effects random, time.sleep, terminal.write
+         |  _ = sleepMs(1)
+         |  _ = printLine("seed")
+         |  result = randomInt()
          |""".stripMargin)
     val pd = load(main)
     assert(pd.builtins.exists(_.name == "sleepMs"))
@@ -240,11 +240,11 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("bundled aggregate runtime import contributes runtime builtins and helper flows") { dir =>
-    val main = write(dir, "main.md",
-      """|@import std/runtime.md
-         |### Flow: Main(path: string) -> result: bool
-         |@effects fs.stat
-         |result = fsExists(path)
+    val main = write(dir, "main.fz",
+      """|@import std/runtime.fz
+         |flow Main(path: string) -> result: bool
+         |  @effects fs.stat
+         |  result = fsExists(path)
          |""".stripMargin)
     val pd = load(main)
     assert(pd.builtins.exists(_.name == "httpHeader"))
@@ -255,12 +255,12 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("bundled filesystem runtime import contributes structs and builtins") { dir =>
-    val main = write(dir, "main.md",
-      """|@import std/runtime/fs.md
-         |### Flow: Main(path: string) -> result: bool
-         |@effects fs.stat
-         |stat = fsStat(path)
-         |result = stat.exists
+    val main = write(dir, "main.fz",
+      """|@import std/runtime/fs.fz
+         |flow Main(path: string) -> result: bool
+         |  @effects fs.stat
+         |  stat = fsStat(path)
+         |  result = stat.exists
          |""".stripMargin)
     val pd = load(main)
     assert(pd.structs.exists(_.name == "FsReadBytesResult"))

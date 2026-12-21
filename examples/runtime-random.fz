@@ -1,0 +1,7 @@
+@import std/runtime/time.fz
+@import std/runtime/random.fz
+
+flow Main() -> result: int
+  @effects random, time.sleep
+  sleepMs(1)
+  result = randomInt()

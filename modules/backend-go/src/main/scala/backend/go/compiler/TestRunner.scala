@@ -29,7 +29,7 @@ object TestRunner extends BackendTestRunner:
     testedFlows.foreach { rootFlow =>
       try
         if rootFlow.effectiveEffects.nonEmpty then
-          sys.error(s"Flow '${rootFlow.name}' is effectful and cannot define #### Tests in V1")
+          sys.error(s"Flow '${rootFlow.name}' is effectful and cannot define tests")
 
         val reachableFlows = mutable.LinkedHashMap.empty[String, OrderedFlow]
         val crystallizedBlocks = mutable.LinkedHashMap.empty[String, Block]

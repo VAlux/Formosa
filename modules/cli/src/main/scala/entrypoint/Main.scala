@@ -18,7 +18,8 @@ object Main:
 
   private[entrypoint] def validateProgramPath(path: Path): Either[String, Path] =
     val normalized = path.toAbsolutePath.normalize()
-    if Files.isRegularFile(normalized) then Right(normalized)
+    if !normalized.toString.endsWith(".fz") then Left(Parser.extensionError(normalized.toString))
+    else if Files.isRegularFile(normalized) then Right(normalized)
     else Left(s"Program file not found: $normalized")
 
   enum ExitCode(val value: Int):

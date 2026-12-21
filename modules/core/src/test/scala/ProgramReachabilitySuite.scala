@@ -6,31 +6,31 @@ class ProgramReachabilitySuite extends munit.FunSuite:
 
   test("collects only blocks, builtins, and flows reachable from Main"):
     val program = unwrap(Parser.parseProgramDef(
-      """### usedBlock(x: int) -> result: int
-        |Returns x + 1.
-        |- usedBlock(x=1) == 2
+      """block usedBlock(x: int) -> result: int
+        |  Returns x + 1.
+        |  - usedBlock(x=1) == 2
         |
-        |### unusedBlock(x: int) -> result: int
-        |Returns x.
-        |- unusedBlock(x=1) == 1
+        |block unusedBlock(x: int) -> result: int
+        |  Returns x.
+        |  - unusedBlock(x=1) == 1
         |
-        |### Builtin: usedBuiltin() -> result: int
-        |@effects random
-        |Returns a pseudo-random integer.
+        |builtin usedBuiltin() -> result: int
+        |  @effects random
+        |  Returns a pseudo-random integer.
         |
-        |### Builtin: unusedBuiltin() -> result: int
-        |@effects random
-        |Returns another pseudo-random integer.
+        |builtin unusedBuiltin() -> result: int
+        |  @effects random
+        |  Returns another pseudo-random integer.
         |
-        |### Flow: helper(x: int) -> result: int
-        |temp = usedBlock(x)
-        |result = usedBuiltin()
+        |flow helper(x: int) -> result: int
+        |  temp = usedBlock(x)
+        |  result = usedBuiltin()
         |
-        |### Flow: unusedHelper(x: int) -> result: int
-        |result = unusedBlock(x)
+        |flow unusedHelper(x: int) -> result: int
+        |  result = unusedBlock(x)
         |
-        |### Flow: Main(x: int) -> result: int
-        |result = helper(x)
+        |flow Main(x: int) -> result: int
+        |  result = helper(x)
         |""".stripMargin
     ))
 
@@ -42,29 +42,23 @@ class ProgramReachabilitySuite extends munit.FunSuite:
 
   test("follows ${name()} references from a reachable StaticAsset to its building blocks"):
     val program = unwrap(Parser.parseProgramDef(
-      """### StaticAsset: leaf() -> body: string
-        |@content-type text/html
+      """static asset leaf() -> body: string
+        |  @content-type text/html
         |
-        |```html
-        |<p>leaf</p>
-        |```
+        |  <p>leaf</p>
         |
-        |### StaticAsset: composer() -> body: string
-        |@content-type text/html
+        |static asset composer() -> body: string
+        |  @content-type text/html
         |
-        |```html
-        |<section>${leaf()}</section>
-        |```
+        |  <section>${leaf()}</section>
         |
-        |### StaticAsset: unreachableLeaf() -> body: string
-        |@content-type text/html
+        |static asset unreachableLeaf() -> body: string
+        |  @content-type text/html
         |
-        |```html
-        |<p>not called</p>
-        |```
+        |  <p>not called</p>
         |
-        |### Flow: Main() -> body: string
-        |body = composer()
+        |flow Main() -> body: string
+        |  body = composer()
         |""".stripMargin
     ))
 
@@ -74,16 +68,16 @@ class ProgramReachabilitySuite extends munit.FunSuite:
 
   test("captures stdlib helper flows reachable through Main"):
     val program = unwrap(Parser.parseProgramDef(
-      """### helper(x: int) -> result: int
-        |Returns x + 1.
-        |- helper(x=1) == 2
+      """block helper(x: int) -> result: int
+        |  Returns x + 1.
+        |  - helper(x=1) == 2
         |
-        |### Flow: twice(x: int) -> result: int
-        |first = helper(x)
-        |result = helper(first)
+        |flow twice(x: int) -> result: int
+        |  first = helper(x)
+        |  result = helper(first)
         |
-        |### Flow: Main(x: int) -> result: int
-        |result = twice(x)
+        |flow Main(x: int) -> result: int
+        |  result = twice(x)
         |""".stripMargin
     ))
 

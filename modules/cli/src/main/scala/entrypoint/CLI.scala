@@ -24,7 +24,7 @@ object CliContext:
 
 class CLI(val core: Core, val context: CliContext):
 
-  private val file = Opts.argument[Path](metavar = "program.md")
+  private val file = Opts.argument[Path](metavar = "program.fz")
 
   private val parseCommand: Command[Result[Unit]] =
     Command("parse", "Parse a program file and print its block/flow structure") {

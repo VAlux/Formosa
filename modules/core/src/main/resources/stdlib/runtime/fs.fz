@@ -1,0 +1,101 @@
+// Runtime Filesystem
+
+// Host-backed filesystem capabilities implemented with the Go standard library.
+
+struct FsStatResult
+  ok: bool
+  code: int
+  exists: bool
+  isFile: bool
+  isDir: bool
+  size: long
+
+struct FsReadTextResult
+  ok: bool
+  code: int
+  content: string
+
+struct FsReadBytesResult
+  ok: bool
+  code: int
+  content: bytes
+
+struct FsWriteResult
+  ok: bool
+  code: int
+  bytesWritten: long
+
+struct FsOpResult
+  ok: bool
+  code: int
+
+struct FsPathResult
+  ok: bool
+  code: int
+  path: string
+
+builtin fsStat(path: string) -> result: FsStatResult
+  @effects fs.stat
+  Returns metadata about `path`.
+  When `path` does not exist, returns `ok = true`, `exists = false`, and `code = 0`.
+
+builtin fsReadText(path: string) -> result: FsReadTextResult
+  @effects fs.read
+  Reads `path` as UTF-8 text.
+  Returns `ok = false` with a non-zero `code` when the file cannot be read or is not valid UTF-8.
+
+builtin fsWriteText(path: string, content: string) -> result: FsWriteResult
+  @effects fs.write
+  Writes `content` to `path` as UTF-8 text, replacing any existing file.
+
+builtin fsAppendText(path: string, content: string) -> result: FsWriteResult
+  @effects fs.append
+  Appends `content` to `path` as UTF-8 text, creating the file when needed.
+
+builtin fsReadBytes(path: string) -> result: FsReadBytesResult
+  @effects fs.read
+  Reads the raw bytes from `path`.
+
+builtin fsWriteBytes(path: string, content: bytes) -> result: FsWriteResult
+  @effects fs.write
+  Writes `content` to `path`, replacing any existing file.
+
+builtin fsAppendBytes(path: string, content: bytes) -> result: FsWriteResult
+  @effects fs.append
+  Appends `content` to `path`, creating the file when needed.
+
+builtin fsCurrentDir() -> result: FsPathResult
+  @effects fs.stat
+  Returns the current working directory.
+
+builtin fsCreateDir(path: string) -> result: FsOpResult
+  @effects fs.write
+  Creates one directory at `path`.
+  Returns `ok = true` when the directory already exists.
+
+builtin fsRemoveFile(path: string) -> result: FsOpResult
+  @effects fs.write
+  Removes a file at `path`.
+
+builtin fsRemoveDir(path: string) -> result: FsOpResult
+  @effects fs.write
+  Removes an empty directory at `path`.
+
+builtin fsRename(from: string, to: string) -> result: FsOpResult
+  @effects fs.write
+  Renames or moves `from` to `to`.
+
+flow fsExists(path: string) -> result: bool
+  @effects fs.stat
+  stat = fsStat(path)
+  result = stat.exists
+
+flow fsIsFile(path: string) -> result: bool
+  @effects fs.stat
+  stat = fsStat(path)
+  result = stat.exists and stat.isFile
+
+flow fsIsDir(path: string) -> result: bool
+  @effects fs.stat
+  stat = fsStat(path)
+  result = stat.exists and stat.isDir

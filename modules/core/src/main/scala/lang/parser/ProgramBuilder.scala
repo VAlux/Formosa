@@ -246,7 +246,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
         add(s"Effect block '${block.name}' must declare @effects", blockSource(block.name))
       if !block.isEffect && block.declaredEffects.exists(_.nonEmpty) then
         add(
-          s"Pure block '${block.name}' cannot declare @effects; use '### Effect:' or a future builtin instead",
+          s"Pure block '${block.name}' cannot declare @effects; use 'effect' instead",
           blockSource(block.name)
         )
       val inferredEffects =
@@ -328,7 +328,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
   ): Unit =
     blocksWithEffects.foreach { block =>
       if block.tests.nonEmpty && block.effectiveEffects.nonEmpty then
-        add(s"Block '${block.name}' is effectful and cannot define #### Tests in V1", blockSource(block.name))
+        add(s"Block '${block.name}' is effectful and cannot define tests", blockSource(block.name))
       if block.tests.nonEmpty && hasBytesInSignature(block, allStructMap) then
         add(s"Block '${block.name}' tests do not support 'bytes' in V1", blockSource(block.name))
       block.tests.foreach { test =>
@@ -350,7 +350,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
   private def validateFlowTests(flowsWithEffects: List[Flow]): Unit =
     flowsWithEffects.foreach { flow =>
       if flow.tests.nonEmpty && flow.effectiveEffects.nonEmpty then
-        add(s"Flow '${flow.name}' is effectful and cannot define #### Tests in V1", flowSource(flow.name))
+        add(s"Flow '${flow.name}' is effectful and cannot define tests", flowSource(flow.name))
     }
 
   private def validateFlowPortTypes(flowsWithEffects: List[Flow], allStructNames: Set[String]): Unit =

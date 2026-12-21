@@ -12,7 +12,7 @@ final case class Port(name: String, tpe: FormosaType)
   * `Asset(contentType, outputPath)` marks a block whose LLM output is verbatim asset content (HTML, CSS, JS, …);
   * the crystallized content is written to disk alongside the linked binary and loaded at runtime by a
   * backend-specific loader function. `StaticAsset(contentType, outputPath, content)` is the LLM-free sibling: its
-  * `content` is the literal fenced body authored inline in markdown, and it shares the runtime mechanic (file on
+  * `content` is the literal body authored inline in .fz, and it shares the runtime mechanic (file on
   * disk + loader) with `Asset`. `outputPath` is the directory (relative to the binary) where the asset file is
   * placed; an empty string means the asset sits directly next to the binary.
   */

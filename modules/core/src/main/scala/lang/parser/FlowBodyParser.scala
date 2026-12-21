@@ -26,7 +26,7 @@ private[parser] final class FlowBodyParser(name: String, lines: Vector[FlowLine]
   // ───── error reporting & line helpers ──────────────────────────────────────
 
   private def syntaxError(line: FlowLine, message: String): Nothing =
-    sys.error(s"Flow '$name' line ${line.number}: $message")
+    throw FlowSyntaxError(line.number, message)
 
   /** Returns the index of the next non-blank line whose indent exceeds `stopIndentExclusive`, or [[None]] when the
     * indent shrinks below that threshold first.
@@ -320,33 +320,35 @@ private[parser] final class FlowBodyParser(name: String, lines: Vector[FlowLine]
       if line.content.isEmpty then idx += 1
       else if line.indent < indent then return (statements, idx)
       else if line.indent != indent then syntaxError(line, s"Unexpected indentation: '${line.text}'")
-      else if line.content.startsWith("yield") then
-        if indent == 0 then syntaxError(line, "Top-level flow bodies cannot use yield")
-        else return (statements, idx)
-      else if line.content.startsWith("while ") then
-        val (stmt, after) = parseWhile(line, idx + 1)
-        statements = statements :+ stmt
-        idx = after
-      else if parseBareCallExpr(line.content).nonEmpty || isMatchHeader(line.content) then
-        val (expr, after) = parseStandaloneExpr(line, idx + 1)
-        statements = statements :+ RawFlowSurfaceStmt.Bind("_", expr)
-        idx = after
-      else if line.content.startsWith("var ") then
-        val (stmt, after) = parseMutableDecl(line, idx + 1)
-        statements = statements :+ stmt
-        idx = after
-      else if line.content.contains(":=") then
-        val (stmt, after) = parseReassignment(line, idx + 1)
-        statements = statements :+ stmt
-        idx = after
-      else if statementStart(line) then
-        val (stmt, after) = parseAssignment(line, idx + 1)
-        statements = statements :+ stmt
-        idx = after
-      else if indent == 0 then
-        if statements.nonEmpty then syntaxError(line, s"Unexpected content after flow statements started: '${line.content}'")
-        else idx += 1
-      else return (statements, idx)
+      else
+        try
+          if line.content.startsWith("yield") then
+            if indent == 0 then syntaxError(line, "Top-level flow bodies cannot use yield")
+            else return (statements, idx)
+          else if line.content.startsWith("while ") then
+            val (stmt, after) = parseWhile(line, idx + 1)
+            statements = statements :+ stmt
+            idx = after
+          else if parseBareCallExpr(line.content).nonEmpty || isMatchHeader(line.content) then
+            val (expr, after) = parseStandaloneExpr(line, idx + 1)
+            statements = statements :+ RawFlowSurfaceStmt.Bind("_", expr)
+            idx = after
+          else if line.content.startsWith("var ") then
+            val (stmt, after) = parseMutableDecl(line, idx + 1)
+            statements = statements :+ stmt
+            idx = after
+          else if line.content.contains(":=") then
+            val (stmt, after) = parseReassignment(line, idx + 1)
+            statements = statements :+ stmt
+            idx = after
+          else if statementStart(line) then
+            val (stmt, after) = parseAssignment(line, idx + 1)
+            statements = statements :+ stmt
+            idx = after
+          else syntaxError(line, s"Unexpected flow statement '${line.content}'")
+        catch
+          case error: FlowSyntaxError => throw error
+          case error: RuntimeException => syntaxError(line, error.getMessage)
 
     (statements, idx)
 
@@ -364,5 +366,13 @@ private[parser] object FlowBodyParser:
       declaredEffects: Option[EffectSet]
   ): RawFlow =
     val lines = bodyText.linesIterator.zipWithIndex.map { case (line, idx) => FlowLine(idx + 1, line) }.toVector
+    var previous = -2
+    lines.iterator.filter(_.content.nonEmpty).foreach { line =>
+      if line.content.startsWith("- ") then
+        throw FlowSyntaxError(line.number, "Remove the list bullet before the statement")
+      if line.indent % 2 != 0 || line.indent > previous + 2 then
+        throw FlowSyntaxError(line.number, "Expected two spaces per indentation level")
+      previous = line.indent
+    }
     val statements = new FlowBodyParser(name, lines).parseAll()
     RawFlow(name, inputs, output, statements, Nil, declaredEffects)

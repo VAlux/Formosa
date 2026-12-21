@@ -18,12 +18,6 @@ private[lang] object ParserKit:
   /** Horizontal whitespace: one space or tab. */
   def ws[$: P]: P[Unit] = P(CharIn(" \t"))
 
-  /** Newline (LF or CRLF), one or more. */
-  def nl[$: P]: P[Unit] = P(("\r\n" | "\n").rep(1))
-
-  /** Consumes the remainder of the current line including its terminator. */
-  def anyLine[$: P]: P[Unit] = P(CharsWhile(_ != '\n', 0) ~ nl)
-
   /** Alphanumeric identifier including underscore, min 1 char. */
   def ident[$: P]: P[String] =
     P(CharsWhileIn("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_").!)
@@ -107,32 +101,4 @@ private[lang] object ParserKit:
     case "unit"   => FormosaType.Unit
     case other    => FormosaType.Named(other)
 
-  // ───── text utilities ──────────────────────────────────────────────────────
-
-  /** Splits `s` on commas that are at brace/bracket depth 0, allowing JSON objects as argument values. */
-  def splitTopLevel(input: String): Array[String] =
-    val result = collection.mutable.ArrayBuffer.empty[String]
-    var depth = 0
-    var start = 0
-    var i = 0
-    while i < input.length do
-      input(i) match
-        case '{' | '[' => depth += 1
-        case '}' | ']' => depth -= 1
-        case ',' if depth == 0 =>
-          result += input.substring(start, i)
-          start = i + 1
-        case _ =>
-      i += 1
-    result += input.substring(start)
-    result.toArray
-
-  /** Computes the indent width of `content`, counting a tab as two spaces. Used by [[FlowBodyParser]] to detect
-    * sibling/child alignment without normalising the original text.
-    */
-  def indentWidth(content: String): Int =
-    content.takeWhile(c => c == ' ' || c == '\t').foldLeft(0) {
-      case (acc, ' ')  => acc + 1
-      case (acc, '\t') => acc + 2
-      case (acc, _)    => acc
-    }
+  def indentWidth(content: String): Int = content.takeWhile(_ == ' ').length

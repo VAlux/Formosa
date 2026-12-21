@@ -1,0 +1,15 @@
+// Runtime Logging
+
+// Host-backed diagnostic logging capabilities.
+
+builtin logInfo(message: string) -> unit
+  @effects log.write
+  Writes an informational log line to stderr.
+
+builtin logWarn(message: string) -> unit
+  @effects log.write
+  Writes a warning log line to stderr.
+
+builtin logError(message: string) -> unit
+  @effects log.write
+  Writes an error log line to stderr.

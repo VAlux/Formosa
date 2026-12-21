@@ -1,0 +1,54 @@
+// Foundation String Functionality
+
+// Essential pure string predicate helpers.
+
+block eqString(left: string, right: string) -> result: bool
+  Returns `true` when `left` and `right` contain the same text.
+
+  test equal
+    expect eqString("formosa", "formosa")
+
+  test different
+    expect eqString("formosa", "foundation") == false
+
+  test empty
+    expect eqString("", "")
+
+block neqString(left: string, right: string) -> result: bool
+  Returns `true` when `left` and `right` contain different text.
+
+  test different
+    expect neqString("formosa", "foundation")
+
+  test equal
+    expect neqString("formosa", "formosa") == false
+
+  test empty mismatch
+    expect neqString("", "foundation")
+
+block isEmptyString(value: string) -> result: bool
+  Returns `true` when `value` is the empty string.
+
+  test empty
+    expect isEmptyString("")
+
+  test whitespace
+    expect isEmptyString(" ") == false
+
+  test non-empty
+    expect isEmptyString("foundation") == false
+
+block concatString(left: string, right: string) -> result: string
+  Concatenates `left` and `right` strings.
+
+  test concat
+    expect concatString("formosa", "foundation") == "formosafoundation"
+
+  test concat empty left
+    expect concatString("", "foundation") == "foundation"
+
+  test concat empty right
+    expect concatString("foundation", "") == "foundation"
+
+  test concat whitespace
+    expect concatString(" ", "foundation") == " foundation"
