@@ -1,4 +1,9 @@
-# Formosa
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/logos/formosa-magpie-glide-dark.png">
+    <img src="design/logos/formosa-magpie-glide.png" alt="Formosa" width="480">
+  </picture>
+</h1>
 
 Formosa is a programming language for building native programs from plain text. You describe what a function should do, give it examples, and write the code that connects the functions. Formosa uses a language model to generate Go implementations and checks them against your tests.
 
