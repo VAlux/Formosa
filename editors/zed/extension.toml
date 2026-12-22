@@ -1,0 +1,13 @@
+id = "formosa"
+name = "Formosa"
+version = "0.1.0"
+schema_version = 1
+languages = ["languages/formosa"]
+authors = ["Formosa contributors"]
+description = "Syntax highlighting for Formosa programs"
+repository = "https://github.com/VAlux/Formosa"
+
+[grammars.formosa]
+repository = "https://github.com/VAlux/Formosa"
+rev = "8432a196207cef12c87703a1ca5218bdbb76802b"
+path = "editors/tree-sitter-formosa"

@@ -37,6 +37,15 @@ Use `.fz` for programs and imports. Declarations start in column one with `struc
 the body. Named `test <name>` cases follow the body at the same indentation with assertions one level
 deeper. Standalone `//` comments are allowed outside prompts and literal assets. See [README.md](README.md).
 
+## Editor support
+
+[Zed and Neovim](editors/README.md) share the ABI 14 Tree-sitter grammar under
+`editors/tree-sitter-formosa`. Both detect `.fz` files and highlight them offline. The Scala parser
+remains authoritative. When syntax changes, update the grammar, scanner as needed, corpus and
+highlight tests, and canonical query together. Regenerate and commit the C sources, synchronize
+both editor queries with `editors/sync-queries.sh`, and pin the grammar commit in the Zed manifest.
+The editor workflow is independent of SBT and requires no model provider.
+
 ## Language Capabilities That Matter Most
 The source language currently supports these major concepts:
 

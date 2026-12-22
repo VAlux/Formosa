@@ -1,0 +1,31 @@
+(identifier) @variable
+["struct" "block" "effect" "builtin" "flow" "static" "asset" "as"
+ "var" "while" "if" "then" "else" "match" "case" "default" "loop"
+ "do" "yield" "recur" "expect" (test_keyword)] @keyword
+
+["@import" "@asset" "@derives" "@effects" "@content-type" "@path"
+ "@requires" "@ensures" "@invariant" "@decreases" "@proof"] @attribute
+
+(signature name: (identifier) @function)
+(asset_import name: (identifier) @function)
+(call (identifier) @function)
+(asset_reference (identifier) @function)
+(parameter (identifier) @variable)
+(named_argument (identifier) @variable)
+(field (identifier) @property)
+(field_value (identifier) @property)
+(access property: (identifier) @property)
+(struct_declaration (identifier) @type)
+(named_type) @type
+(primitive_type) @type
+
+(test_name) @title
+[(prompt_text) (asset_text) (string) (path) (metadata_value)] @string
+(interpolation ["${" "}"] @punctuation.special)
+(asset_reference [(reference_start) "}"] @punctuation.special)
+(number) @number
+(boolean) @constant.builtin
+"unit" @constant.builtin
+(comment) @comment
+["->" "=" ":=" "==" "!=" "<" "<=" ">" ">=" "+" "-" "*" "/" "%"
+ "and" "or" "not" "implies"] @operator

@@ -1,0 +1,36 @@
+name: Editor support
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  editors:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/tree-sitter-formosa
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Check generated parser and editor queries
+        run: |
+          npm run generate
+          ../sync-queries.sh
+          git diff --exit-code -- ..
+          ../zed/local.sh
+          npx --no-install tree-sitter query -q ../zed/languages/formosa/highlights.scm ../../examples/flow.fz
+      - run: npm test
+      - name: Parse all examples and bundled modules
+        run: |
+          find ../../examples ../../modules/core/src/main/resources/stdlib -name '*.fz' -print0 |
+            xargs -0 node_modules/.bin/tree-sitter parse --quiet --stat
+      - name: Test native package with Neovim 0.11.5
+        run: |
+          curl -fsSL https://github.com/neovim/neovim/releases/download/v0.11.5/nvim-linux-x86_64.tar.gz |
+            tar -xz -C "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/nvim-linux-x86_64/bin:$PATH" ../neovim/test.sh

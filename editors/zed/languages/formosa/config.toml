@@ -1,0 +1,6 @@
+name = "Formosa"
+grammar = "formosa"
+path_suffixes = ["fz"]
+line_comments = ["// "]
+tab_size = 2
+hard_tabs = false

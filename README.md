@@ -9,6 +9,8 @@ Formosa is a programming language for building native programs from plain text. 
 
 **Try it without an API key.** The first program uses a function that ships with Formosa.
 
+For `.fz` syntax highlighting, see [Zed and Neovim setup](editors/README.md).
+
 ## Install on Apple Silicon
 
 The macOS arm64 package includes the native compiler, a private Go SDK and Z3. You can run the quickstart and verify flows without installing additional tools or setting up a model.
