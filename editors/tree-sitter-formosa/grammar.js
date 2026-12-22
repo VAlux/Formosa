@@ -8,7 +8,7 @@ module.exports = grammar({
   extras: _ => [/[ \t]/],
   externals: $ => [
     $._newline, $._indent, $._dedent, $.test_keyword, $.prompt_text,
-    $.asset_text, $.reference_start, $._literal_newline, $._asset_directive, $._recovery,
+    $.asset_text, $.reference_start, $._literal_newline, $._asset_directive, $._suite_newline, $._recovery,
   ],
   rules: {
     source_file: $ => repeat(choice(
@@ -54,7 +54,7 @@ module.exports = grammar({
       seq('expect', $._value), $._inline_value),
     assignment: $ => seq(optional('var'), $.identifier, choice('=', ':='), $._value),
     while_statement: $ => seq('while', $._expression, ':', $._suite),
-    _suite: $ => seq($._newline, suite($, $._statement)),
+    _suite: $ => seq($._suite_newline, suite($, $._statement)),
     _value: $ => choice($._suite, $._inline_value),
     _inline_value: $ => choice(line($, $._expression), $._compound,
       seq('yield', choice($._suite, $._compound))),

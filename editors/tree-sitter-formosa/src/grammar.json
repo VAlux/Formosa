@@ -989,7 +989,7 @@
       "members": [
         {
           "type": "SYMBOL",
-          "name": "_newline"
+          "name": "_suite_newline"
         },
         {
           "type": "SEQ",
@@ -1921,6 +1921,10 @@
     {
       "type": "SYMBOL",
       "name": "_asset_directive"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_suite_newline"
     },
     {
       "type": "SYMBOL",

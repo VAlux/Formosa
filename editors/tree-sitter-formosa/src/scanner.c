@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum Token { NEWLINE, INDENT, DEDENT, TEST, PROMPT, ASSET, REFERENCE, LITERAL_NEWLINE, ASSET_DIRECTIVE, RECOVERY };
+enum Token { NEWLINE, INDENT, DEDENT, TEST, PROMPT, ASSET, REFERENCE, LITERAL_NEWLINE, ASSET_DIRECTIVE, SUITE_NEWLINE, RECOVERY };
 
 // Every level is exactly two spaces. A newline looks ahead to the next
 // nonblank line, then each subsequent scan emits at most one layout token.
@@ -102,7 +102,7 @@ bool tree_sitter_formosa_external_scanner_scan(void *p, TSLexer *l, const bool *
     }
     if (!valid[RECOVERY] && !eol(l) && (valid[PROMPT] || valid[ASSET] || valid[TEST]))
         return text(l, valid);
-    if (!valid[NEWLINE] && !valid[LITERAL_NEWLINE]) return false;
+    if (!valid[NEWLINE] && !valid[LITERAL_NEWLINE] && !valid[SUITE_NEWLINE]) return false;
     while (l->lookahead == ' ' || l->lookahead == '\t') l->advance(l, true);
     if (!eol(l) || s->ended) return false;
     bool literal = valid[LITERAL_NEWLINE] && !valid[RECOVERY];
@@ -120,8 +120,11 @@ bool tree_sitter_formosa_external_scanner_scan(void *p, TSLexer *l, const bool *
     if (!l->eof(l) &&
         (spaces % 2 || spaces > 2 * (s->depth + 1) || (!literal && l->lookahead == '\t')))
         return false;
+    // An unfinished RHS must not consume the next declaration as a continuation.
+    bool suite = valid[SUITE_NEWLINE] && !valid[RECOVERY] && !l->eof(l) && spaces > 2 * s->depth;
+    if (!suite && !literal && !valid[NEWLINE]) return false;
     s->ended = l->eof(l);
     s->target = s->ended ? 0 : (spaces + 1) / 2;
-    l->result_symbol = literal ? LITERAL_NEWLINE : NEWLINE;
+    l->result_symbol = literal ? LITERAL_NEWLINE : suite ? SUITE_NEWLINE : NEWLINE;
     return true;
 }

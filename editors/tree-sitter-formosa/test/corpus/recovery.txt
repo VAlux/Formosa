@@ -41,3 +41,20 @@ flow Next() -> int
   (flow_declaration
     (signature (identifier) (parameters) (primitive_type))
     (assignment (identifier) (number))))
+
+==================
+Missing assignment value before a declaration
+==================
+flow A() -> int
+  x =
+
+flow B() -> int
+  y = 2
+---
+(source_file
+  (flow_declaration
+    (signature (identifier) (parameters) (primitive_type))
+    (identifier) (ERROR))
+  (flow_declaration
+    (signature (identifier) (parameters) (primitive_type))
+    (assignment (identifier) (number))))
