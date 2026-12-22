@@ -11,6 +11,7 @@ At a high level, Formosa lets users:
   and are placed on disk alongside the binary
 - compose programs in user-authored typed flows rather than raw generated code
 - verify pure flow contracts independently of model providers, the Go backend and cached artifacts
+- inspect reachable guarantees, implementation evidence and unresolved assumptions offline
 - import source modules from local files or bundled stdlib modules
 - crystallize only the reachable uncached blocks through an LLM
 - validate generated behavior against tests before linking
@@ -103,6 +104,27 @@ Block guarantees start as assumptions. Reports list each remaining transitive as
 
 `modules/verifier-smt` implements the core `Verifier` interface. Its `Z3Toolchain` runs a local Z3 process with a default deadline of 10 seconds per query. The encoder uses quantifier-free bitvectors and Booleans. A property holds when the assumptions and its negation are unsatisfiable. Satisfiable queries can yield signed decimal counterexamples.
 
+## Guarantee reports
+
+`formosa report file.fz [--json] [--require-proven NAME] [--timeout seconds] [--proofs FILE]` uses
+`ProgramTrace` plus the entry flow and reachable compiler-generated callables. It includes static asset
+references and excludes unused declarations and test-only dependencies. Use `verify` for library flows
+outside this inventory. Both commands share the verification engine, timeout and explicit proof routing.
+Reporting never loads provider settings, runs Go or tests, generates artifacts or writes the cache.
+
+Flow checks retain individual properties, counterexamples and assumptions from symbolic execution,
+including reused flow proofs. Independent targets are checked even after a failure. Reachable contracted
+blocks can be replayed even under an uncontracted entry flow. Only matching evidence and successful replay
+discharge an assumption. Missing, stale and corrupt evidence carry explanations. The verified generation
+harness can confirm block tests. Ordinary artifacts and flow tests provide no durable test receipt.
+
+The [versioned report](README.md#json-schema-version-1) separates classification, proof, test evidence
+and origin. `PROVEN` covers the supported semantics under declared preconditions. `CONDITIONAL` flows
+list their remaining assumptions. `ASSUMED`, `UNCHECKED`, `TESTED` and `TRUSTED` do not satisfy a proof
+requirement. `FAILED` and `INCONCLUSIVE` always fail CI. Every repeated `--require-proven` target must be
+reachable and proven. JSON preserves the complete report on verification or requirement failure.
+IR lowering, Go compilation and the runtime remain trusted.
+
 ## Verified block generation
 
 `formosa crystallize file.fz --verified [--timeout seconds]` opts into V2 for every reachable block with contract metadata. A pure scalar signature and at least one postcondition are required. Uncontracted blocks, assets and effects retain normal generation. The flag does not prove flow contracts. Use `formosa verify file.fz` for those.
@@ -178,4 +200,4 @@ The most useful mental shortcuts for agents working here are:
 - If a change affects execution semantics, inspect both `FlowNormalizer.scala` and the selected backend linker/generator path, not just the parser.
 - If a change affects generation behavior, check prompt construction, prompt interpolation, crystallization middleware, cache digests, and stdlib bundling.
 - If a change affects builtins or effects, inspect the backend runtime library, linker integration, and `.fz` parsing.
-- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `verify`, `test`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.
+- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `verify`, `report`, `test`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.

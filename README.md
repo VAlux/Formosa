@@ -215,6 +215,73 @@ formosa verify examples/verified-explicit.fz --proofs examples/verified-explicit
 
 For a source build use `sbt "run verify examples/verified-explicit.fz --proofs examples/verified-explicit.proof"`. See the [proof guide](modules/verifier-antt/README.md) for available terms, platform differences and the trust boundary.
 
+## Inspect guarantees and enforce them in CI
+
+Run `formosa report` to see which guarantees hold for the program reachable from `Main`.
+The inventory includes compiler-generated callables and references inside static assets.
+It excludes unused declarations and calls made only by tests. For a library without `Main`, use
+[`formosa verify`](#verify-a-flow).
+
+```sh
+formosa report examples/verified-clamp.fz
+formosa report examples/verified-clamp.fz --json
+formosa report examples/verified-clamp.fz --require-proven Main
+formosa report examples/verified-clamp.fz --require-proven Main --require-proven clamp --json
+```
+
+With an empty cache, `Main` is **CONDITIONAL** on `clamp`. The block is **ASSUMED** and its two declared
+tests have unconfirmed execution. With matching [verified block evidence](#verify-generated-blocks),
+Formosa replays the proof. A successful replay makes both callables **PROVEN**. The report then shows
+that the generation harness passed both tests.
+
+| Status | What it establishes |
+|---|---|
+| `PROVEN` | The obligations hold under the stated preconditions, with every block assumption discharged. |
+| `CONDITIONAL` | The flow proof depends on the listed block contracts. |
+| `ASSUMED` | A proof relies on this block's contract without a successful implementation replay. |
+| `TESTED` | Matching evidence confirms tests only. |
+| `TRUSTED` | The runtime or compiler supplies this implementation. |
+| `UNCHECKED` | No applicable proof or confirmed tests establish a guarantee. |
+| `FAILED` | A counterexample or inconsistent contract refutes an obligation. |
+| `INCONCLUSIVE` | Unsupported behavior, a failed dependency, a timeout or a checker error prevented verification. |
+
+Reporting works offline and leaves the cache untouched. It runs no model, Go tool, executable or test
+harness. Use `--timeout seconds` for the per-query deadline (default 10) and `--proofs FILE` for
+[explicit proofs](#supply-an-explicit-proof-with-antt-experimental). Only a matching verified record
+confirms generation tests. Ordinary cached code and flow test declarations leave execution unconfirmed.
+The proof covers the supported formal semantics and contracts. IR lowering, Go compilation and runtime
+behavior remain trusted. The report cannot certify an existing binary.
+
+**CI** gets exit code 1 for any failed or inconclusive verification, invalid input or execution error.
+Otherwise the report exits 0, even with assumptions or unchecked code. Each `--require-proven NAME`
+adds a condition for success. Every named callable must be reachable and `PROVEN`. An unrelated
+unchecked callable does not fail this check. The report retains all results when a requirement fails.
+
+### JSON schema version 1
+
+`--json` writes one document to stdout, including on failure. Check `schemaVersion` before consuming it.
+
+| Field | Contents |
+|---|---|
+| `program` | The supplied source path, or an empty string if argument parsing failed. |
+| `summary` | The `reachable` count and counts keyed by lowercase status. |
+| `callables` | `Main` first, then names in sorted order. Each entry includes its signature, source, effects, dependencies, origin, status, assumptions, properties, proof and tests. |
+| `trustedInfrastructure` | Components outside the proof. |
+| `diagnostics` | Errors with their domain, message, source and details. |
+| `requirements` | One entry per requested name, with `satisfied` and a failure `reason` when applicable. |
+| `success` | True exactly when the command exits 0. |
+
+Each property includes its `kind`, `description`, `outcome` and source location (`path`, `line`, `column`).
+Read proven properties in the context of that callable's preconditions and assumptions. Skipped goals
+are `unchecked`. A `counterexample` maps observed names to strings so signed 64-bit values remain exact.
+For [the overflow example](examples/verification-overflow.fz), the map includes
+`{"result":"-2147483648","x":"2147483647"}`.
+
+For blocks, `proof.state` is `matching`, `missing`, `stale` or `corrupt`. A change to the definition,
+resolved contracts, solver or timeout can make evidence stale. Inspect `proof.explanation` and
+`proof.replay` separately. `tests` gives the declared names, count, harness evidence state and
+`confirmed` flag. Unavailable optional fields use `null`.
+
 ## Verify generated blocks
 
 Use `--verified` to ask the configured model for restricted implementations of reachable contracted blocks. This build needs your usual provider settings. The native package supplies Go and Z3. Run `verify` separately to check how flows use those blocks.

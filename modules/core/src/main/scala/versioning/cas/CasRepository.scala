@@ -3,6 +3,7 @@ package versioning.cas
 import lang.backend.{BackendId, GeneratedArtifact, GeneratedFile}
 import lang.model.flow.Flow.StructDef
 import lang.model.{Block, BlockDef}
+import lang.verification.Inspection
 import logging.Logger
 import ujson.Obj
 
@@ -12,6 +13,7 @@ import java.time.Instant
 import scala.io.Source
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
+import scala.util.control.NonFatal
 
 final case class VersionRef(digest: String)
 final case class Snapshot(block: Block, metadata: BlockVersionMetadata, defHash: String, proof: Option[Obj] = None)
@@ -31,7 +33,7 @@ class CasRepository(private val root: Path):
   def commit(backendId: String, blockId: String, snapshot: Snapshot): VersionRef =
     Files.createDirectories(cas(backendId))
     Files.createDirectories(history(backendId))
-    val digest = sha256Hex(snapshot)
+    val digest = sha256Hex(snapshot.block)
     val ref = s"sha256:$digest"
     val dir = shardDir(backendId, digest)
 
@@ -74,19 +76,43 @@ class CasRepository(private val root: Path):
       blockId: String,
       definitionHash: => String
   ): Option[(GeneratedArtifact, ujson.Value)] =
-    scala.util.Try {
-      val pin = ujson.read(Files.readString(lock(backendId)))(blockId)
-      val id = pin("proof").str
-      require(pin("defHash").str == definitionHash)
+    inspectVerifiedEntry(backendId, blockId, definitionHash).toOption
+
+  private[cas] def inspectVerifiedEntry(
+      backendId: String,
+      blockId: String,
+      definitionHash: => String,
+      definition: Option[BlockDef] = None
+  ): Inspection[(GeneratedArtifact, ujson.Value)] =
+    import Inspection.*
+    try
+      val path = lock(backendId)
+      if Files.notExists(path) then return Missing("No cache lock")
+      val pin = ujson.read(Files.readString(path)).obj.get(blockId) match
+        case None        => return Missing("No pinned artifact")
+        case Some(value) => value
+      if pin.strOpt.isDefined then return Missing("Legacy implementation has no proof record")
       val ref = pin("ref").str
-      require(ref.matches("sha256:[0-9a-f]{64}") && id.matches("[0-9a-f]{64}"))
+      if !ref.matches("sha256:[0-9a-f]{64}") then return Corrupt("Invalid artifact reference")
+      if !pin.obj.contains("proof") then
+        return Missing("Cached implementation has no proof record")
+      val id = pin("proof").str
+      if !id.matches("[0-9a-f]{64}") then return Corrupt("Invalid proof reference")
+      if pin("defHash").str != definitionHash then return Stale("Block definition or signature changed")
       val dir = shardDir(backendId, ref.stripPrefix("sha256:"))
-      val bytes = Files.readAllBytes(dir.resolve("proofs").resolve(s"$id.json"))
-      require(sha256Hex(bytes) == id)
+      val proofPath = dir.resolve("proofs").resolve(s"$id.json")
+      if Files.notExists(proofPath) then return Missing("Pinned proof record is missing")
+      val bytes = Files.readAllBytes(proofPath)
+      if sha256Hex(bytes) != id then return Corrupt("Proof digest mismatch")
       val record = ujson.read(bytes)
-      require(record("artifact").str == ref)
-      readArtifact(dir) -> record("evidence")
-    }.toOption
+      if record("artifact").str != ref then return Corrupt("Proof references a different artifact")
+      val artifact = readArtifact(dir)
+      if definition.exists(b => sha256Hex(Block(b, artifact)) != ref.stripPrefix("sha256:")) then
+        Corrupt("Artifact digest mismatch")
+      else Matching(artifact -> record("evidence"))
+    catch
+      case _: java.nio.file.NoSuchFileException => Missing("Pinned artifact or proof file is missing")
+      case NonFatal(_) => Corrupt("Could not read or decode the cache lock, proof or artifact")
 
   private def appendHistory(backendId: String, blockId: String, ref: String, s: Snapshot): Unit =
     val artifactBytes = s.block.artifact.files.map(_.content.getBytes("UTF-8").length).sum
@@ -116,10 +142,10 @@ class CasRepository(private val root: Path):
     cas(backendId).resolve(digest.substring(0, 2)).resolve(digest.substring(2, 4)).resolve(digest)
 
   /** Hashes the full crystallized snapshot, including both the normalized definition and emitted Go source. */
-  private def sha256Hex(s: Snapshot): String =
+  private def sha256Hex(block: Block): String =
     val md = MessageDigest.getInstance("SHA-256")
-    md.update(normalizeBlock(s.block.definition).getBytes("UTF-8"))
-    s.block.artifact.files.sortBy(_.path).foreach { file =>
+    md.update(normalizeBlock(block.definition).getBytes("UTF-8"))
+    block.artifact.files.sortBy(_.path).foreach { file =>
       md.update(file.path.getBytes("UTF-8"))
       md.update(file.content.getBytes("UTF-8"))
     }

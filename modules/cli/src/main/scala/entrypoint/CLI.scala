@@ -14,6 +14,7 @@ case class CliContext(
     test: TestCliContext,
     bundleStdlib: BundleStdlibCliContext,
     verify: VerifyCliContext,
+    report: ReportCliContext,
     installSkill: InstallSkillCliContext
 )
 
@@ -22,6 +23,8 @@ object CliContext:
   case class CrystallizeCliContext(run: (Path, Option[Int]) => Result[Unit])
   case class ParseCliContext(path: Path => Result[Unit])
   case class VerifyCliContext(run: (Path, Option[String], Int, Option[Path]) => Result[Unit])
+  case class ReportOptions(path: Path, timeout: Int, proofs: Option[Path], json: Boolean, required: List[String])
+  case class ReportCliContext(run: ReportOptions => Result[Unit])
   case class TestCliContext(path: Path => Result[Unit])
   case class BundleStdlibCliContext(run: () => Result[Unit])
   case class InstallSkillCliContext(run: (Path, Boolean) => Result[Unit])
@@ -38,10 +41,18 @@ class CLI(val context: CliContext):
   private val solverTimeout =
     Opts.option[Int]("timeout", help = "Seconds per solver query (default 10)").withDefault(10)
 
+  private val proofs = Opts.option[Path]("proofs", help = "Check named @proof terms with experimental AnTT").orNone
+
+  private val reportCommand: Command[Result[Unit]] =
+    Command("report", "Show guarantees, assumptions and evidence for callables reachable from Main") {
+      val json = Opts.flag("json", help = "Print a versioned JSON report").orFalse
+      val required = Opts.options[String]("require-proven", help = "Require proof of a reachable callable").orEmpty
+      (file, solverTimeout, proofs, json, required).mapN(ReportOptions.apply).map(context.report.run)
+    }
+
   private val verifyCommand: Command[Result[Unit]] =
     Command("verify", "Prove pure flow contracts with Z3 and optional explicit proofs") {
       val flow = Opts.option[String]("flow", help = "Verify a single flow and its dependencies").orNone
-      val proofs = Opts.option[Path]("proofs", help = "Check named @proof terms with experimental AnTT").orNone
       (file, flow, solverTimeout, proofs).mapN(context.verify.run)
     }
 
@@ -77,6 +88,7 @@ class CLI(val context: CliContext):
   private val cli: Command[Result[Unit]] = Command("formosa", "GenAI-based programming language") {
     Opts.subcommand(parseCommand) orElse
       Opts.subcommand(verifyCommand) orElse
+      Opts.subcommand(reportCommand) orElse
       Opts.subcommand(runCmd) orElse
       Opts.subcommand(crystallizeCmd) orElse
       Opts.subcommand(testCmd) orElse
@@ -91,7 +103,8 @@ class CLI(val context: CliContext):
         Left(
           DiagnosticReport.one(
             Diagnostic(
-              if args.headOption.contains("verify") then DiagnosticDomain.verification else DiagnosticDomain.internal,
+              if args.headOption.exists(Set("verify", "report")) then DiagnosticDomain.verification
+              else DiagnosticDomain.internal,
               help.show
             )
           )

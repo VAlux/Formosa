@@ -4,9 +4,10 @@ import lang.backend.LanguageBackend
 import lang.compiler.CrystallizationBlockReport
 import lang.model.flow.Flow.StructDef
 import lang.model.{Block, BlockDef, BlockState}
-import lang.verification.BlockImplementation
+import lang.verification.{BlockEvidence, BlockImplementation, Inspection}
 
 import scala.util.Try
+import scala.util.control.NonFatal
 
 class BlockStorage(private val repository: CasRepository, backend: LanguageBackend):
   def storeBlock(
@@ -55,14 +56,40 @@ class BlockStorage(private val repository: CasRepository, backend: LanguageBacke
     yield Block(blockDef.copy(state = BlockState.Crystallized), artifact)
 
   def tryLoadVerified(block: BlockDef, structs: List[StructDef], context: ProofContext): Option[Block] =
+    inspectVerified(block, structs, context).toOption
+
+  /** The current proof format binds the generation harness and implementation to the same artifact. */
+  def inspectEvidence(block: BlockDef, structs: List[StructDef], context: ProofContext): BlockEvidence =
+    val record = inspectVerified(block, structs, context).flatMap { cached =>
+      cached.artifact.implementation match
+        case Some(ir) => Inspection.Matching(ir)
+        case None     => Inspection.Corrupt("Missing implementation IR")
+    }
+    BlockEvidence(record, Some(record.state))
+
+  def inspectVerified(block: BlockDef, structs: List[StructDef], context: ProofContext): Inspection[Block] =
+    import Inspection.*
     lazy val hash = BlockDigests.defDigest(block, structs, backend)
-    for
-      (artifact, evidence) <- repository.verifiedEntry(backend.id.value, block.name, hash)
-      source <- Try(evidence("ir").str).toOption
-      ir <- BlockImplementation.parse(block, source).toOption
-      if context.evidence(ir, hash) == evidence
-      if backend.lower(ir) == artifact
-    yield Block(block.copy(state = BlockState.Crystallized), artifact.copy(implementation = Some(ir)))
+    repository.inspectVerifiedEntry(backend.id.value, block.name, hash, Some(block)).flatMap { (artifact, evidence) =>
+      try
+        BlockImplementation.parse(block, evidence("ir").str) match
+          case Left(_) if block.contract.ensures.isEmpty => Stale("Block no longer has postconditions")
+          case Left(_) => Corrupt("Invalid implementation IR")
+          case Right(ir) =>
+            val expected = context.evidence(ir, hash)
+            if evidence.obj.keySet != expected.obj.keySet || evidence("contract").objOpt.isEmpty ||
+                evidence("dependencies").arrOpt.isEmpty || evidence("semantics").strOpt.isEmpty ||
+                evidence("implementationLanguage").strOpt.isEmpty ||
+                evidence("ir").str != ir.canonical || evidence("postconditions").str != "proven" ||
+                evidence("harness").str != "passed" || evidence("definition").str != hash then
+              Corrupt("Invalid implementation proof record")
+            else if evidence("verifier").str != expected("verifier").str then
+              Stale("Verifier configuration changed")
+            else if evidence != expected then Stale("Contract environment or verification semantics changed")
+            else if backend.lower(ir) != artifact then Corrupt("Artifact differs from the lowered implementation")
+            else Matching(Block(block.copy(state = BlockState.Crystallized), artifact.copy(implementation = Some(ir))))
+      catch case NonFatal(_) => Corrupt("Could not decode or validate implementation evidence")
+    }
 
   def loadArtifact(versionRef: String): Option[lang.backend.GeneratedArtifact] =
     Try(repository.loadArtifact(versionRef)).toOption

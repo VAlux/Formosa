@@ -84,6 +84,21 @@ flow Main(n: int) -> value: int
 
 ## Interpret the evidence
 
+Run `formosa report main.fz --json` to inspect the program reachable from `Main`. It excludes unused
+and test-only dependencies. It reads local evidence without running tests, Go or a model, and leaves
+the cache unchanged. Use the same `--timeout` and `--proofs` options as for `verify`.
+
+- In schema version 1, read `callables` and each entry's `status`, `assumptions`, `properties`, `proof`
+  and `tests`. Look for the failing property's source and signed counterexample values. Report
+  `conditional` guarantees with the assumed blocks. A proof applies only under its preconditions.
+- Only matching implementation evidence replayed successfully can discharge a block assumption.
+  Explain missing, stale or corrupt evidence. Check `tests.confirmed` before claiming execution.
+  Flow tests and ordinary cached implementations have no durable execution evidence.
+- A successful report can include `assumed`, `conditional`, `tested`, `trusted` or `unchecked` callables.
+  To enforce proofs, add `--require-proven Main` and repeat the option for each other required callable.
+  Each must be reachable and `proven`. Any `failed` or `inconclusive` check causes exit code 1.
+  Inspect `diagnostics` and `requirements` even when `success` is false.
+
 Report the verified flows and every **assumed block**. Tests and ordinary builds do not prove a
 block contract. A normal build also skips flow verification. If an authorized build specifically requires
 proven implementations, `formosa crystallize main.fz --verified` generates restricted implementations

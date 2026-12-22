@@ -52,8 +52,9 @@ Run commands from the project directory. Substitute the actual entry path for `m
    performs I/O. Look for passed flow names. A successful exit with `no pure flow tests found` means nothing ran.
    Block tests run during generation. If a dependency is still fluid (no cached or bundled implementation),
    report which implementation is missing. Keep the test.
-3. For pure flows with postconditions, run `formosa verify main.fz` and report any block assumptions.
-   This works without a provider or a prior build.
+3. Use `formosa report main.fz` to inspect the guarantees and assumptions reachable from `Main`.
+   Add `--json --require-proven Main` for a machine-readable proof requirement. Use `formosa verify main.fz`
+   to check all pure flows with postconditions, including unused library flows. Both work offline.
 4. `formosa crystallize main.fz` builds the executable and can send source specifications and tests to the
    configured provider. Check project permissions before building. In the Formosa compiler repository, run it only when
    the user explicitly requests that exact command in the current turn. Respect the same boundary for builds

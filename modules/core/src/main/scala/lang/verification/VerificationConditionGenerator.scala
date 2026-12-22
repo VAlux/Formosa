@@ -5,25 +5,34 @@ import lang.model.{BlockKind, FormosaType, OrderedAtom, OrderedStmt, OrderedValu
 import lang.model.FormosaType.{Bool, Int32, Int64}
 import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt}
 import lang.verification.Predicate.*
+import lang.verification.PropertyKind.*
 
-import scala.collection.mutable
+private[verification] trait VerificationChecks:
+  def proveAll(conditions: List[VerificationCondition], kind: PropertyKind): Unit
+  final def prove(condition: VerificationCondition, kind: PropertyKind): Unit = proveAll(List(condition), kind)
+  def satisfiable(condition: VerificationCondition): Boolean
+  def consistent(condition: VerificationCondition, failure: String): Unit
+  def abort(message: String, source: Option[SourceRef], outcome: PropertyOutcome): Nothing
+  def assume(block: BlockDef): Unit
+  def useFlow(flow: Flow, ancestors: Set[String]): Unit
+
+private[verification] final class VerificationScope(program: ProgramDef):
+  val sources = program.sources
+  val blocks = program.blocks.map(b => b.name -> b).toMap
+  val flows = program.flows.map(f => f.name -> f).toMap
+  val ordered = program.orderedFlows.map(f => f.name -> f).toMap
+  val structs = program.structs.map(s => s.name -> s).toMap
 
 /** Symbolically execute normalized regions. Discharge preconditions before adding any facts about a call. Each
   * independently verified flow has its own symbolic state, including when reached through another flow.
   */
 private[verification] final class VerificationConditionGenerator(
-    program: ProgramDef,
-    prove: VerificationCondition => Unit,
-    satisfiable: VerificationCondition => Boolean,
-    abort: DiagnosticReport => Nothing,
-    proofs: mutable.Map[String, FlowProof],
-    assumed: mutable.Set[String]
+    program: VerificationScope,
+    checks: VerificationChecks
 ):
+  import checks.{assume, prove, satisfiable, useFlow}
   private type Bindings = Map[String, Predicate]
-  private val blocks = program.blocks.map(b => b.name -> b).toMap
-  private val flows = program.flows.map(f => f.name -> f).toMap
-  private val ordered = program.orderedFlows.map(f => f.name -> f).toMap
-  private val structs = program.structs.map(s => s.name -> s).toMap
+  import program.{blocks, flows, ordered, structs}
 
   private def fields(port: Port): List[Port] = FlowContracts.fields(port, structs)
 
@@ -38,10 +47,11 @@ private[verification] final class VerificationConditionGenerator(
   }
 
   private def fail(message: String, source: Option[SourceRef]): Nothing =
-    abort(DiagnosticReport.one(Diagnostic(DiagnosticDomain.verification, message, source)))
+    checks.abort(message, source, PropertyOutcome.Failed)
 
   private def unsupported(name: String, reason: String): Nothing =
-    fail(s"Unsupported verification of '$name' ($reason)", program.sources.callable(name))
+    checks.abort(s"Unsupported verification of '$name' ($reason)", program.sources.callable(name),
+      PropertyOutcome.Inconclusive)
 
   private def signature(name: String, inputs: List[Port], output: Port): Unit =
     if inputs.map(_.name).distinct.size != inputs.size then unsupported(name, "duplicate parameters")
@@ -53,13 +63,12 @@ private[verification] final class VerificationConditionGenerator(
     if clauses.nonEmpty then
       val source = Some(clauses.last.source)
       val query = VerificationCondition(name, description, source, clauses.map(_.predicate), Truth(false))
-      if !satisfiable(query) then fail(s"Unsatisfiable $description for '$name'", source)
+      checks.consistent(query, s"Unsatisfiable $description for '$name'")
 
-  private def assume(block: BlockDef): Unit =
-    if !assumed.contains(block.name) then
-      consistent(block.name, block.contract.requires, "preconditions")
-      consistent(block.name, block.contract.clauses, "combined preconditions and postconditions")
-      assumed += block.name
+  def checkContract(name: String, contract: Contract): Unit =
+    consistent(name, contract.requires, "preconditions")
+    if contract.ensures.nonEmpty then
+      consistent(name, contract.clauses, "combined preconditions and postconditions")
 
   private def postconditions(
       callable: String,
@@ -67,14 +76,13 @@ private[verification] final class VerificationConditionGenerator(
       inputs: Bindings,
       result: Predicate,
       facts: List[Predicate]
-  ): List[String] =
+  ): Unit =
     val bindings = scalars(inputs).updated("result", result)
-    contract.ensures.map { clause =>
+    val goals = contract.ensures.map { clause =>
       val goal = clause.predicate.substitute(bindings)
-      val vc = VerificationCondition(callable, clause.expression, Some(clause.source), facts, goal, bindings, clause.proof)
-      prove(vc)
-      clause.expression + clause.proof.fold("")(p => s" (explicit proof ${p.name})")
+      VerificationCondition(callable, clause.expression, Some(clause.source), facts, goal, bindings, clause.proof)
     }
+    checks.proveAll(goals, Ensures)
 
   private def parameters(ports: List[Port]): Bindings = ports.map(p => p.name -> Ref(p.name, p.tpe)).toMap
 
@@ -85,20 +93,16 @@ private[verification] final class VerificationConditionGenerator(
     val definitions = ir.bindings.map { (name, value) => Binary(Operator.Eq, Ref(name, value.tpe), value) }
     val facts = block.contract.requires.map(_.predicate) ++ definitions
     postconditions(s"Block ${block.name}", block.contract, parameters(block.inputs), ir.result, facts)
-    ()
 
   def verifyFlow(flow: Flow, ancestors: Set[String]): Unit =
     if ancestors.contains(flow.name) then unsupported(flow.name, "recursive dependency")
-    if !proofs.contains(flow.name) then
-      signature(flow.name, flow.inputs.flatMap(fields), flow.output)
-      if flow.effectiveEffects.nonEmpty then unsupported(flow.name, "effectful flow")
-      consistent(flow.name, flow.contract.requires, "preconditions")
-      val execution = new Execution(flow)
-      proofs(flow.name) = execution.run(ancestors)
+    signature(flow.name, flow.inputs.flatMap(fields), flow.output)
+    if flow.effectiveEffects.nonEmpty then unsupported(flow.name, "effectful flow")
+    consistent(flow.name, flow.contract.requires, "preconditions")
+    new Execution(flow).run(ancestors)
 
   private final class Execution(target: Flow):
     private val inputs: Bindings = parameters(target.inputs)
-    private val obligations = List.newBuilder[String]
     private var facts = target.contract.requires.map(_.predicate)
     private var nextId = 0
 
@@ -106,27 +110,33 @@ private[verification] final class VerificationConditionGenerator(
       nextId += 1
       Ref(s"#$nextId", tpe)
 
-    private def check(clause: ContractClause, bindings: Bindings, description: String, observations: Bindings): Unit =
-      val goal = clause.predicate.substitute(bindings)
-      val source = Some(clause.source)
-      prove(VerificationCondition(s"Flow ${target.name}", description, source, facts, goal, scalars(observations)))
-      obligations += description
+    private def check(
+        clauses: List[ContractClause],
+        bindings: Bindings,
+        observations: Bindings,
+        kind: PropertyKind
+    )(label: ContractClause => String): Unit =
+      val observed = scalars(observations)
+      val goals = clauses.map { clause =>
+        val goal = clause.predicate.substitute(bindings)
+        VerificationCondition(s"Flow ${target.name}", label(clause), Some(clause.source), facts, goal, observed)
+      }
+      checks.proveAll(goals, kind)
 
-    def run(ancestors: Set[String]): FlowProof =
+    def run(ancestors: Set[String]): Unit =
       if target.contract.invariants.nonEmpty then verifyLoop(ancestors + target.name)
       else
         target.contract.decreases.foreach(measure => nonnegative(measure, scalars(inputs)))
         finish(execute(target, inputs, ancestors))
-      FlowProof(target.name, obligations.result())
 
     private def finish(result: Predicate): Unit =
       expect(result, target.output.tpe, s"output of '${target.name}'")
-      obligations ++= postconditions(s"Flow ${target.name}", target.contract, inputs, result, facts)
+      postconditions(s"Flow ${target.name}", target.contract, inputs, result, facts)
 
     private def nonnegative(measure: ContractClause, state: Bindings): Unit =
       val term = measure.predicate
       val goal = Binary(Operator.Ge, term, Number(0, term.tpe))
-      check(measure.copy(predicate = goal), state, s"nonnegative measure ${measure.expression}", state)
+      check(List(measure.copy(predicate = goal)), state, state, Decreases)(c => s"nonnegative measure ${c.expression}")
 
     private def decrease(measure: ContractClause, before: Bindings, after: Bindings, site: String): Unit =
       val old = measure.predicate.substitute(before)
@@ -134,8 +144,8 @@ private[verification] final class VerificationConditionGenerator(
       val label = s"strict decrease of ${measure.expression} at $site"
       val goal = Binary(Operator.And, Binary(Operator.Ge, next, Number(0, next.tpe)), Binary(Operator.Lt, next, old))
       val observed = before ++ Map("measure before" -> old, "measure after" -> next)
-      prove(VerificationCondition(s"Flow ${target.name}", label, Some(measure.source), facts, goal, observed))
-      obligations += label
+      val vc = VerificationCondition(s"Flow ${target.name}", label, Some(measure.source), facts, goal, observed)
+      prove(vc, Decreases)
 
     /** One inductive step covers arbitrarily many iterations. No entry-state equality is assumed at the head. */
     private def verifyLoop(stack: Set[String]): Unit =
@@ -155,9 +165,7 @@ private[verification] final class VerificationConditionGenerator(
       def state(values: List[Predicate]): Bindings = scalars(inputs) ++ sourceNames.zip(values)
       def establish(values: List[Predicate], label: String): Unit =
         val scope = state(values)
-        target.contract.invariants.foreach { clause =>
-          check(clause, scope, s"$label invariant ${clause.expression}", scope)
-        }
+        check(target.contract.invariants, scope, scope, Invariant)(c => s"$label invariant ${c.expression}")
       establish(initial, "initial")
       val arbitrary = state(head)
       facts = target.contract.invariants.map(_.predicate.substitute(arbitrary)) ++ facts
@@ -244,8 +252,7 @@ private[verification] final class VerificationConditionGenerator(
       val upper = Binary(Operator.Lt, index, Number(items.size, Int32))
       val label = s"index in [0, ${items.size})"
       prove(VerificationCondition(s"Flow ${target.name}", label, program.sources.flows.get(target.name),
-        facts, Binary(Operator.And, lower, upper), scalars(inputs).updated("index", index)))
-      obligations += label
+        facts, Binary(Operator.And, lower, upper), scalars(inputs).updated("index", index)), Bounds)
       // The proven bound makes the final default arm exhaustive.
       items.init.zipWithIndex.foldRight(items.last) { case ((item, i), rest) =>
         Choose(Binary(Operator.Eq, index, Number(i, Int32)), item, rest)
@@ -312,7 +319,7 @@ private[verification] final class VerificationConditionGenerator(
           val flow = flows.getOrElse(name, unsupported(name, "builtin or generated callable"))
           if flow.effectiveEffects.nonEmpty then unsupported(name, "effectful flow")
           signature(name, flow.inputs.flatMap(fields), flow.output)
-          if flow.contract.ensures.nonEmpty && !recursive then verifyFlow(flow, stack)
+          if flow.contract.ensures.nonEmpty && !recursive then useFlow(flow, stack)
           (flow.inputs, flow.output, flow.contract)
 
       if ports.size != args.size then unsupported(name, s"expected ${ports.size} arguments, got ${args.size}")
@@ -323,10 +330,11 @@ private[verification] final class VerificationConditionGenerator(
         }
         .toMap
       val arguments = scalars(bindings)
-      contract.requires.foreach { clause =>
+      if contract.requires.nonEmpty then
         val observed = arguments.map((param, value) => s"$name.$param" -> value)
-        check(clause, arguments, s"$name precondition ${clause.expression} at ${id.value}", inputs ++ observed)
-      }
+        check(contract.requires, arguments, inputs ++ observed, Precondition) { clause =>
+          s"$name precondition ${clause.expression} at ${id.value}"
+        }
       // Only smaller invocations can use the contract as an induction hypothesis.
       if recursive then decrease(contract.decreases.get, scalars(inputs), arguments, id.value)
       if contract.ensures.isEmpty then execute(flows(name), bindings, stack)
@@ -336,5 +344,5 @@ private[verification] final class VerificationConditionGenerator(
         facts = contract.ensures.map(_.predicate.substitute(all)) ++ facts
         val source = Some(contract.ensures.last.source)
         val query = VerificationCondition(name, "call consistency", source, facts, Truth(false))
-        if !satisfiable(query) then fail(s"Inconsistent postconditions at ${id.value}", source)
+        checks.consistent(query, s"Inconsistent postconditions at ${id.value}")
         result

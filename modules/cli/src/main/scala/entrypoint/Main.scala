@@ -7,7 +7,7 @@ import lang.backend.LanguageBackend
 import lang.*
 import lang.compiler.Crystalliser
 import lang.parser.Parser
-import lang.verification.{ProgramVerifier, Verifier}
+import lang.verification.{GuaranteeReport, GuaranteeReporter, ProgramVerifier, VerificationCondition, Verifier}
 import _root_.verification.antt.AnttVerifier
 import _root_.verification.smt.Z3Verifier
 import logging.Logger
@@ -41,6 +41,15 @@ object Main:
       loadSettings: () => FormosaConfig.Settings,
       baseDir: Path = Paths.get(".formosa")
   ): ExitCode =
+    var exit = ExitCode.SUCCESS
+    var reportPath = ""
+    def failure(errors: DiagnosticReport): ExitCode =
+      if args.headOption.contains("report") && args.contains("--json") then
+        val report = GuaranteeReport(reportPath, Nil, Nil, errors.diagnostics.toList, Nil)
+        println(ReportRenderer.json(report))
+      else Console.err.println(DiagnosticRenderer.render(errors))
+      ExitCode.ERROR
+
     try
       def createCore(solverTimeout: Option[Int]) =
         val settings = loadSettings()
@@ -66,43 +75,74 @@ object Main:
           parse(path)
         },
         verify = VerifyCliContext(verify(baseDir)),
+        report = ReportCliContext { options =>
+          reportPath = options.path.toString
+          report(baseDir, options).map { result =>
+            println(if options.json then ReportRenderer.json(result) else ReportRenderer.text(result))
+            if !result.success then exit = ExitCode.ERROR
+          }
+        },
         test = TestCliContext(path => test(core, path)),
         installSkill = InstallSkillCliContext(SkillInstaller.install),
         bundleStdlib = BundleStdlibCliContext(() => bundleStdlib(core)())
       )
 
       CLI(context).parse(args.toList) match
-        case Right(_) => ExitCode.SUCCESS
-        case Left(report) =>
-          Console.err.println(DiagnosticRenderer.render(report))
-          ExitCode.ERROR
+        case Right(_)     => exit
+        case Left(errors) => failure(errors)
     catch
       case NonFatal(error) =>
-        Console.err.println(
-          DiagnosticRenderer.render(
-            DiagnosticReport.one(
-              Diagnostic(DiagnosticDomain.internal, Option(error.getMessage).getOrElse(error.getClass.getSimpleName))
-            )
-          )
-        )
-        ExitCode.ERROR
+        val message = Option(error.getMessage).getOrElse(error.getClass.getSimpleName)
+        failure(DiagnosticReport.one(Diagnostic(DiagnosticDomain.internal, message)))
 
-  private def verify(baseDir: Path)(
-      path: Path, flow: Option[String], timeoutSeconds: Int, proofFile: Option[Path]
-  ): Result[Unit] =
+  private def offlineVerification[A](
+      baseDir: Path, path: Path, timeoutSeconds: Int, proofFile: Option[Path], reporting: Boolean
+  )(run: (ProgramDef, Verifier, BlockStorage, ProofContext) => Result[A]): Result[A] =
     if timeoutSeconds <= 0 then Result.failure(DiagnosticDomain.verification, "--timeout must be positive")
     else validateProgramPath(path) match
       case Left(message) => Result.failure(DiagnosticDomain.verification, message, Some(SourceRef(path.toString, 1)))
       case Right(file) =>
-        println(s"Verifying $path")
+        if !reporting then println(s"Verifying $path")
         val automatic = new Z3Verifier(timeoutSeconds)
         val storage = BlockStorage(CasRepository(baseDir), GoBackend)
         for
           program <- Parser.parseProgramDef(file)
           verifier <- proofFile match
             case None => Right(automatic)
+            case Some(file) if reporting =>
+              // A missing checker or unreadable proof file affects only the goals that request it.
+              val explicit = new Verifier:
+                private lazy val checker = AnttVerifier.load(file, timeoutSeconds)
+                def verify(condition: VerificationCondition) = checker.flatMap(_.verify(condition))
+              Right(Verifier.route(automatic, explicit))
             case Some(file) => AnttVerifier.load(file, timeoutSeconds).map(Verifier.route(automatic, _))
-          proofs = new ProofContext(program, automatic)
+          result <- run(program, verifier, storage, new ProofContext(program, automatic))
+        yield result
+
+  private def report(baseDir: Path, options: ReportOptions): Result[GuaranteeReport] =
+    offlineVerification(baseDir, options.path, options.timeout, options.proofs, reporting = true) {
+      (program, verifier, storage, context) =>
+        GuaranteeReporter.collect(
+          program,
+          options.path.toString,
+          verifier,
+          options.required,
+          trustedInfrastructure = List("IR lowering", "Go compiler", "runtime"),
+          inspect = block => storage.inspectEvidence(block, program.structs, context)
+        ).map { result =>
+          if options.proofs.isDefined && !result.callables.exists(_.properties.exists(_.explicitProof.isDefined)) then
+            val error = Diagnostic(DiagnosticDomain.verification, "No selected flow requires an explicit @proof")
+            result.copy(diagnostics = result.diagnostics :+ error)
+          else result
+        }
+    }
+
+  private def verify(baseDir: Path)(
+      path: Path, flow: Option[String], timeoutSeconds: Int, proofFile: Option[Path]
+  ): Result[Unit] =
+    offlineVerification(baseDir, path, timeoutSeconds, proofFile, reporting = false) {
+      (program, verifier, storage, proofs) =>
+        for
           report <- ProgramVerifier.verify(program, verifier, flow, block =>
             storage.tryLoadVerified(block, program.structs, proofs).flatMap(_.artifact.implementation)
           )
@@ -129,6 +169,7 @@ object Main:
           else
             println(s"Reverified block IR: ${report.verifiedBlocks.mkString(", ")}.")
             println("Go lowering and compilation remain trusted.")
+    }
 
   private def test(core: Core, path: Path) = {
     validateProgramPath(path) match

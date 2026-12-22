@@ -34,3 +34,4 @@ metals.sbt
 # Project specific
 .formosa
 .claude
+/ROADMAP.md
