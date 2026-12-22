@@ -23,7 +23,7 @@ The native build produces `modules/cli/target/formosa`. To refresh the committed
 
 The package step writes `formosa-darwin-arm64.tar.gz`, its `.sha256` file and `install.sh` to `dist/`. The installer reuses a complete installation. If Z3 is missing, rerunning the installer creates a fresh copy alongside the damaged one and switches the CLI symlink after validation.
 
-The smoke test checks checksum rejection for both downloads, incomplete archives, repeated installation and recovery from a missing solver. It runs a proof and a counterexample with only the installed CLI on `PATH`. It also checks solver precedence, the explicit override, parsing and a flow test with an empty Go cache. It uses a temporary home and makes no model requests.
+The smoke test checks checksum rejection for both downloads, incomplete archives, repeated installation and recovery from a missing solver. It installs the embedded agent skill and compares it with [skills/formosa](../skills/formosa/). It runs a proof and a counterexample with only the installed CLI on `PATH`. It also checks solver precedence, the explicit override, parsing and a flow test with an empty Go cache. It uses a temporary home and makes no model requests.
 
 ### Optional AnTT checks
 

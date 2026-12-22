@@ -51,6 +51,7 @@ lazy val cli = project
     name := "Formosa",
     version := "0.1.0-SNAPSHOT",
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value,
+    Compile / unmanagedResourceDirectories += (ThisBuild / baseDirectory).value / "skills",
     libraryDependencies += "com.monovore" %% "decline" % "2.6.2",
     assembly / mainClass := (Compile / mainClass).value,
     assembly / assemblyJarName := s"${name.value}-${version.value}-all.jar",
@@ -65,7 +66,7 @@ lazy val cli = project
       "-H:+ReportExceptionStackTraces",
       "--enable-url-protocols=http,https",
       "-H:+UnlockExperimentalVMOptions",
-      "-H:IncludeResources=stdlib/.*|formosa-backends/.*|go/.*|prompts/.*|antt/.*",
+      "-H:IncludeResources=stdlib/.*|formosa-backends/.*|go/.*|prompts/.*|antt/.*|formosa/.*",
       "-H:-UnlockExperimentalVMOptions"
     ),
 

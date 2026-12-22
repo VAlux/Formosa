@@ -13,6 +13,7 @@ class CLISuite extends munit.FunSuite:
         verify = VerifyCliContext((_, _, _, _) => fail("verify should not be invoked")),
         parse = ParseCliContext(_ => fail("parse should not be invoked")),
         test = TestCliContext(_ => fail("test should not be invoked")),
+        installSkill = InstallSkillCliContext((_, _) => fail("install-skill should not be invoked")),
         bundleStdlib = BundleStdlibCliContext(() => { invoked = true; Right(()) })
       )
     )

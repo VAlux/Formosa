@@ -125,6 +125,19 @@ solver and report a damaged installation if it is missing. JVM and standalone de
 installation paths. Both flow verification and verified generation use this resolution. Generated
 applications have no solver dependency. See the [packaging guide](scripts/README.md).
 
+## Agent skill distribution
+
+The [Formosa skill](skills/formosa/SKILL.md) teaches agents to author applications outside this checkout.
+The CLI embeds `skills/formosa/` in the JAR and native image. `formosa install-skill <skills-directory>`
+copies it to `<skills-directory>/formosa/` without initializing project settings or contacting a provider.
+Use `--force` to replace modified bundled files. See the [installation examples](README.md#install-the-agent-skill).
+
+When language, runtime or CLI behavior changes, update the relevant skill references alongside this file.
+Keep each fenced `fz` example independently parseable. Register new skill files in
+[`SkillInstaller`](modules/cli/src/main/scala/entrypoint/SkillInstaller.scala).
+`sbt "cli/testOnly entrypoint.SkillInstallerSuite"` checks the installed copy against this repository
+and parses the examples with their imports.
+
 ## Behavioral Boundaries And Invariants
 When editing this codebase, preserve these core assumptions unless the task is explicitly changing the language/runtime contract:
 
@@ -156,4 +169,4 @@ The most useful mental shortcuts for agents working here are:
 - If a change affects execution semantics, inspect both `FlowNormalizer.scala` and the selected backend linker/generator path, not just the parser.
 - If a change affects generation behavior, check prompt construction, prompt interpolation, crystallization middleware, cache digests, and stdlib bundling.
 - If a change affects builtins or effects, inspect the backend runtime library, linker integration, and `.fz` parsing.
-- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `verify`, `test`, `crystallize`, `run`, and `bundle-stdlib`.
+- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `verify`, `test`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.

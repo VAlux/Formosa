@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dist="$PWD/dist"
+skill="$PWD/skills/formosa"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/test home"
@@ -57,6 +58,9 @@ run_formosa() {
   env -i HOME="$HOME" TMPDIR="$work" PATH="$HOME/.local/bin" \
     GOROOT=/missing GOFLAGS=-invalid formosa "$@"
 }
+run_formosa install-skill "$HOME/.agents/skills"
+diff -r -x .DS_Store "$skill" "$HOME/.agents/skills/formosa"
+test ! -e .formosa
 run_formosa verify verified-clamp.fz --flow Main | tee "$work/verify.log"
 grep -Fq 'Verified 1 flow under 1 block assumption.' "$work/verify.log"
 if run_formosa verify verification-overflow.fz > "$work/overflow.log" 2>&1; then

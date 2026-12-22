@@ -25,6 +25,35 @@ export PATH="$HOME/.local/bin:$PATH"
 
 For a manual install, extract the [release archive](https://github.com/VAlux/Formosa/releases/latest) and add its `formosa/bin` directory to your `PATH`. Keep `toolchains` alongside `bin`. For other platforms, see [building from source](#working-on-formosa).
 
+## Install the agent skill
+
+The CLI includes a [Formosa skill](skills/formosa/SKILL.md) for coding agents that read `SKILL.md`.
+It covers the language, standard library, tests, contracts and web assets. After installing Formosa,
+choose **one** skills directory your agent reads. For example, to share the skill with a project, run
+this from the project root.
+
+```sh
+formosa install-skill .agents/skills
+```
+
+For a personal installation, use your harness's skills directory instead.
+
+```sh
+# Codex
+formosa install-skill "${CODEX_HOME:-$HOME/.codex}/skills"
+
+# Claude Code
+formosa install-skill "$HOME/.claude/skills"
+```
+
+The command creates a `formosa/` subdirectory with the skill and its references. It works offline and
+leaves agent settings alone. After upgrading Formosa, repeat the command. If files differ, review any
+local edits and add `--force` to replace the bundled files. Other files are preserved. From a checkout,
+you can also copy the entire [skills/formosa](skills/formosa/) directory into your agent's skills directory.
+
+Start a new agent session and try “Write a Formosa program that sums the integers from 1 through n.
+Include zero and negative tests and run the checks without a model.”
+
 ## Quickstart
 
 ### 1. Write your first program

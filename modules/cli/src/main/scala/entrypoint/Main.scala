@@ -67,6 +67,7 @@ object Main:
         },
         verify = VerifyCliContext(verify(baseDir)),
         test = TestCliContext(path => test(core, path)),
+        installSkill = InstallSkillCliContext(SkillInstaller.install),
         bundleStdlib = BundleStdlibCliContext(() => bundleStdlib(core)())
       )
 

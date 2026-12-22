@@ -1,0 +1,150 @@
+# Formosa language and tests
+
+## Files and types
+
+- Put `@import lib/prices.fz` or `@import std/foundation.fz` on its own line without quotes, before declarations.
+  Local paths are relative to the importing file. Imports are transitive and share one namespace. A module
+  included twice is loaded once. Avoid cycles and duplicate names. Imported `Main` flows are dropped.
+- Write each signature and each ordinary expression on one line. Indent with spaces. Standalone `//` lines
+  are comments in code. Inside a block description or literal asset they become content.
+- Use identifiers like `Order`, `pricePerItem` and `total_1`. Avoid language keywords and `_` for names.
+  Positional arguments follow declaration order even if written with labels like `x=3`.
+- Scalar inputs are `int` (signed 32-bit), `long` (signed 64-bit), `float`, `double`, `bool`, `string`.
+  Write `-3`, `2.5`, `true`, `false`, `"one\ntwo"`. Integer literals default to `int` when they fit,
+  larger integers to `long` and decimals to `double`. Match concrete types when composing calls.
+- Use `unit` only for no value. Use `bytes` for binary I/O between flows and runtime calls. Generated
+  block signatures cannot contain `bytes`, including inside aggregates. Pass only scalars via CLI arguments.
+- Declare a `struct` with one typed field per line. Supply all fields in a literal. When shapes overlap, pass
+  the literal directly to a typed parameter to disambiguate it. Arrays are fixed-size and homogeneous.
+  Index from zero with an `int`. Guard dynamic indices before reading.
+
+```fz
+struct Order
+  prices: [int: 2]
+  discounted: bool
+
+flow selected(order: Order) -> price: int
+  price = if order.discounted then order.prices[1] else order.prices[0]
+
+  test chooses the discounted price
+    order = {prices: [12, 9], discounted: true}
+    expect selected(order) == 9
+
+flow Main(regular: int, sale: int, useSale: bool) -> price: int
+  price = selected({prices: [regular, sale], discounted: useSale})
+```
+
+## Blocks and executable examples
+
+Keep each block focused on one deterministic transformation. Specify the rule for all inputs, including ties,
+invalid values and boundaries where relevant. Choose tests that distinguish plausible wrong implementations.
+A block may use a bare output type or a named output. Its body is prose. Formosa joins description lines.
+
+```fz
+block initials(name: string) -> string
+  Split name on whitespace. Join the first character of each nonempty word in order.
+  Preserve case. Return an empty string when there are no words.
+
+  test mixed case and repeated spaces
+    expect initials("  Ada   van Rossum ") == "AvR"
+
+  test blank
+    expect initials("   ") == ""
+
+flow Main(name: string) -> label: string
+  label = initials(name)
+
+  test passes through initials
+    expect Main("Mary Ann") == "MA"
+```
+
+- In a prompt, `${name}`, `${order.discounted}` and `${order.prices[0]}` reference declared inputs.
+  Use existing fields and literal in-bounds indices. These are build-time prompt substitutions that can use
+  example values. Use `\${name}` for a literal marker. Construct runtime strings with `concatString` or a block.
+- A named test can bind setup values and have multiple assertions at the top level of the test body.
+  Write `expect predicate(x)`, `expect not predicate(x)`, or a single comparison using
+  `==`, `!=`, `<`, `<=`, `>`, `>=`. Use flow expressions on either side.
+- Block tests may call **only the enclosing block**, even in setup. Pure flow tests may call pure helpers.
+  Tests cannot reach effects. For the example above, parsing works immediately. The flow test needs a
+  built implementation of `initials`.
+- A build starts at `Main`. A block mentioned only in tests may remain fluid. Editing a description,
+  signature, test or referenced struct can invalidate a cached implementation. Recheck dependencies after edits.
+
+## Expressions and repetition
+
+- Bind with `name = expression`. Assign the output label explicitly. A flow returning a bare type uses
+  its own name as the implicit output label. Prefer a separate label. There is no top-level `return` or `yield`.
+- Call earlier helper flows, blocks or imported functions. Flow bodies cannot call `Main`. Direct recursion
+  needs a [termination measure](verification.md). Avoid forward or mutually recursive flow calls.
+- `if condition then a else b` needs a Boolean condition and branches of the same type. Boolean operators
+  bind in the order `not`, `and`, `or` and short-circuit. Use `do:` for a branch with local steps and a final
+  `yield value`. Align a multiline `else` with the line containing `if`.
+- Use `value match` with literal `case` arms for `int`, `long`, `double`, `bool` or `string`. To bind its result,
+  end the assignment line at `=` and indent the match header on the next line. Include a final `default:`
+  even for Booleans. A standalone match has `unit` arms and may omit the default.
+
+```fz
+@import std/foundation/int.fz
+
+flow Main(op: string, a: int, b: int) -> value: int
+  value =
+    op match
+      case "add": add(a, b)
+      case "distance": do:
+        delta = sub(a, b)
+        yield abs(delta)
+      default: 0
+
+  test distance
+    expect Main("distance", 3, 5) == 2
+
+  test unknown operation
+    expect Main("other", 3, 5) == 0
+```
+
+Use `var` and `:=` for mutable locals in a flow. Put `while condition:` at statement level. Keep the
+termination condition explicit and update the carried values on each iteration.
+
+```fz
+@import std/foundation/int.fz
+
+flow Main(n: int) -> total: int
+  var remaining = n
+  var acc = 0
+  while gt(remaining, 0):
+    acc := add(acc, remaining)
+    remaining := dec(remaining)
+  total = acc
+
+  test sums through n
+    expect Main(4) == 10
+    expect Main(0) == 0
+```
+
+Use `loop (i = n, acc = 0):` as a value expression for explicit state. End every path with `yield acc`
+or `recur(dec(i), add(acc, i))` in binding order, with matching arity and types. Use `if` for the split.
+See the [loop proof](verification.md) for a complete example.
+
+## Effects
+
+A flow infers the union of all callee effects, including nested calls and branches. An explicit
+`@effects` list must match that set exactly. A runtime `builtin` requires a backend implementation and
+declared effects. Import [existing capabilities](stdlib.md) by name from their module.
+For a new generated action, declare an `effect` with nonempty `@effects`, no return value and no tests.
+Effectful flows may still return values. They cannot carry tests or contracts.
+
+```fz
+@import std/runtime/terminal.fz
+
+effect announceCount(count: int)
+  @effects terminal.write
+  Write the decimal count followed by a space, the word items, and one newline to stdout.
+
+flow Main(count: int) -> unit
+  @effects terminal.write
+  printLine("Inventory")
+  announceCount(count)
+```
+
+Use a bare call for an action. Write `_ = call(...)` to discard a result deliberately. Check result flags
+from fallible operations before using their payloads.

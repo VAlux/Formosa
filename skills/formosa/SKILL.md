@@ -1,0 +1,67 @@
+---
+name: formosa
+description: Write, modify, debug, test, and verify Formosa language programs and libraries (.fz). Use for Formosa blocks, flows, effects, contracts, assets, standard library calls, and CLI diagnostics.
+---
+
+# Write Formosa programs
+
+Work in UTF-8 `.fz` files. Start from the project's entry file and follow its imports. Edit the source, tests and
+input assets. Formosa generates the implementation and build artifacts under `.formosa/`.
+
+## Choose the smallest implementation
+
+- Use a **flow** for explicit computation, branching, iteration and orchestration. Check the
+  [standard library](references/stdlib.md) before defining a new operation. Bundled functions and flow logic
+  let you write and test useful programs without a model.
+- Use a **block** for a missing pure operation. Give it a typed signature, precise natural-language behavior
+  and distinguishing examples. A model implements the block at build time. Specify edge cases in the body too.
+- Isolate I/O in a thin flow such as `Main`. Import runtime **builtins** for supported effects. Use an **effect**
+  for a custom generated action returning `unit`. Put testable decisions in pure helpers.
+- Read [language and tests](references/language.md) for declarations, structs, arrays, control flow,
+  interpolation, effects and test syntax. Read [web and JSON](references/web.md) for codecs, HTTP and browser
+  assets, or [verification](references/verification.md) for contracts, induction and proof diagnostics.
+
+## Start with a runnable shape
+
+```fz
+@import std/foundation/int.fz
+
+flow Main(items: int, price: int) -> total: int
+  total = if gt(items, 0) then mul(items, price) else 0
+
+  test three items
+    expect Main(3, 7) == 21
+
+  test empty order
+    expect Main(0, 7) == 0
+```
+
+Start declarations in column one. Indent by **two spaces** per level. Put imports first, metadata before
+the body and named tests after it. Declare helper flows before their callers. Give executable programs
+one `flow Main` with scalar CLI inputs. Assign the named output in each value-producing flow.
+Use `-> unit` for actions. Write calls in parameter order. Arithmetic and comparisons in flow expressions
+use functions like `add(a, b)` and `gt(a, b)`. Infix comparisons work in assertions and contracts.
+
+## Check the result
+
+Run commands from the project directory. Substitute the actual entry path for `main.fz`.
+
+1. Run `formosa parse main.fz` after editing. Fix the first source diagnostic and recheck imports, indentation,
+   calls and effects. Some type, argument and output errors only surface during testing or linking.
+2. Run `formosa test main.fz` for pure flow tests, including those in imported modules even when `Main`
+   performs I/O. Look for passed flow names. A successful exit with `no pure flow tests found` means nothing ran.
+   Block tests run during generation. If a dependency is still fluid (no cached or bundled implementation),
+   report which implementation is missing. Keep the test.
+3. For pure flows with postconditions, run `formosa verify main.fz` and report any block assumptions.
+   This works without a provider or a prior build.
+4. `formosa crystallize main.fz` builds the executable and can send source specifications and tests to the
+   configured provider. Check project permissions before building. In the Formosa compiler repository, run it only when
+   the user explicitly requests that exact command in the current turn. Respect the same boundary for builds
+   through wrappers. Provider settings live in `.formosa/config.yaml` and can use `OPENAI_BASE_URL`,
+   `OPENAI_MODEL` and `OPENAI_API_KEY`. Keep secrets out of prompts, tests and output.
+5. `formosa run main.fz 3 7` runs the **last built binary** shared by programs in this directory
+   (`.formosa/build/go/main` by default). It never rebuilds. Check that the binary matches the source and
+   that its effects are intended before running it.
+
+Report what actually parsed, ran or was proved, and identify any untested behavior. If the CLI is missing,
+keep the source usable and state which checks remain.

@@ -13,7 +13,8 @@ case class CliContext(
     parse: ParseCliContext,
     test: TestCliContext,
     bundleStdlib: BundleStdlibCliContext,
-    verify: VerifyCliContext
+    verify: VerifyCliContext,
+    installSkill: InstallSkillCliContext
 )
 
 object CliContext:
@@ -23,6 +24,7 @@ object CliContext:
   case class VerifyCliContext(run: (Path, Option[String], Int, Option[Path]) => Result[Unit])
   case class TestCliContext(path: Path => Result[Unit])
   case class BundleStdlibCliContext(run: () => Result[Unit])
+  case class InstallSkillCliContext(run: (Path, Boolean) => Result[Unit])
 
 class CLI(val context: CliContext):
 
@@ -65,12 +67,20 @@ class CLI(val context: CliContext):
       Opts.unit.map(_ => context.bundleStdlib.run())
     }
 
+  private val installSkillCmd: Command[Result[Unit]] =
+    Command("install-skill", "Install the Formosa agent skill under the given skills directory") {
+      val directory = Opts.argument[Path](metavar = "skills-directory")
+      val force = Opts.flag("force", help = "Replace changed files in the formosa skill").orFalse
+      (directory, force).mapN(context.installSkill.run)
+    }
+
   private val cli: Command[Result[Unit]] = Command("formosa", "GenAI-based programming language") {
     Opts.subcommand(parseCommand) orElse
       Opts.subcommand(verifyCommand) orElse
       Opts.subcommand(runCmd) orElse
       Opts.subcommand(crystallizeCmd) orElse
       Opts.subcommand(testCmd) orElse
+      Opts.subcommand(installSkillCmd) orElse
       Opts.subcommand(bundleStdlibCmd)
   }
 

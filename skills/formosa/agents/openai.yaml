@@ -1,0 +1,4 @@
+interface:
+  display_name: "Formosa"
+  short_description: "Write, test, and verify Formosa programs"
+  default_prompt: "Use $formosa to write a .fz program and check it with the local compiler."
