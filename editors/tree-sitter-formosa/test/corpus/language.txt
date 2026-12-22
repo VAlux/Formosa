@@ -1,0 +1,294 @@
+==================
+Declarations and metadata
+==================
+@import lib/math.fz
+@asset web/main.js as app(data: Data)
+struct Data
+  @derives json as encode, decode
+  items: [[int: 4]: 2]
+builtin print(msg: string) -> unit
+  @effects terminal.write
+effect log(data: Data)
+  @effects log.write
+  Log ${data.items}.
+asset page()
+  @content-type text/html
+  @path web
+  Make a page.
+---
+
+(source_file
+  (import_statement
+    (path))
+  (asset_import
+    (path)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (identifier)))))
+  (struct_declaration
+    (identifier)
+    (derives
+      (identifier)
+      (identifier)
+      (identifier))
+    (field
+      (identifier)
+      (array_type
+        (array_type
+          (primitive_type)
+          (number))
+        (number))))
+  (block_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (primitive_type))
+    (metadata
+      (metadata_value)))
+  (block_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (identifier)))))
+    (metadata
+      (metadata_value))
+    (description
+      (prompt_text)
+      (interpolation
+        (access
+          (identifier)
+          (identifier)))
+      (prompt_text)))
+  (block_declaration
+    (signature
+      (identifier)
+      (parameters))
+    (metadata
+      (asset_metadata
+        (metadata_value)))
+    (metadata
+      (asset_metadata
+        (metadata_value)))
+    (description
+      (prompt_text))))
+
+==================
+Prose, contracts and tests
+==================
+block clamp(x: int) -> int
+  @requires x >= 0
+  @ensures x > 0 implies result == x
+  if flow match
+  Return ${x}.
+
+  test example 1
+    var y = 1
+    expect clamp(x=y) == 1
+---
+
+(source_file
+  (block_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (primitive_type))
+    (contract
+      (binary
+        (identifier)
+        (number)))
+    (contract
+      (binary
+        (binary
+          (identifier)
+          (number))
+        (binary
+          (identifier)
+          (identifier))))
+    (description
+      (prompt_text))
+    (description
+      (prompt_text)
+      (interpolation
+        (identifier))
+      (prompt_text))
+    (test_section
+      (test_keyword)
+      (test_name)
+      (assignment
+        (identifier)
+        (number))
+      (binary
+        (call
+          (identifier)
+          (arguments
+            (named_argument
+              (identifier)
+              (identifier))))
+        (number)))))
+
+==================
+Flow expressions and bindings
+==================
+flow Main(n: int) -> result: int
+  @invariant n >= 0
+  @decreases n
+  @proof induction
+  // local state
+  var test = 0
+  while test < n:
+    test := add(test, 1)
+  data = {items: [test, -1]}
+  result = do:
+    x = data.items[0]
+    yield loop (i = x):
+      if not done(i) and true then
+        recur(next(i))
+      else
+        i match
+          case 0: yield 1
+          default: yield i
+  test example 1
+    test = 1
+    expect Main(test) == 1
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (identifier)
+      (primitive_type))
+    (contract
+      (binary
+        (identifier)
+        (number)))
+    (contract
+      (identifier))
+    (contract
+      (identifier))
+    (comment)
+    (assignment
+      (identifier)
+      (number))
+    (while_statement
+      (binary
+        (identifier)
+        (identifier))
+      (assignment
+        (identifier)
+        (call
+          (identifier)
+          (arguments
+            (identifier)
+            (number)))))
+    (assignment
+      (identifier)
+      (record
+        (field_value
+          (identifier)
+          (array
+            (identifier)
+            (unary
+              (number))))))
+    (assignment
+      (identifier)
+      (do_expression
+        (assignment
+          (identifier)
+          (index
+            (access
+              (identifier)
+              (identifier))
+            (number)))
+        (loop_expression
+          (arguments
+            (named_argument
+              (identifier)
+              (identifier)))
+          (conditional
+            (binary
+              (unary
+                (call
+                  (identifier)
+                  (arguments
+                    (identifier))))
+              (boolean))
+            (arguments
+              (call
+                (identifier)
+                (arguments
+                  (identifier))))
+            (match_expression
+              (identifier)
+              (case_clause
+                (number)
+                (number))
+              (case_clause
+                (identifier)))))))
+    (test_section
+      (test_keyword)
+      (test_name)
+      (assignment
+        (identifier)
+        (number))
+      (binary
+        (call
+          (identifier)
+          (arguments
+            (identifier)))
+        (number)))))
+
+==================
+Literal content and references
+==================
+static asset page() -> body: string
+  @content-type text/html
+  @path web
+
+  <style>
+    @media screen { body { color: red } }
+  </style>
+  <script>const x = `${status}`;</script>
+  // not a comment
+  ${appHeader()}<main></main>
+  @path literal
+---
+
+(source_file
+  (static_asset
+    (signature
+      (identifier)
+      (parameters)
+      (identifier)
+      (primitive_type))
+    (asset_metadata
+      (metadata_value))
+    (asset_metadata
+      (metadata_value))
+    (asset_text)
+    (asset_text)
+    (asset_text)
+    (asset_text)
+    (asset_text)
+    (asset_text)
+    (asset_reference
+      (reference_start)
+      (identifier))
+    (asset_text)
+    (asset_text)))

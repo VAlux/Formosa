@@ -1,0 +1,43 @@
+==================
+Odd indentation
+:error
+==================
+flow Main() -> int
+   x = 1
+---
+(source_file)
+
+==================
+Skipped level
+:error
+==================
+flow Main() -> int
+  x = do:
+      yield 1
+---
+(source_file)
+
+==================
+Incomplete signature
+:error
+==================
+block partial(x:
+---
+(source_file)
+
+==================
+Unfinished call before another flow
+==================
+flow First() -> int
+  x = foo(
+
+flow Next() -> int
+  y = 2
+---
+(source_file
+  (flow_declaration
+    (signature (identifier) (parameters) (primitive_type))
+    (assignment (identifier) (identifier) (ERROR)))
+  (flow_declaration
+    (signature (identifier) (parameters) (primitive_type))
+    (assignment (identifier) (number))))

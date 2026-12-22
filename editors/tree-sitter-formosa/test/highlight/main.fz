@@ -1,0 +1,28 @@
+flow Main(n: int) -> int
+  // <- keyword
+  // ^ function
+  //      ^ variable.parameter
+  //         ^ type.builtin
+  test = f(n)
+  // <- variable
+  //   ^ operator
+  //     ^ function.call
+  test example 1
+    // <- keyword
+    // ^ label
+    expect true == false
+    // <- keyword
+    //     ^ boolean
+
+block read(input: Data) -> int
+  @requires input.value > 0
+  if flow match ${input.value}
+//^ string
+//              ^ punctuation.special
+//                      ^ property
+
+static asset page()
+  ${status} ${appHeader()}
+//^ string
+//          ^ punctuation.special
+//            ^ function.call

@@ -1,0 +1,10 @@
+{
+  "grammars": [{
+    "name": "formosa",
+    "scope": "source.formosa",
+    "path": ".",
+    "file-types": ["fz"],
+    "highlights": "queries/highlights.scm"
+  }],
+  "metadata": { "version": "0.1.0" }
+}
