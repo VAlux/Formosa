@@ -128,7 +128,7 @@ private[parser] final class SourceReader(src: String, path: String):
           case ("asset" | "static asset", None) => Port("body", FormosaType.String)
           case (_, Some((label, tpe))) => Port(label.getOrElse(if kind.endsWith("asset") then "body" else name), tpe)
           case _ => sys.error(s"Expected output type for $kind '$name'")
-        readCallable(kind, name, inputs, output)
+        readCallable(kind, name, inputs, output, result.flatMap(_._1))
       case _ => sys.error(s"Expected a .fz declaration, found '$header'")
 
   private def inBody: Boolean =
@@ -176,7 +176,13 @@ private[parser] final class SourceReader(src: String, path: String):
 
   private val contractPattern = """@(requires|ensures|invariant|decreases|proof)\b(.*)""".r
 
-  private def readMetadata(kind: String, name: String, inputs: List[Port], output: Port): Metadata =
+  private def readMetadata(
+      kind: String,
+      name: String,
+      inputs: List[Port],
+      output: Port,
+      outputLabel: Option[String]
+  ): Metadata =
     val requires = ListBuffer.empty[ContractClause]
     val ensures = ListBuffer.empty[ContractClause]
     val flowClauses = ListBuffer.empty[RawClause]
@@ -195,9 +201,14 @@ private[parser] final class SourceReader(src: String, path: String):
           if rest.isEmpty || !rest.head.isWhitespace then sys.error(s"Expected an expression after @$directive")
           val text = rest.trim
           val ref = source(cursor).copy(column = Some(3 + line.length - text.length))
+          if directive == "ensures" then
+            outputLabel.filter(label => label != "result" && inputs.exists(_.name == label)).foreach { label =>
+              throw ContractTypeChecker.Error(s"Output label '$label' conflicts with an input name", ref)
+            }
           if kind == "flow" then flowClauses += RawClause(directive, text, ref)
           else if directive == "requires" then requires += ContractTypeChecker.check(text, ref, inputs, None)
-          else if directive == "ensures" then ensures += ContractTypeChecker.check(text, ref, inputs, Some(output.tpe))
+          else if directive == "ensures" then
+            ensures += ContractTypeChecker.check(text, ref, inputs, Some(output.tpe), outputLabel = outputLabel)
           else sys.error(s"@$directive is only supported on flows")
         case s"@effects $names" =>
           val values = checked(parse(names.trim, effects(using _)), "effects")
@@ -254,11 +265,17 @@ private[parser] final class SourceReader(src: String, path: String):
         location = start + e.line - 1
         throw e
 
-  private def readCallable(kind: String, name: String, inputs: List[Port], output: Port): Unit =
+  private def readCallable(
+      kind: String,
+      name: String,
+      inputs: List[Port],
+      output: Port,
+      outputLabel: Option[String]
+  ): Unit =
     val header = source(location)
     val literal = kind == "static asset"
     val asset = kind.endsWith("asset")
-    val Metadata(declared, mime, directory, contract, clauses) = readMetadata(kind, name, inputs, output)
+    val Metadata(declared, mime, directory, contract, clauses) = readMetadata(kind, name, inputs, output, outputLabel)
     val bodyStart = cursor
     val body = ListBuffer.empty[String]
     while inBody && (literal || !atTest) do
@@ -278,7 +295,7 @@ private[parser] final class SourceReader(src: String, path: String):
         flows += located(bodyStart) {
           val text = FlowLine.joinLiterals(body.toVector).mkString("\n")
           FlowBodyParser.parse(name, inputs, output, text, declared, i => Some(source(bodyStart + i)))
-            .copy(tests = tests, clauses = clauses)
+            .copy(tests = tests, clauses = clauses, outputLabel = outputLabel)
         }
       case "builtin" =>
         sources = sources.copy(builtins = sources.builtins.updated(name, header))

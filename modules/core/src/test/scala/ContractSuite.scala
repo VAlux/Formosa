@@ -55,10 +55,38 @@ class ContractSuite extends munit.FunSuite:
     )
     assertEquals(flow.contract.ensures.last.predicate, Binary(Ge, Ref("result", Int64), Number(Long.MinValue, Int64)))
 
+  test("resolves explicit return labels and result to the same value in block and flow postconditions"):
+    val program = parse(
+      """block identity(x: bool) -> allowed: bool
+        |  @ensures x implies allowed
+        |  @ensures allowed == result
+        |  Return x.
+        |
+        |flow check(x: bool) -> allowed: bool
+        |  @ensures x implies allowed
+        |  @ensures allowed == result
+        |  allowed = x""".stripMargin
+    )
+    import Operator.*
+    val result = Ref("result", Bool)
+    val expected = List(Binary(Implies, Ref("x", Bool), result), Binary(Eq, result, result))
+    assertEquals(program.blocks.head.contract.ensures.map(_.predicate), expected)
+    assertEquals(program.flows.head.contract.ensures.map(_.predicate), expected)
+
+  test("checks explicit return label collisions and provides result for unlabeled returns"):
+    for (kind, body) <- List("block" -> "Return x.", "flow" -> "copy = x") do
+      val unlabeled = s"$kind copy(x: bool) -> bool\n  @ensures result == x\n  $body"
+      parse(unlabeled)
+      assert(Parser.parseProgramDef(unlabeled.replace("result == x", "copy == x")).isLeft)
+      val collision = unlabeled.replace("-> bool", "-> x: bool")
+      val report = expectFailure(Parser.parseProgramDef(collision))
+      assert(render(report).contains("Output label 'x' conflicts with an input name"))
+      assertEquals(report.diagnostics.head.source.map(_.line), Some(2))
+
   test("rejects invalid names, types, ranges, syntax and out-of-scope expressions on the clause line"):
     List(
       "@requires result > 0",
-      "@ensures out == x",
+      "@requires out == x",
       "@ensures local == x",
       "@ensures result",
       "@ensures result == y",

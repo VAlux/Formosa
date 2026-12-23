@@ -25,7 +25,8 @@ private[lang] object FlowContracts:
       flow: Flow,
       raw: List[RawClause],
       structs: Map[String, StructDef],
-      domains: Map[String, FormosaType.Finite] = Map.empty
+      domains: Map[String, FormosaType.Finite],
+      outputLabel: Option[String]
   ): Contract =
     if raw.isEmpty then return Contract()
     if flow.inputs.exists(_.name == "result") then
@@ -45,7 +46,8 @@ private[lang] object FlowContracts:
     raw.foreach { case RawClause(directive, text, source) =>
       directive match
         case "requires" => requires += ContractTypeChecker.check(text, source, inputs, None, domains)
-        case "ensures"  => ensures += ContractTypeChecker.check(text, source, inputs, Some(flow.output.tpe), domains)
+        case "ensures" =>
+          ensures += ContractTypeChecker.check(text, source, inputs, Some(flow.output.tpe), domains, outputLabel)
         case "proof" =>
           if (flow.output :: inputs).exists(_.tpe.isInstanceOf[FormosaType.Finite]) then
             throw Error("Explicit AnTT proofs do not support enums", source)

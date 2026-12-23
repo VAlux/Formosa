@@ -116,7 +116,7 @@ and verified block IR with enum signatures are unsupported.
 ### Contract language
 
 - Pure blocks and pure flows accept `@requires` and `@ensures` metadata before the body. Each set of clauses is a conjunction. Omitting preconditions admits all inputs.
-- Preconditions refer to inputs. Postconditions may also refer to the output as `result`. Contracted declarations cannot name an input `result`. Local bindings and the declared output label are outside the contract scope.
+- Preconditions refer to inputs. Postconditions may refer to the output as `result` or by its explicit return label. Contracted declarations cannot name an input `result`, and declarations with postconditions cannot reuse an input name as the return label. Local bindings are outside the contract scope.
 - Each clause is Boolean. The grammar supports `int`, `long`, `bool`, decimal integers, `true`, `false` and parentheses. From highest to lowest precedence the operators are unary minus, `*`, binary `+` and `-`, signed ordering, `==` and `!=`, `not`, `and`, `or` and right-associative `implies`. Literals take their width from context. Mixing integer widths is an error. Arithmetic wraps at signed 32-bit or 64-bit boundaries.
 - Flow contracts also admit same-enum equality and inequality, qualified constants and membership.
   Enum values have no ordering, arithmetic or implicit conversion to integers or strings.

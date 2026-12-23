@@ -309,7 +309,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     rawFlows.flatMap { rawFlow =>
       try
         val flow = resolver(FlowParser.toFlowSource(rawFlow))
-        Some(flow.copy(contract = FlowContracts.check(flow, rawFlow.clauses, structMap, domains)))
+        val contract = FlowContracts.check(flow, rawFlow.clauses, structMap, domains, rawFlow.outputLabel)
+        Some(flow.copy(contract = contract))
       catch
         case error: EnumMatchError =>
           add(error.message, error.source.orElse(flowSource(rawFlow.name)))

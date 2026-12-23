@@ -84,7 +84,8 @@ private[lang] case class RawFlow(
     surfaceStatements: List[RawFlowSurfaceStmt],
     tests: List[CallableTest] = Nil,
     declaredEffects: Option[EffectSet] = None,
-    clauses: List[RawClause] = Nil
+    clauses: List[RawClause] = Nil,
+    outputLabel: Option[String] = None
 )
 
 /** All raw definitions parsed from a single source file. No cross-definition validation has run yet. */

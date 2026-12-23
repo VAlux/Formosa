@@ -43,10 +43,10 @@ enum FlightStatus
   Cancelled
 
 flow canTransition(fromStatus: FlightStatus, toStatus: FlightStatus) -> allowed: bool
-  @ensures fromStatus == FlightStatus.Cancelled implies not result
-  @ensures fromStatus == FlightStatus.Landed implies not result
-  @ensures fromStatus == FlightStatus.Scheduled and toStatus == FlightStatus.Delayed implies result
-  @ensures fromStatus == toStatus implies not result
+  @ensures fromStatus == FlightStatus.Cancelled implies not allowed
+  @ensures fromStatus == FlightStatus.Landed implies not allowed
+  @ensures fromStatus == FlightStatus.Scheduled and toStatus == FlightStatus.Delayed implies allowed
+  @ensures fromStatus == toStatus implies not allowed
 
   allowed =
     fromStatus match

@@ -30,13 +30,16 @@ object ContractTypeChecker:
       source: SourceRef,
       inputs: List[Port],
       result: Option[FormosaType],
-      domains: Map[String, FormosaType.Finite] = Map.empty
+      domains: Map[String, FormosaType.Finite] = Map.empty,
+      outputLabel: Option[String] = None
   ): ContractClause =
     val names = inputs.map(p => p.name -> p.tpe).toMap
     if names.contains("result") then throw Error("Contracted inputs cannot be named 'result'", source)
     if names.size != inputs.size then throw Error("Contracted inputs must have distinct names", source)
     val env = names ++ result.map("result" -> _)
-    ContractClause(expression(text, source, env, Bool, allowConditional = false, domains = domains), source)
+    val alias = outputLabel.filter(_ => result.nonEmpty)
+    val predicate = expression(text, source, env, Bool, allowConditional = false, domains = domains, resultAlias = alias)
+    ContractClause(predicate, source)
 
   private[verification] def expression(
       text: String,
@@ -45,7 +48,8 @@ object ContractTypeChecker:
       expectedType: FormosaType,
       allowConditional: Boolean,
       measure: Boolean = false,
-      domains: Map[String, FormosaType.Finite] = Map.empty
+      domains: Map[String, FormosaType.Finite] = Map.empty,
+      resultAlias: Option[String] = None
   ): Predicate =
     val stream = tokens.findAllMatchIn(text).buffered
 
@@ -106,9 +110,10 @@ object ContractTypeChecker:
       Number(index.toLong, d)
 
     def resolve(name: String, at: Int): Predicate =
-      name.split("[.]").toList match
+      val binding = if resultAlias.contains(name) then "result" else name
+      binding.split("[.]").toList match
         case id :: value :: Nil if domains.contains(id) && !env.contains(name) => variant(domains(id), value, at)
-        case _ => Ref(name, reference(name, at))
+        case _ => Ref(binding, reference(binding, at))
 
     def reference(name: String, at: Int): FormosaType =
       val tpe = env.getOrElse(name, fail(s"Unknown contract identifier '$name'", at))
