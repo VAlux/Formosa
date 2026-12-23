@@ -35,3 +35,15 @@ flow data() -> out: Data
       // <- number
     ]
   }
+
+enum State
+  // <- keyword
+  // ^ type
+  Ready
+  // <- constant
+  Done
+
+flow ready(state: State) -> ok: bool
+  ok = state in {Ready}
+  //         ^ operator
+  //             ^ constant

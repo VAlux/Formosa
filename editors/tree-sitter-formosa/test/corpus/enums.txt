@@ -1,0 +1,60 @@
+==================
+Enum match and membership
+==================
+
+enum State
+  Ready
+  Done
+
+flow allowed(a: State, b: State) -> ok: bool
+  @ensures a == State.Done implies not result
+  ok =
+    a match
+      case Ready: b in {Done}
+      case Done: false
+
+---
+
+(source_file
+  (enum_declaration
+    (identifier)
+    (variant
+      (identifier))
+    (variant
+      (identifier)))
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (identifier)))
+        (parameter
+          (identifier)
+          (named_type
+            (identifier))))
+      (identifier)
+      (primitive_type))
+    (contract
+      (binary
+        (binary
+          (identifier)
+          (access
+            (identifier)
+            (identifier)))
+        (unary
+          (identifier))))
+    (assignment
+      (identifier)
+      (match_expression
+        (identifier)
+        (case_clause
+          (identifier)
+          (membership
+            (identifier)
+            (variant
+              (identifier))))
+        (case_clause
+          (identifier)
+          (boolean))))))

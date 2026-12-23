@@ -1,5 +1,5 @@
 (identifier) @variable
-["struct" "block" "effect" "builtin" "flow" "static" "asset" "as"
+["enum" "struct" "block" "effect" "builtin" "flow" "static" "asset" "as"
  "var" "while" "if" "then" "else" "match" "case" "default" "loop"
  "do" "yield" "recur" "expect" (test_keyword)] @keyword
 
@@ -15,6 +15,9 @@
 (field (identifier) @property)
 (field_value (identifier) @property)
 (access property: (identifier) @property)
+(enum_declaration name: (identifier) @type)
+(variant (identifier) @constant)
+(case_clause (identifier) @constant)
 (struct_declaration (identifier) @type)
 (named_type) @type
 (primitive_type) @type.builtin
@@ -29,4 +32,4 @@
 "unit" @constant.builtin
 (comment) @comment
 ["->" "=" ":=" "==" "!=" "<" "<=" ">" ">=" "+" "-" "*" "/" "%"
- "and" "or" "not" "implies"] @operator
+ "in" "and" "or" "not" "implies"] @operator
