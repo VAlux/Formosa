@@ -26,3 +26,12 @@ static asset page()
 //^ string
 //          ^ punctuation.special
 //            ^ function.call
+
+flow data() -> out: Data
+  out = {
+    "items": [
+    // <- property
+      42
+      // <- number
+    ]
+  }

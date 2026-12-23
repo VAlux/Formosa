@@ -2614,3 +2614,57 @@ class ParserSuite extends munit.FunSuite:
          |""".stripMargin
     val pd = parse(src)
     assertEquals(pd.blocks.head.name, "f")
+
+  test("multiline JSON-style structs and arrays lower like inline literals"):
+    val header =
+      """struct Data
+        |  label: string
+        |  items: [int: 2]
+        |flow sample() -> out: Data
+        |""".stripMargin
+    val multiline = parse(header +
+      """  out =
+        |    {
+        |      "label": "a \" } [",
+        |      "items": [
+        |        1,
+        |        // second value
+        |
+        |        2
+        |      ]
+        |    }
+        |""".stripMargin)
+    val inline = parse(header + """  out = {"label": "a \" } [", "items": [1, 2]}""")
+    assertEquals(multiline.orderedFlows.head.statements, inline.orderedFlows.head.statements)
+
+  test("supports multiline literals in test bindings, call arguments and both sides of expect"):
+    val p = parse(
+      """struct Data
+        |  items: [int: 2]
+        |block items(data: Data) -> result: [int: 2]
+        |  Returns the items.
+        |  test values
+        |    xs = [
+        |      1,
+        |      2
+        |    ]
+        |    expect items({
+        |      items = xs
+        |    }) == [
+        |      1, 2
+        |    ]
+        |    expect xs[1] == 2
+        |""".stripMargin
+    )
+    val statements = p.blocks.head.tests.head.statements
+    assertEquals(statements.size, 3)
+    assertEquals(statements(1).asInstanceOf[TestStmt.Expect].source, "expect items({ items = xs }) == [ 1, 2 ]")
+
+  test("reports physical lines inside and after multiline literals"):
+    val header = "flow sample() -> out: [int: 2]\n  out = [\n"
+    def errorLine(body: String) =
+      expectFailure(Parser.parseProgramDef(header + body)).diagnostics.head.source.map(_.line)
+    assertEquals(errorLine("   1, 2\n  ]"), Some(3))
+    assertEquals(errorLine("    1, 2\n  }"), Some(4))
+    assertEquals(errorLine("    1, 2"), Some(2))
+    assertEquals(errorLine("    1, 2\n  ]\n  bad ="), Some(5))

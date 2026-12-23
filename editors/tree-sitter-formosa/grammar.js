@@ -1,4 +1,6 @@
 const list = rule => optional(seq(rule, repeat(seq(',', rule))));
+const literalList = ($, rule) => seq(optional($._literal_break),
+  optional(seq(rule, repeat(seq(',', optional($._literal_break), rule)), optional($._literal_break))));
 const suite = ($, rule) => seq($._indent, repeat1(rule), $._dedent);
 const line = ($, rule) => seq(rule, $._newline);
 
@@ -78,9 +80,12 @@ module.exports = grammar({
     call: $ => seq($.identifier, $.arguments),
     arguments: $ => seq('(', list(choice($._expression, $.named_argument)), ')'),
     named_argument: $ => seq($.identifier, '=', $._expression),
-    array: $ => seq('[', list($._expression), ']'),
-    record: $ => seq('{', list($.field_value), '}'),
-    field_value: $ => seq(choice($.identifier, $.string), choice(':', '='), $._expression),
+    // Literal line breaks leave the enclosing statement's indentation stack untouched.
+    _literal_break: $ => seq($._continuation, repeat(seq($.comment, $._continuation))),
+    _continuation: _ => /\r?\n( *\r?\n)*  /,
+    array: $ => seq('[', literalList($, $._expression), ']'),
+    record: $ => seq('{', literalList($, $.field_value), '}'),
+    field_value: $ => seq(choice($.identifier, $.string), choice(':', '='), optional($._literal_break), $._expression),
     boolean: _ => choice('true', 'false'),
     number: _ => /[0-9]+(\.[0-9]+)?/,
     string: _ => /"([^"\\\r\n]|\\.)*"/,

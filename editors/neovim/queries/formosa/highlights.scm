@@ -21,6 +21,7 @@
 
 (test_name) @label
 [(prompt_text) (asset_text) (string) (path) (metadata_value)] @string
+(field_value . (string) @property)
 (interpolation ["${" "}"] @punctuation.special)
 (asset_reference [(reference_start) "}"] @punctuation.special)
 (number) @number

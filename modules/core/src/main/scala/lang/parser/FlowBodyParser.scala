@@ -96,7 +96,7 @@ private[parser] final class FlowBodyParser(name: String, lines: Vector[FlowLine]
         else if line.content.startsWith("loop ") then parseLoopExpr(line.content, line.indent, idx + 1)
         else if line.content.startsWith("if ") then parseIfExpr(line.content, line.indent, idx + 1)
         else if isMatchHeader(line.content) then parseMatchExpr(line.content, line.indent, idx + 1)
-        else if line.content.startsWith("yield") || line.content.startsWith("recur") then
+        else if List("yield", "recur", "{", "[").exists(line.content.startsWith(_)) then
           (parseInlineFlowExpr(line.content), idx + 1)
         else syntaxError(line, s"Expected an indented block expression after '=', found '${line.content}'")
       case None => sys.error(s"Flow '$name' has an incomplete multiline expression")

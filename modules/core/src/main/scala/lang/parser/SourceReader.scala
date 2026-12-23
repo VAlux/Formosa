@@ -220,7 +220,9 @@ private[parser] final class SourceReader(src: String, path: String):
         cursor += 1
       if statements.forall(_.isBlank) then sys.error(s"Expected a body for test '$label'")
       val owner = s"${kind.capitalize} '$name'"
-      tests += CallableTest(label, located(first)(TestParser.parseTestBody(owner, label, statements.toVector)))
+      tests += CallableTest(label, located(first) {
+        TestParser.parseTestBody(owner, label, FlowLine.joinLiterals(statements.toVector))
+      })
 
     tests.toList
 
@@ -254,7 +256,8 @@ private[parser] final class SourceReader(src: String, path: String):
       case "flow" =>
         sources = sources.copy(flows = sources.flows.updated(name, header))
         flows += located(bodyStart) {
-          FlowBodyParser.parse(name, inputs, output, body.mkString("\n"), declared).copy(tests = tests, clauses = clauses)
+          val text = FlowLine.joinLiterals(body.toVector).mkString("\n")
+          FlowBodyParser.parse(name, inputs, output, text, declared).copy(tests = tests, clauses = clauses)
         }
       case "builtin" =>
         sources = sources.copy(builtins = sources.builtins.updated(name, header))

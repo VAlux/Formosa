@@ -292,3 +292,51 @@ static asset page() -> body: string
       (identifier))
     (asset_text)
     (asset_text)))
+
+==================
+Nested multiline literals
+==================
+flow sample() -> out: Data
+  out = {
+    "items": [
+      // values
+      1,
+      2
+    ]
+  }
+  test items
+    expect sample().items == [
+      1, 2
+    ]
+
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters)
+      (identifier)
+      (named_type
+        (identifier)))
+    (assignment
+      (identifier)
+      (record
+        (field_value
+          (string)
+          (array
+            (comment)
+            (number)
+            (number)))))
+    (test_section
+      (test_keyword)
+      (test_name)
+      (binary
+        (access
+          (call
+            (identifier)
+            (arguments))
+          (identifier))
+        (array
+          (number)
+          (number))))))

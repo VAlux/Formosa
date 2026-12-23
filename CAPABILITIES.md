@@ -38,6 +38,10 @@ Use `.fz` for programs and imports. Declarations start in column one with `struc
 the body. Named `test <name>` cases follow the body at the same indentation with assertions one level
 deeper. Standalone `//` comments are allowed outside prompts and literal assets. See [README.md](README.md).
 
+Struct literals (including JSON-style keys) and array literals can span lines in flows and tests,
+including call arguments and `expect` comparisons. Indent contents two spaces beyond the opening
+line and align the closing delimiter with that line. Keep commas between entries.
+
 ## Editor support
 
 [Zed and Neovim](editors/README.md) share the ABI 14 Tree-sitter grammar under

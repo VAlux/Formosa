@@ -323,6 +323,24 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 
 **Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
 
+**Multiline literals.** In flows and tests, indent each level of a JSON-style struct or array by two spaces. Align the closing brace or bracket with the line that opened it. Keep commas between fields and elements. You can also use `items = [...]` for a struct field.
+
+```fz
+struct Data
+  items: [int: 3]
+
+flow sample() -> out: Data
+  out = {
+    "items": [
+      10,
+      20,
+      30
+    ]
+  }
+  test first item
+    expect sample().items[0] == 10
+```
+
 **Tests.** The `test` command runs tests on pure flows. Their dependencies need bundled or previously built implementations. Formosa checks a block’s own tests when it generates that block.
 
 [Browse examples](examples/) · [Standard library](modules/core/src/main/resources/stdlib/) · [Language and compiler details](CAPABILITIES.md)
