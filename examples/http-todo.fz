@@ -44,7 +44,13 @@ block renderTodoShell(ids: TodoDomIds) -> body: string
 
   test shell is not empty
 
-    expect renderTodoShell(ids={"taskInput":"task-input","taskAdd":"task-add","taskSummary":"task-summary","emptyState":"empty-state","taskList":"task-list"}) != ""
+    expect renderTodoShell(ids={
+      "taskInput": "task-input",
+      "taskAdd": "task-add",
+      "taskSummary": "task-summary",
+      "emptyState": "empty-state",
+      "taskList": "task-list"
+    }) != ""
 
 block renderTodoAppEntry(ids: TodoDomIds) -> body: string
   Return the browser entry module for the todo app.
@@ -74,14 +80,26 @@ block renderTodoAppEntry(ids: TodoDomIds) -> body: string
 
   test script is not empty
 
-    expect renderTodoAppEntry(ids={"taskInput":"task-input","taskAdd":"task-add","taskSummary":"task-summary","emptyState":"empty-state","taskList":"task-list"}) != ""
+    expect renderTodoAppEntry(ids={
+      "taskInput": "task-input",
+      "taskAdd": "task-add",
+      "taskSummary": "task-summary",
+      "emptyState": "empty-state",
+      "taskList": "task-list"
+    }) != ""
 
 flow printBanner(port: int) -> unit
   @effects terminal.write
   printLine("Server started on port ${port}")
 
 flow todoDomIds() -> ids: TodoDomIds
-  ids = {"taskInput": "task-input", "taskAdd": "task-add", "taskSummary": "task-summary", "emptyState": "empty-state", "taskList": "task-list"}
+  ids = {
+    "taskInput": "task-input",
+    "taskAdd": "task-add",
+    "taskSummary": "task-summary",
+    "emptyState": "empty-state",
+    "taskList": "task-list"
+  }
 
 flow isGetMethod(method: string) -> result: bool
   result = eqString(method, "GET")

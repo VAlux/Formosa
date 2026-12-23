@@ -50,7 +50,14 @@ block canTransition(statuses: FlightStatuses, fromStatus: string, toStatus: stri
 
   test Transition policy
 
-    statuses = {"scheduled": "SCHEDULED", "delayed": "DELAYED", "departed": "DEPARTED", "inAir": "IN_AIR", "landed": "LANDED", "cancelled": "CANCELLED"}
+    statuses = {
+      "scheduled": "SCHEDULED",
+      "delayed": "DELAYED",
+      "departed": "DEPARTED",
+      "inAir": "IN_AIR",
+      "landed": "LANDED",
+      "cancelled": "CANCELLED"
+    }
     expect canTransition(statuses, "SCHEDULED", "DELAYED") == true
     expect canTransition(statuses, "SCHEDULED", "DEPARTED") == true
     expect canTransition(statuses, "SCHEDULED", "CANCELLED") == true

@@ -52,55 +52,259 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
   If the new head would overlap any active snake body entry from `segments[1]` through `segments[state.length - 1]`, return a copy of the state with `running = 0` and do not write the colliding head into `segments`.
 
   test keeps moving right when no key is pressed
-    var straightRightSegments = [87, 86, 85, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var movedRightSegments = [88, 87, 86, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var state = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = straightRightSegments }
-    var expected = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = movedRightSegments }
+    var straightRightSegments = [
+      87, 86, 85, 84, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var movedRightSegments = [
+      88, 87, 86, 85, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var state = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 0,
+      length = 4,
+      dir = 1,
+      food = 120,
+      segments = straightRightSegments
+    }
+    var expected = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 0,
+      length = 4,
+      dir = 1,
+      food = 120,
+      segments = movedRightSegments
+    }
     expect updateGame(state=state, key=-1, entropy=7) == expected
 
   test ignores an unrelated key and still advances
-    var straightRightSegments = [87, 86, 85, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var movedRightSegments = [88, 87, 86, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var state = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = straightRightSegments }
-    var expected = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = movedRightSegments }
+    var straightRightSegments = [
+      87, 86, 85, 84, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var movedRightSegments = [
+      88, 87, 86, 85, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var state = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 0,
+      length = 4,
+      dir = 1,
+      food = 120,
+      segments = straightRightSegments
+    }
+    var expected = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 0,
+      length = 4,
+      dir = 1,
+      food = 120,
+      segments = movedRightSegments
+    }
     expect updateGame(state=state, key=120, entropy=7) == expected
 
   test ignores a direct reverse turn
-    var straightRightSegments = [87, 86, 85, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var movedRightSegments = [88, 87, 86, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var state = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = straightRightSegments }
-    var expected = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = movedRightSegments }
+    var straightRightSegments = [
+      87, 86, 85, 84, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var movedRightSegments = [
+      88, 87, 86, 85, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var state = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 0,
+      length = 4,
+      dir = 1,
+      food = 120,
+      segments = straightRightSegments
+    }
+    var expected = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 0,
+      length = 4,
+      dir = 1,
+      food = 120,
+      segments = movedRightSegments
+    }
     expect updateGame(state=state, key=97, entropy=7) == expected
 
   test turns upward on w
-    var straightRightSegments = [87, 86, 85, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var movedUpSegments = [67, 87, 86, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var state = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 1, food = 120, segments = straightRightSegments }
-    var expected = { running = 1, width = 20, height = 10, score = 0, length = 4, dir = 0, food = 120, segments = movedUpSegments }
+    var straightRightSegments = [
+      87, 86, 85, 84, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var movedUpSegments = [
+      67, 87, 86, 85, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var state = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 0,
+      length = 4,
+      dir = 1,
+      food = 120,
+      segments = straightRightSegments
+    }
+    var expected = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 0,
+      length = 4,
+      dir = 0,
+      food = 120,
+      segments = movedUpSegments
+    }
     expect updateGame(state=state, key=119, entropy=7) == expected
 
   test quits immediately on q
-    var downwardSegments = [87, 67, 47, 27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var state = { running = 1, width = 20, height = 10, score = 3, length = 4, dir = 2, food = 55, segments = downwardSegments }
-    var expected = { running = 0, width = 20, height = 10, score = 3, length = 4, dir = 2, food = 55, segments = downwardSegments }
+    var downwardSegments = [
+      87, 67, 47, 27, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var state = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 3,
+      length = 4,
+      dir = 2,
+      food = 55,
+      segments = downwardSegments
+    }
+    var expected = {
+      running = 0,
+      width = 20,
+      height = 10,
+      score = 3,
+      length = 4,
+      dir = 2,
+      food = 55,
+      segments = downwardSegments
+    }
     expect updateGame(state=state, key=113, entropy=99) == expected
 
   test stops before moving through the bottom wall
-    var bottomSegments = [187, 167, 147, 127, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var state = { running = 1, width = 20, height = 10, score = 3, length = 4, dir = 2, food = 55, segments = bottomSegments }
-    var expected = { running = 0, width = 20, height = 10, score = 3, length = 4, dir = 2, food = 55, segments = bottomSegments }
+    var bottomSegments = [
+      187, 167, 147, 127, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var state = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 3,
+      length = 4,
+      dir = 2,
+      food = 55,
+      segments = bottomSegments
+    }
+    var expected = {
+      running = 0,
+      width = 20,
+      height = 10,
+      score = 3,
+      length = 4,
+      dir = 2,
+      food = 55,
+      segments = bottomSegments
+    }
     expect updateGame(state=state, key=-1, entropy=99) == expected
 
   test stops before moving through the left wall
-    var leftSegments = [80, 81, 82, 83, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var state = { running = 1, width = 20, height = 10, score = 3, length = 4, dir = 3, food = 55, segments = leftSegments }
-    var expected = { running = 0, width = 20, height = 10, score = 3, length = 4, dir = 3, food = 55, segments = leftSegments }
+    var leftSegments = [
+      80, 81, 82, 83, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var state = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 3,
+      length = 4,
+      dir = 3,
+      food = 55,
+      segments = leftSegments
+    }
+    var expected = {
+      running = 0,
+      width = 20,
+      height = 10,
+      score = 3,
+      length = 4,
+      dir = 3,
+      food = 55,
+      segments = leftSegments
+    }
     expect updateGame(state=state, key=-1, entropy=99) == expected
 
   test stops before colliding with the snake body
-    var loopSegments = [87, 107, 108, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var state = { running = 1, width = 20, height = 10, score = 3, length = 4, dir = 1, food = 55, segments = loopSegments }
-    var expected = { running = 0, width = 20, height = 10, score = 3, length = 4, dir = 1, food = 55, segments = loopSegments }
+    var loopSegments = [
+      87, 107, 108, 88, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var state = {
+      running = 1,
+      width = 20,
+      height = 10,
+      score = 3,
+      length = 4,
+      dir = 1,
+      food = 55,
+      segments = loopSegments
+    }
+    var expected = {
+      running = 0,
+      width = 20,
+      height = 10,
+      score = 3,
+      length = 4,
+      dir = 1,
+      food = 55,
+      segments = loopSegments
+    }
     expect updateGame(state=state, key=-1, entropy=99) == expected
 
 effect renderGame(state: SnakeState)
