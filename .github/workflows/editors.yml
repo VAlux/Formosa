@@ -22,8 +22,19 @@ jobs:
           npm run generate
           ../sync-queries.sh
           git diff --exit-code -- ..
-          ../zed/local.sh
           npx --no-install tree-sitter query -q ../zed/languages/formosa/highlights.scm ../../examples/flow.fz
+      - name: Keep installed Zed queries paired with their grammar
+        run: |
+          unset WASI_SDK_PATH
+          extension=$(../zed/local.sh)
+          mkdir -p "$extension/grammars"
+          echo 'existing parser' > "$extension/grammars/formosa.wasm"
+          echo 'existing query' > "$extension/languages/formosa/highlights.scm"
+          fresh=$(../zed/local.sh)
+          test "$fresh" != "$extension"
+          test ! -e "$fresh/grammars/formosa.wasm"
+          grep -qx 'existing query' "$extension/languages/formosa/highlights.scm"
+          cmp ../zed/languages/formosa/highlights.scm "$fresh/languages/formosa/highlights.scm"
       - run: npm test
       - name: Parse all examples and bundled modules
         run: |

@@ -36,16 +36,28 @@ From a Git checkout, prepare a [Zed development extension](https://zed.dev/docs/
 ./editors/zed/local.sh
 ```
 
-In **Zed → Extensions → Install Dev Extension**, select the directory printed by the script
-(`.formosa/zed/formosa`). On macOS, press Cmd-Shift-G in the folder picker to paste the path.
+In **Zed → Extensions → Install Dev Extension**, select the directory printed by the script.
+On macOS, press Cmd-Shift-G in the folder picker to paste the path.
 Zed uses Git and may download the WASI SDK on the first build. Open `examples/flow.fz` and check
 that the language selector says **Formosa**.
 
 The script copies the language configuration and queries and points Zed at this checkout via
 `file://`. Zed builds the parser from the current commit, so commit grammar changes first.
-Rerun the script and rebuild the dev extension after updates. Remove it from the Extensions panel
-to uninstall. The tracked `editors/zed` manifest also works directly once its pinned revision is
-available on GitHub. No Rust extension code is needed.
+After a grammar or query update, rerun the script. If Zed already built a parser in
+`.formosa/zed/formosa`, the script prepares a separate directory for the new version.
+Remove the old development extension in Zed and install the printed directory.
+The tracked `editors/zed` manifest also works directly once its pinned revision is available
+on GitHub. No Rust extension code is needed.
+
+If you have the WASI SDK, you can rebuild the default development extension in place.
+
+```sh
+WASI_SDK_PATH=/path/to/wasi-sdk ./editors/zed/local.sh
+```
+
+If Zed stops recognizing `.fz` and its log reports an invalid node type in `highlights.scm`,
+the compiled parser and highlighting query disagree. Rebuild them together with the command
+above and restart Zed, or install a fresh development extension as described above.
 
 ## Maintain the grammar
 
