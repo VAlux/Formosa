@@ -15,6 +15,7 @@ import lang.parser.ParserKit.*
   *   - `or`
   *   - `and`
   *   - `not` (right-associative unary)
+  *   - enum membership `in {A, B}`
   *   - postfix `.field` / `[index]`
   *   - primary: call, literal, struct, array, parens, var
   *
@@ -129,7 +130,8 @@ private[parser] object FlowExpressionGrammar:
     ).map(RawFlowExpr.IfThenElse(_, _, _))
 
   private def caseLiteral[$: P]: P[FlowLiteral] =
-    P(boolLiteral | numberLiteral | stringLiteral.map(FlowLiteral.Str.apply))
+    P(boolLiteral | numberLiteral | stringLiteral.map(FlowLiteral.Str.apply) |
+      ident.map(name => FlowLiteral.Pattern(name, false)))
 
   private def yieldExpr[$: P]: P[RawFlowExpr] =
     P("yield" ~ ws.rep(1) ~ flowExpr).map(RawFlowExpr.Yield.apply)
@@ -151,8 +153,17 @@ private[parser] object FlowExpressionGrammar:
       }
     }
 
+  private def membershipExpr[$: P]: P[RawFlowExpr] =
+    P(postfixExpr ~ (ws.rep(1) ~ flowKeyword("in") ~/ ws.rep ~ "{" ~ ws.rep ~
+      ident.rep(1, sep = ws.rep ~ "," ~ ws.rep) ~ ws.rep ~ "}").?).map {
+      case (target, None) => target
+      case (target, Some(names)) =>
+        val arms = names.toList.map(name => RawMatchArm(FlowLiteral.Pattern(name, true), boolLiteralExpr(true)))
+        RawFlowExpr.Match(target, arms, Some(boolLiteralExpr(false)))
+    }
+
   private def unaryExpr[$: P]: P[RawFlowExpr] =
-    P((flowKeyword("not") ~/ ws.rep ~ unaryExpr).map(notExprFrom) | postfixExpr)
+    P((flowKeyword("not") ~/ ws.rep ~ unaryExpr).map(notExprFrom) | membershipExpr)
 
   private def andExpr[$: P]: P[RawFlowExpr] =
     P(unaryExpr ~ (ws.rep(1) ~ flowKeyword("and") ~ ws.rep(1) ~ unaryExpr).rep).map { case (head, tail) =>

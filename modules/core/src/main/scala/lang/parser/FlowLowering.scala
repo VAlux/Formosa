@@ -68,7 +68,7 @@ private[parser] object FlowLowering:
       * statement requiring a Unit result so that callers can use it for its effects.
       */
     private def lowerExprAsStatement(expr: RawFlowExpr): FlowExpr = expr match
-      case RawFlowExpr.Match(scrutinee, cases, None) =>
+      case RawFlowExpr.Match(scrutinee, cases, None) if !cases.exists(_.pattern.isInstanceOf[FlowLiteral.Pattern]) =>
         FlowExpr.Match(
           lowerExpr(scrutinee),
           cases.map(arm => MatchArm(arm.pattern, lowerExpr(arm.body))),

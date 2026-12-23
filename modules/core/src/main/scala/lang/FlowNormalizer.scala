@@ -1,7 +1,7 @@
 package lang
 
 import lang.model.flow.Flow.{FlowBinding, FlowRegion, MatchArm, OrderedBinding, OrderedLoopBinding, OrderedRegion, LoopBinding}
-import lang.model.flow.{Flow, FlowExpr, FlowStmt, OrderedFlow}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt, OrderedFlow}
 import lang.model.{OrderedAtom, OrderedStmt, OrderedValue}
 
 import scala.collection.mutable
@@ -193,6 +193,9 @@ object FlowNormalizer:
 
         def normalizeMatchAsRegion(remainingCases: List[MatchArm]): OrderedRegion =
           remainingCases match
+            case arm :: Nil if defaultBranch.isEmpty && arm.pattern.isInstanceOf[FlowLiteral.Variant] =>
+              // Exhaustiveness was checked before normalization.
+              normalizeExprAsRegion(arm.body, env)
             case arm :: tail =>
               OrderedRegion(
                 Nil,
@@ -209,7 +212,12 @@ object FlowNormalizer:
                 case None       => sys.error("Value-producing match expressions must define a default branch")
 
         val region = normalizeMatchAsRegion(cases)
-        (scrutineePrefix ++ region.statements, region.result)
+        // A singleton match has no comparisons. Still evaluate its input (including index checks)
+        // and consume the result of a hoisted call in generated Go.
+        val evaluate = Option.when(cases.size == 1 && defaultBranch.isEmpty)(
+          OrderedStmt.Discard(OrderedValue.Atom(scrutineeAtom))
+        )
+        (scrutineePrefix ++ evaluate ++ region.statements, region.result)
       case FlowExpr.Loop(bindings, body) =>
         val (prefix, orderedBindings, loopEnv) =
           bindings.foldLeft((List.empty[OrderedStmt], List.empty[OrderedLoopBinding], env)) {

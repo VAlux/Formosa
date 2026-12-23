@@ -52,7 +52,8 @@ object Crystalliser:
             structs = structs,
             outputDir = binaryDir,
             artifactName = "main",
-            sources = programDef.sources
+            sources = programDef.sources,
+            enums = programDef.enums
           )
 
           core.linker.link(context).map { result =>

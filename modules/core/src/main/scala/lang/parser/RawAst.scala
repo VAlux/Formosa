@@ -95,5 +95,6 @@ private[lang] case class RawProgramDef(
     rawFlows: List[RawFlow],
     assets: List[RawAssetDef] = Nil,
     derives: List[RawDeriveDef] = Nil,
-    sources: ProgramSources = ProgramSources.empty
+    sources: ProgramSources = ProgramSources.empty,
+    enums: List[FormosaType.Finite] = Nil
 )

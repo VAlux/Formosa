@@ -59,6 +59,7 @@ enum Predicate(val tpe: FormosaType):
   /** Fully parenthesized source, independent of clause locations and whitespace. */
   def canonical: String = this match
     case Ref(name, _)       => name
+    case Number(value, d: FormosaType.Finite) => s"${d.id}.${d.variants(value.toInt)}"
     case Number(value, _)   => value.toString
     case Truth(value)       => value.toString
     case Neg(arg)           => s"(-${arg.canonical})"

@@ -215,6 +215,7 @@ private[verification] final class VerificationConditionGenerator(
       case OrderedAtom.Var(name) => env.getOrElse(name, unsupported(target.name, s"unknown variable '$name'"))
       case OrderedAtom.Literal(FlowLiteral.Int32(n)) => Number(n.toLong, Int32)
       case OrderedAtom.Literal(FlowLiteral.Int64(n)) => Number(n, Int64)
+      case OrderedAtom.Literal(FlowLiteral.Variant(d, name)) => Number(d.variants.indexOf(name).toLong, d)
       case OrderedAtom.Literal(FlowLiteral.Bool(b))  => Truth(b)
       case OrderedAtom.Field(owner, field) =>
         atom(owner, env) match
@@ -242,7 +243,7 @@ private[verification] final class VerificationConditionGenerator(
           case (_, Number(n, Int32)) if left.tpe == Int64  => Binary(Operator.Eq, left, Number(n, Int64))
           case (_, Number(_, Int64)) if left.tpe == Int32  => Truth(false) // out-of-range case literal
           case _ => Binary(Operator.Eq, left, expect(right, left.tpe, "match"))
-      case _ => unsupported(target.name, s"only int, long and bool are supported, found $value")
+      case _ => unsupported(target.name, s"only int, long, bool and enum values are supported, found $value")
 
     private def read(items: List[Predicate], index: Predicate): Predicate =
       if items.isEmpty || items.size > FlowContracts.maxArraySize ||

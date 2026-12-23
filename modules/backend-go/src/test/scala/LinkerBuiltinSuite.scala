@@ -18,6 +18,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         blockArtifacts = Map.empty,
         allFlows = Map.empty,
         structs = program.structs,
+        enums = program.enums,
         outputDir = outputDir,
         artifactName = "main"
       )
@@ -38,6 +39,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         blockArtifacts = Map.empty,
         allFlows = program.orderedFlows.filterNot(_.name == "Main").map(flow => flow.name -> flow).toMap,
         structs = program.structs,
+        enums = program.enums,
         outputDir = outputDir,
         artifactName = "main"
       )
@@ -517,3 +519,24 @@ class LinkerBuiltinSuite extends munit.FunSuite:
 
     assert(result.success, clues(result.stderr, result.stdout))
     assertEquals(runBinary(outputDir), "err")
+
+  test("links enum return values, singleton matches and membership across flows"):
+    val (dir, result) = linkImportedProgram(
+      """enum Token
+        |  Only
+        |enum Stage
+        |  Pending
+        |  Ready
+        |  Done
+        |flow token() -> t: Token
+        |  t = Token.Only
+        |flow choose() -> s: Stage
+        |  s =
+        |    token() match
+        |      case Only: Stage.Ready
+        |flow Main() -> ok: bool
+        |  ok = not choose() in {Pending, Done}
+        |""".stripMargin
+    )
+    assert(result.success, clues(result.stderr, result.stdout))
+    assertEquals(runBinary(dir), "1")

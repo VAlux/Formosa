@@ -188,6 +188,67 @@ formosa verify examples/verification-precondition.fz
 
 The first reports `x = 2147483647` and `result = -2147483648`. Add `@requires x < 2147483647` to its flow to exclude overflow. In the second, add `@requires limit >= 0` to the flow to establish the block precondition.
 
+### Verify a finite policy
+
+The [flight lifecycle](examples/flight-control-system/domain.fz) defines seven allowed moves across
+six statuses. The table is executable. The four clauses above it check separate business requirements.
+
+```fz
+enum FlightStatus
+  Scheduled
+  Delayed
+  Departed
+  InAir
+  Landed
+  Cancelled
+
+flow canTransition(fromStatus: FlightStatus, toStatus: FlightStatus) -> allowed: bool
+  @ensures fromStatus == FlightStatus.Cancelled implies not result
+  @ensures fromStatus == FlightStatus.Landed implies not result
+  @ensures fromStatus == FlightStatus.Scheduled and toStatus == FlightStatus.Delayed implies result
+  @ensures fromStatus == toStatus implies not result
+
+  allowed =
+    fromStatus match
+      case Scheduled: toStatus in {Delayed, Departed, Cancelled}
+      case Delayed: toStatus in {Departed, Cancelled}
+      case Departed: toStatus in {InAir}
+      case InAir: toStatus in {Landed}
+      case Landed: false
+      case Cancelled: false
+```
+
+An enum match must cover every variant once, without a `default`. Add a status and the parser
+identifies the missing case. Inside a case pattern or membership list, use short variant names.
+Elsewhere qualify them, as in `FlightStatus.Delayed`. Flow contracts also accept `in`, `==` and
+`!=` for values of the same enum. The compiler rejects arithmetic and ordering on enum values.
+
+```sh
+formosa verify examples/flight-control-system/domain.fz --flow canTransition
+formosa report examples/flight-control-system/main.fz --require-proven canTransition --json
+formosa test examples/flight-control-system/api.fz
+```
+
+The first two commands use Z3 offline. The third runs Go tests for the policy, status decoding
+and request handling. The HTTP interface still accepts strings. Unknown values deny the request.
+
+Try changing the last row to `case Cancelled: toStatus in {Departed}`. Verification exits 1 at
+the first postcondition and reports the offending pair.
+
+```text
+fromStatus = FlightStatus.Cancelled
+toStatus = FlightStatus.Departed
+result = true
+```
+
+The proof covers all 36 input pairs **for the stated properties**. Adding a move from Delayed
+to InAir satisfies all four clauses. An independent [Go execution test](modules/backend-go/src/test/scala/TestRunnerSuite.scala)
+checks the complete matrix and catches that change. See the [case study](examples/flight-control-system/verification.md)
+for measurements and the boundary between proofs and tests.
+
+The same features support [permissions across two enums](examples/verified-permissions.fz)
+and [integer approval limits by role](examples/verified-approval-limits.fz).
+
 ### Prove termination and safe array reads
 
 In [verified-induction.fz](examples/verified-induction.fz), `countdown` calls itself with a smaller argument. Its `@decreases n` clause lets the verifier use the contract of a recursive call once it has checked the preconditions and proved that the new measure is nonnegative and strictly smaller. The proof covers every input allowed by the preconditions, subject to the two reported block assumptions. It gives no bound on the stack consumed by compiled code.

@@ -4,7 +4,7 @@
 // Flight Control Domain
 
 // Shared deterministic business rules and seed data for the native Formosa flight
-// control example. Flight records stay in browser memory, while backend blocks
+// control example. Flight records stay in browser memory, while backend callables
 // handle policy checks and table filtering.
 
 struct Flight
@@ -34,43 +34,34 @@ struct TransitionDecision
   allowed: bool
   error: string
 
-block canTransition(statuses: FlightStatuses, fromStatus: string, toStatus: string) -> result: bool
-  Returns true only for valid flight lifecycle transitions:
+enum FlightStatus
+  Scheduled
+  Delayed
+  Departed
+  InAir
+  Landed
+  Cancelled
 
-  - scheduled flights may become delayed, departed, or cancelled.
-  - delayed flights may become departed or cancelled.
-  - departed flights may become in air.
-  - in-air flights may become landed.
-  - landed and cancelled flights are terminal and cannot transition further.
+flow canTransition(fromStatus: FlightStatus, toStatus: FlightStatus) -> allowed: bool
+  @ensures fromStatus == FlightStatus.Cancelled implies not result
+  @ensures fromStatus == FlightStatus.Landed implies not result
+  @ensures fromStatus == FlightStatus.Scheduled and toStatus == FlightStatus.Delayed implies result
+  @ensures fromStatus == toStatus implies not result
 
-  Use hash-table like approach to encode this state machine, the asymptotics must be O(1)
+  allowed =
+    fromStatus match
+      case Scheduled: toStatus in {Delayed, Departed, Cancelled}
+      case Delayed: toStatus in {Departed, Cancelled}
+      case Departed: toStatus in {InAir}
+      case InAir: toStatus in {Landed}
+      case Landed: false
+      case Cancelled: false
 
-  Returns false for every other source and target status combination, including transitions to the same status and
-  unknown status strings.
+  test scheduled flights can be delayed
+    expect canTransition(FlightStatus.Scheduled, FlightStatus.Delayed)
 
-  test Transition policy
-
-    statuses = {
-      "scheduled": "SCHEDULED",
-      "delayed": "DELAYED",
-      "departed": "DEPARTED",
-      "inAir": "IN_AIR",
-      "landed": "LANDED",
-      "cancelled": "CANCELLED"
-    }
-    expect canTransition(statuses, "SCHEDULED", "DELAYED") == true
-    expect canTransition(statuses, "SCHEDULED", "DEPARTED") == true
-    expect canTransition(statuses, "SCHEDULED", "CANCELLED") == true
-    expect canTransition(statuses, "DELAYED", "DEPARTED") == true
-    expect canTransition(statuses, "DELAYED", "CANCELLED") == true
-    expect canTransition(statuses, "DEPARTED", "IN_AIR") == true
-    expect canTransition(statuses, "IN_AIR", "LANDED") == true
-    expect canTransition(statuses, "SCHEDULED", "LANDED") == false
-    expect canTransition(statuses, "DEPARTED", "CANCELLED") == false
-    expect canTransition(statuses, "LANDED", "SCHEDULED") == false
-    expect canTransition(statuses, "CANCELLED", "SCHEDULED") == false
-    expect canTransition(statuses, "SCHEDULED", "SCHEDULED") == false
-    expect canTransition(statuses, "BOARDING", "DEPARTED") == false
+  test cancelled flights cannot depart
+    expect canTransition(FlightStatus.Cancelled, FlightStatus.Departed) == false
 
 block filterFlightsJson(requestBody: string) -> body: string
   Parses `requestBody` as JSON with this shape:

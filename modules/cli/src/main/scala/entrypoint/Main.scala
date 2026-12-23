@@ -260,6 +260,7 @@ object Main:
         s"${program.structs.length} struct(s), ${program.blocks.length} block(s), ${program.builtins.length} builtin(s), ${program.generatedCallables.length} generated callable(s), ${program.flows.length} flow(s)"
       )
 
+      program.enums.foreach(e => println(s"enum ${e.id}\n  ${e.variants.mkString("\n  ")}"))
       program.structs.foreach(struct =>
         Logger
           .info("parse", s"Struct: ${struct.name} { ${struct.fields.map(f => s"${f.name}: ${f.tpe}").mkString(", ")} }")

@@ -86,7 +86,7 @@ object TestRunner extends BackendTestRunner:
 
         val blockDefs = crystallizedBlocks.values.map(block => block.definition.name -> block.definition).toMap
         val orderedDeps = reachableFlows.toMap
-        val typeSource = "types.go" -> GoSourceTemplateEngine.renderTypesFile(program.structs)
+        val typeSource = "types.go" -> GoSourceTemplateEngine.renderTypesFile(program.structs, program.enums)
         val flowSources = orderedDeps.values.toList.sortBy(_.name).map { flow =>
           s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(flow.name)}.go" ->
             StructuredFlowGoGenerator.renderFlow(

@@ -107,6 +107,7 @@ object ImportResolver:
   private def mergeRaw(acc: RawProgramDef, incoming: RawProgramDef): RawProgramDef =
     RawProgramDef(
       structs = incoming.structs ++ acc.structs,
+      enums = incoming.enums ++ acc.enums,
       blocks = incoming.blocks ++ acc.blocks,
       builtins = incoming.builtins ++ acc.builtins,
       rawFlows = incoming.rawFlows ++ acc.rawFlows,

@@ -33,7 +33,7 @@ Reachability from `Main` matters: crystallization, linking, and some reporting o
 
 ## Source syntax
 
-Use `.fz` for programs and imports. Declarations start in column one with `struct`, `block`, `effect`,
+Use `.fz` for programs and imports. Declarations start in column one with `enum`, `struct`, `block`, `effect`,
 `builtin`, `flow`, `asset` or `static asset`. Indent bodies by two spaces per level. Metadata precedes
 the body. Named `test <name>` cases follow the body at the same indentation with assertions one level
 deeper. Standalone `//` comments are allowed outside prompts and literal assets. See [README.md](README.md).
@@ -54,6 +54,7 @@ The editor workflow is independent of SBT and requires no model provider.
 ## Language Capabilities That Matter Most
 The source language currently supports these major concepts:
 
+- closed `enum` types with named variants, exhaustive matching and finite membership
 - `Struct` declarations for named product types
 - regular blocks for pure LLM-generated typed functions
 - `Effect` blocks for LLM-generated side-effecting callables that return `unit`
@@ -89,6 +90,25 @@ Stdlib resources are split by responsibility: importable public modules live und
 `modules/core/src/main/resources/stdlib`, while backend-generated bundled artifacts live under backend resource roots
 such as `modules/backend-go/src/main/resources/formosa-backends/go/stdlib/bundled`.
 
+## Finite policies
+
+Declare an `enum` with one distinct, payload-free identifier per indented line. The type is nominal.
+Use `FlightStatus.Delayed` in expressions and tests. Pattern names and the members of
+`status in {Delayed, Departed}` resolve against the operand type. Membership takes a nonempty list
+of distinct variants, evaluates its operand once and binds more tightly than `not`, `and` and `or`.
+Every enum match lists each variant exactly once, without `default`. Scalar match rules are unchanged.
+
+Use enums in ordinary flow ports, locals, tests and struct fields. Keep them out of `Main` ports,
+blocks, builtins, assets and derived codecs, including through aggregates. Decode external values
+explicitly and check validity before calling the typed policy. See the [flight example](examples/flight-control-system/domain.fz)
+and [API adapter](examples/flight-control-system/api.fz).
+
+After import resolution, core checks the domain and lowers cases and membership to equality and
+conditional regions. Go uses distinct named types with typed constants. Z3 constrains every free
+enum symbol to a declared variant, including callee outputs. Counterexamples name the variants.
+The conservative proof context includes resolved enum declarations. Explicit AnTT proofs over enums
+and verified block IR with enum signatures are unsupported.
+
 ## Optional flow verification
 
 `formosa verify file.fz [--flow Name] [--timeout seconds] [--proofs FILE]` checks pure flows after parsing, import resolution and normalization. With no name it selects all resolved flows with postconditions. A focused target must have postconditions. Empty selections, invalid programs, unsupported operations, solver failures, unknown results, timeouts and counterexamples produce exit code 1. Only complete proofs produce exit code 0. The command needs no model settings, API keys, Go installation or generated artifacts. It can read matching local proof records and reproduce the Go source in memory. Ordinary builds skip verification.
@@ -98,6 +118,8 @@ such as `modules/backend-go/src/main/resources/formosa-backends/go/stdlib/bundle
 - Pure blocks and pure flows accept `@requires` and `@ensures` metadata before the body. Each set of clauses is a conjunction. Omitting preconditions admits all inputs.
 - Preconditions refer to inputs. Postconditions may also refer to the output as `result`. Contracted declarations cannot name an input `result`. Local bindings and the declared output label are outside the contract scope.
 - Each clause is Boolean. The grammar supports `int`, `long`, `bool`, decimal integers, `true`, `false` and parentheses. From highest to lowest precedence the operators are unary minus, `*`, binary `+` and `-`, signed ordering, `==` and `!=`, `not`, `and`, `or` and right-associative `implies`. Literals take their width from context. Mixing integer widths is an error. Arithmetic wraps at signed 32-bit or 64-bit boundaries.
+- Flow contracts also admit same-enum equality and inequality, qualified constants and membership.
+  Enum values have no ordering, arithmetic or implicit conversion to integers or strings.
 - `parse` checks contracts and displays them. Each clause retains its own source location. Contract operators are separate from executable flow syntax. Ordinary generation excludes contracts from prompts and artifact digests. Verified generation includes them in the IR prompt and proof identity.
 
 ### Proof boundary

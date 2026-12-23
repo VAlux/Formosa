@@ -101,6 +101,7 @@ object FlowGoSourceGenerator:
       (candidate, env.copy(usedNames = env.usedNames + candidate))
 
   private def isSupportedMatchScalarType(tpe: FormosaType): Boolean = tpe match
+    case _: FormosaType.Finite => true
     case FormosaType.Int32 | FormosaType.Int64 | FormosaType.Float64 | FormosaType.Bool | FormosaType.String => true
     case _                                                                                                   => false
 

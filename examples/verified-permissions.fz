@@ -1,0 +1,29 @@
+enum Role
+  Guest
+  Reader
+  Editor
+  Admin
+
+enum Permission
+  Read
+  Create
+  Update
+  Delete
+  ManageUsers
+
+flow hasPermission(role: Role, permission: Permission) -> allowed: bool
+  @ensures role == Role.Guest implies not result
+  @ensures permission == Permission.ManageUsers and result implies role == Role.Admin
+  @ensures role == Role.Admin implies result
+  @ensures role == Role.Editor and permission == Permission.Update implies result
+
+  allowed =
+    role match
+      case Guest: false
+      case Reader: permission in {Read}
+      case Editor: permission in {Read, Create, Update}
+      case Admin: true
+
+  test editing does not grant user management
+    expect hasPermission(Role.Editor, Permission.Update)
+    expect hasPermission(Role.Editor, Permission.ManageUsers) == false

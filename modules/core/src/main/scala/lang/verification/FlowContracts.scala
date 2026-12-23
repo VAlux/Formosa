@@ -21,7 +21,12 @@ private[lang] object FlowContracts:
       structs(name).fields.map(f => Port(s"${port.name}.${f.name}", f.tpe))
     case _ => List(port)
 
-  def check(flow: Flow, raw: List[RawClause], structs: Map[String, StructDef]): Contract =
+  def check(
+      flow: Flow,
+      raw: List[RawClause],
+      structs: Map[String, StructDef],
+      domains: Map[String, FormosaType.Finite] = Map.empty
+  ): Contract =
     if raw.isEmpty then return Contract()
     if flow.inputs.exists(_.name == "result") then
       throw Error("Contracted inputs cannot be named 'result'", raw.head.source)
@@ -39,16 +44,18 @@ private[lang] object FlowContracts:
     var previous = ""
     raw.foreach { case RawClause(directive, text, source) =>
       directive match
-        case "requires" => requires += ContractTypeChecker.check(text, source, inputs, None)
-        case "ensures"  => ensures += ContractTypeChecker.check(text, source, inputs, Some(flow.output.tpe))
+        case "requires" => requires += ContractTypeChecker.check(text, source, inputs, None, domains)
+        case "ensures"  => ensures += ContractTypeChecker.check(text, source, inputs, Some(flow.output.tpe), domains)
         case "proof" =>
+          if (flow.output :: inputs).exists(_.tpe.isInstanceOf[FormosaType.Finite]) then
+            throw Error("Explicit AnTT proofs do not support enums", source)
           if previous != "ensures" || !text.matches("[A-Za-z][A-Za-z0-9_]*") then
             throw Error("Expected @proof NAME directly after @ensures", source)
           val clause = ensures.last
           ensures(ensures.size - 1) = clause.copy(proof = Some(ProofRequest(text, source)))
         case "invariant" =>
           if loop.isEmpty then throw Error("@invariant requires a final loop producing the flow output", source)
-          invariants += ContractTypeChecker.check(text, source, scope, None)
+          invariants += ContractTypeChecker.check(text, source, scope, None, domains)
         case "decreases" =>
           if decreases.nonEmpty then throw Error("Duplicate @decreases", source)
           val env = scope.map(p => p.name -> p.tpe).toMap
@@ -77,6 +84,7 @@ private[lang] object FlowContracts:
         case FlowExpr.Literal(FlowLiteral.Int32(_)) => Int32
         case FlowExpr.Literal(FlowLiteral.Int64(_)) => Int64
         case FlowExpr.Literal(FlowLiteral.Bool(_))  => Bool
+        case FlowExpr.Literal(FlowLiteral.Variant(domain, _)) => domain
         case FlowExpr.Var(name) if flow.inputs.exists(_.name == name) => flow.inputs.find(_.name == name).get.tpe
         case _ => throw Error("Initialize loop proof bindings from scalar inputs or literals", source)
       if !ContractTypeChecker.supported(tpe) then throw Error("Loop proof bindings must be scalar", source)

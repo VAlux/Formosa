@@ -98,7 +98,8 @@ final case class ProgramSources(
     builtins: Map[String, SourceRef] = Map.empty,
     generatedCallables: Map[String, SourceRef] = Map.empty,
     flows: Map[String, SourceRef] = Map.empty,
-    tests: Map[(String, String), SourceRef] = Map.empty
+    tests: Map[(String, String), SourceRef] = Map.empty,
+    enums: Map[String, SourceRef] = Map.empty
 ):
   def ++(other: ProgramSources): ProgramSources =
     ProgramSources(
@@ -107,7 +108,8 @@ final case class ProgramSources(
       builtins = builtins ++ other.builtins,
       generatedCallables = generatedCallables ++ other.generatedCallables,
       flows = flows ++ other.flows,
-      tests = tests ++ other.tests
+      tests = tests ++ other.tests,
+      enums = enums ++ other.enums
     )
 
   def callable(ownerKind: String, ownerName: String): Option[SourceRef] =

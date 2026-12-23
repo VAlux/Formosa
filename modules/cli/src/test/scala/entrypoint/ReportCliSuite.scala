@@ -212,3 +212,30 @@ class ReportCliSuite extends munit.FunSuite:
       assertEquals(result("callables")(0)("assumptions").arr.size, 0)
       assertEquals(result("callables")(1)("status").str, "unchecked")
     }
+
+  test("flight rules are independently required and failed decisions retain their named counterexample"):
+    requireSolver()
+    withCache { root =>
+      val dir = Path.of("examples/flight-control-system")
+      val args = List("--require-proven", "canTransition")
+      val valid = json(root, 0, (dir.resolve("main.fz").toString :: args)*)
+      val policy = valid("callables").arr.find(_("name").str == "canTransition").get
+      assertEquals(policy("status").str, "proven")
+      assertEquals(policy("assumptions").arr.size, 0)
+      assertEquals(policy("properties").arr.size, 4)
+      for name <- List("main.fz", "api.fz", "domain.fz", "config.fz", "ui.fz") do
+        val text = Files.readString(dir.resolve(name))
+        val changed = text.replace("case Cancelled: false", "case Cancelled: toStatus in {Departed}")
+        Files.writeString(root.resolve(name), changed)
+      val broken = root.resolve("main.fz").toString :: args
+      val failed = json(root, 1, broken*)
+      val entry = failed("callables").arr.find(_("name").str == "canTransition").get
+      assertEquals(entry("status").str, "failed")
+      val property = entry("properties").arr.find(_("outcome").str == "failed").get
+      assertEquals(property("counterexample")("fromStatus").str, "FlightStatus.Cancelled")
+      assertEquals(property("counterexample")("toStatus").str, "FlightStatus.Departed")
+      assertEquals(property("counterexample")("result").str, "true")
+      val (code, text) = invoke(root, broken*)
+      assertEquals(code, 1)
+      assert(text.contains("domain.fz:") && text.contains("toStatus = FlightStatus.Departed"), text)
+    }

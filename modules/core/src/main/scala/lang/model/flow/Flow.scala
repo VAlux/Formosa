@@ -71,6 +71,8 @@ object Flow:
     case FlowLiteral.Float64(value) => value.toString
     case FlowLiteral.Str(value)     => s""""$value""""
     case FlowLiteral.Bool(value)    => value.toString
+    case FlowLiteral.Variant(domain, name) => s"${domain.id}.$name"
+    case FlowLiteral.Pattern(name, _, _)      => name
     case FlowLiteral.Unit           => "unit"
 
   private def renderExpr(expr: FlowExpr): String = expr match

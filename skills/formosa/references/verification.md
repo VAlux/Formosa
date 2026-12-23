@@ -12,6 +12,10 @@ both. The timeout defaults to ten seconds per solver query. This command needs n
   Locals are out of scope. Reserve `result` as the returned value. Multiple clauses are conjoined.
 - In contracts use parentheses, decimal integers, Booleans, unary minus, `*`, `+`, `-`, signed comparisons,
   `==`, `!=`, `not`, `and`, `or` and `implies`. Use `int`, `long` and `bool`. Widths must agree.
+  Flow contracts can also compare values of the same enum with `==` or `!=` and use membership
+  such as `role in {Member, Owner}`. Z3 covers only declared variants. Use independent rules for
+  allowed and forbidden behavior. A proof covers the stated properties, so keep tests for other
+  decisions and for input decoding. Explicit AnTT proofs over enums are unsupported.
   Arithmetic wraps at signed 32 or 64 bits. `x + 1 > x` fails at the maximum integer.
 - Flow inputs may also be a single level of scalar struct fields or fixed arrays of 1–256 supported scalars.
   Use literal projections such as `point.x` and `data[0]` in contracts. Executable dynamic indices need a

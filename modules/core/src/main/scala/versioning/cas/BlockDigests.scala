@@ -67,6 +67,8 @@ object BlockDigests:
     case FlowLiteral.Float64(v) => v.toString
     case FlowLiteral.Str(v)     => s""""$v""""
     case FlowLiteral.Bool(v)    => v.toString
+    case FlowLiteral.Variant(domain, name) => s"${domain.id}.$name"
+    case FlowLiteral.Pattern(name, _, _)      => name
     case FlowLiteral.Unit       => "unit"
 
   private def renderExpr(expr: FlowExpr): String = expr match

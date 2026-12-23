@@ -43,10 +43,10 @@ private[lang] object ParserKit:
     )
 
   def boolLiteral[$: P]: P[FlowLiteral] =
-    P("true".!.map(_ => FlowLiteral.Bool(true)) | "false".!.map(_ => FlowLiteral.Bool(false)))
+    P(("true" | "false").! ~ !CharIn("a-zA-Z0-9_")).map(s => FlowLiteral.Bool(s == "true"))
 
   def unitLiteral[$: P]: P[FlowLiteral] =
-    P("unit".!.map(_ => FlowLiteral.Unit))
+    P("unit" ~ !CharIn("a-zA-Z0-9_")).map(_ => FlowLiteral.Unit)
 
   /** Recognises a signed integer or decimal literal and chooses the narrowest numeric representation that fits. */
   def numberLiteral[$: P]: P[FlowLiteral] =

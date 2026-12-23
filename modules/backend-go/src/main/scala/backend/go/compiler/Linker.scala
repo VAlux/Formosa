@@ -56,7 +56,8 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
         )
     }
 
-    Files.writeString(context.outputDir.resolve("types.go"), GoSourceTemplateEngine.renderTypesFile(context.structs))
+    val types = GoSourceTemplateEngine.renderTypesFile(context.structs, context.enums)
+    Files.writeString(context.outputDir.resolve("types.go"), types)
 
     val referencedCallees =
       OrderedFlow.getCalleeNames(context.flow) ++ context.allFlows.values.flatMap(OrderedFlow.getCalleeNames)

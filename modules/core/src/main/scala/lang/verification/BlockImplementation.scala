@@ -27,7 +27,7 @@ object BlockImplementation:
     if block.kind != BlockKind.Function || block.isEffect || block.effectiveEffects.nonEmpty then
       invalid("expected a pure function")
     else if block.contract.ensures.isEmpty then invalid("missing @ensures")
-    else if !(block.output :: block.inputs).forall(p => ContractTypeChecker.supported(p.tpe)) then
+    else if !(block.output :: block.inputs).forall(p => Set[FormosaType](Int32, Int64, Bool)(p.tpe)) then
       invalid("expected int, long or bool")
     else if names.distinct.size != names.size || names.exists(reserved) then invalid("ambiguous input names")
     else Right(())

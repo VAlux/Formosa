@@ -28,7 +28,15 @@ import scala.util.control.NonFatal
   *   - flow normalization
   */
 private[parser] final class ProgramBuilder(raw: RawProgramDef):
-  import raw.{assets, blocks, builtins, derives, rawFlows, sources, structs}
+  import raw.{assets, blocks, builtins, derives, sources}
+  private val domains = raw.enums.map(e => e.id -> e).toMap
+  private def resolve(tpe: FormosaType): FormosaType = tpe match
+    case FormosaType.Named(name) => domains.getOrElse(name, tpe)
+    case FormosaType.Array(element, size) => FormosaType.Array(resolve(element), size)
+    case other => other
+  private def port(p: Port): Port = p.copy(tpe = resolve(p.tpe))
+  private val rawFlows = raw.rawFlows.map(f => f.copy(inputs = f.inputs.map(port), output = port(f.output)))
+  private val structs = raw.structs.map(s => s.copy(fields = s.fields.map(f => f.copy(tpe = resolve(f.tpe)))))
 
   private val diagnostics = ListBuffer.empty[Diagnostic]
 
@@ -66,11 +74,33 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     val builtinMap = builtins.map(b => b.name -> b).toMap
     val generatedMap = generatedCallables.map(g => g.name -> g).toMap
 
-    val flows = lowerRawFlows(allStructMap)
+    def containsEnum(t: FormosaType, seen: Set[String] = Set.empty): Boolean = resolve(t) match
+      case _: FormosaType.Finite => true
+      case FormosaType.Array(elem, _) => containsEnum(elem, seen)
+      case FormosaType.Named(id) if !seen(id) =>
+        allStructMap.get(id).exists(_.fields.exists(f => containsEnum(f.tpe, seen + id)))
+      case _ => false
+    raw.enums.groupBy(_.id).foreach { (name, declarations) =>
+      if declarations.size > 1 || allStructNames(name) then
+        add(s"Duplicate type '$name'", sources.enums.get(name))
+    }
+    val external = blocks.map(b => b.name -> (b.inputs, b.output)) ++
+      builtins.map(b => b.name -> (b.inputs, b.output)) ++ generatedCallables.map(g => g.name -> (g.inputs, g.output))
+    external.foreach { case (name, (inputs, output)) =>
+      if (output :: inputs).exists(p => containsEnum(p.tpe)) then
+        add(s"Enums are unsupported in block, builtin or generated signature '$name'", sources.callable(name))
+    }
+    rawFlows.filter(_.name.equalsIgnoreCase("Main")).foreach { f =>
+      if (f.output :: f.inputs).exists(p => containsEnum(p.tpe)) then
+        add("Main cannot use enum inputs or outputs", flowSource(f.name))
+    }
+    val signatures = (external ++ rawFlows.map(f => f.name -> (f.inputs, f.output))).toMap
+    val resolver = new EnumResolver(domains, allStructMap, signatures)
+    val flows = lowerRawFlows(allStructMap, resolver)
     validateFlowExprs(flows, blockMap, builtinMap, generatedMap)
     val flowsWithEffects = inferFlowEffects(flows, blockMap, builtinMap)
 
-    validateBlockTests(blocksWithEffects, allStructMap)
+    validateBlockTests(blocksWithEffects, allStructMap, resolver)
     validateFlowTests(flowsWithEffects)
 
     val orderedFlows = normalizeFlows(flowsWithEffects)
@@ -78,7 +108,9 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
     Result.fromDiagnostics(
       diagnostics.toList,
-      ProgramDef(allStructs, blocksWithEffects, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources)
+      ProgramDef(
+        allStructs, blocksWithEffects, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources, raw.enums
+      )
     )
 
   private def validateStructFieldTypes(): Unit =
@@ -273,12 +305,15 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       case _ => ()
     }
 
-  private def lowerRawFlows(structMap: Map[String, StructDef]): List[Flow] =
+  private def lowerRawFlows(structMap: Map[String, StructDef], resolver: EnumResolver): List[Flow] =
     rawFlows.flatMap { rawFlow =>
       try
-        val flow = FlowParser.toFlowSource(rawFlow)
-        Some(flow.copy(contract = FlowContracts.check(flow, rawFlow.clauses, structMap)))
+        val flow = resolver(FlowParser.toFlowSource(rawFlow))
+        Some(flow.copy(contract = FlowContracts.check(flow, rawFlow.clauses, structMap, domains)))
       catch
+        case error: EnumMatchError =>
+          add(error.message, error.source.orElse(flowSource(rawFlow.name)))
+          None
         case error: ContractTypeChecker.Error =>
           add(error.message, Some(error.source))
           None
@@ -334,7 +369,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
   private def validateBlockTests(
       blocksWithEffects: List[BlockDef],
-      allStructMap: Map[String, StructDef]
+      allStructMap: Map[String, StructDef],
+      resolver: EnumResolver
   ): Unit =
     blocksWithEffects.foreach { block =>
       if block.tests.nonEmpty && block.effectiveEffects.nonEmpty then
@@ -342,6 +378,10 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       if block.tests.nonEmpty && hasBytesInSignature(block, allStructMap) then
         add(s"Block '${block.name}' tests do not support 'bytes' in V1", blockSource(block.name))
       block.tests.foreach { test =>
+        try resolver.validateBlockTest(test)
+        catch
+          case NonFatal(error) =>
+            add(error.getMessage, sources.tests.get(block.name -> test.name).orElse(blockSource(block.name)))
         val callees = CalleeCollector.collectTestCallees(test)
         val invalid = callees.filter(_ != block.name)
         if invalid.nonEmpty then

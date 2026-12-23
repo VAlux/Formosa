@@ -1,5 +1,28 @@
 # Formosa language and tests
 
+## Finite choices
+
+Use an `enum` for a closed domain. Write one variant per line and qualify constants outside
+`case` patterns and membership lists. An enum match requires every variant exactly once and
+forbids `default`. Membership lists contain one or more distinct variants of the operand type.
+Keep enum types inside flows and ordinary structs. Decode external strings separately before
+calling a policy. Use scalar values on `Main`, block, builtin and JSON codec boundaries.
+
+```fz
+enum Access
+  Guest
+  Member
+  Owner
+
+flow canEdit(role: Access) -> allowed: bool
+  @ensures role == Access.Guest implies not result
+  @ensures role == Access.Owner implies result
+  allowed = role in {Member, Owner}
+
+  test member can edit
+    expect canEdit(Access.Member)
+```
+
 ## Files and types
 
 - Put `@import lib/prices.fz` or `@import std/foundation.fz` on its own line without quotes, before declarations.

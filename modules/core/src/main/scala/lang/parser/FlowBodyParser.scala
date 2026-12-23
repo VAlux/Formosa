@@ -17,7 +17,11 @@ import lang.parser.FlowExpressionGrammar.{inlineCaseLiteral, inlineFlowExpr, loo
   * index instead of mutating state, which keeps the control flow easy to follow despite the imperative `while`
   * loops.
   */
-private[parser] final class FlowBodyParser(name: String, lines: Vector[FlowLine]):
+private[parser] final class FlowBodyParser(
+    name: String,
+    lines: Vector[FlowLine],
+    sourceAt: Int => Option[lang.SourceRef]
+):
 
   private def parseAll(): List[RawFlowSurfaceStmt] =
     val (statements, _) = parseSurfaceStatements(0, 0)
@@ -151,7 +155,11 @@ private[parser] final class FlowBodyParser(name: String, lines: Vector[FlowLine]
       else if line.content.startsWith("case ") then
         if defaultBranch.nonEmpty then syntaxError(line, "Default branch must be the last match arm")
         val (arm, after) = parseCaseArm(line, idx + 1)
-        cases = cases :+ arm
+        val located = arm.pattern match
+          case FlowLiteral.Pattern(name, false, _) =>
+            arm.copy(pattern = FlowLiteral.Pattern(name, false, sourceAt(nextIdx - 1)))
+          case _ => arm
+        cases = cases :+ located
         idx = after
       else if line.content.startsWith("default") then
         if defaultBranch.nonEmpty then syntaxError(line, "Match expression may define at most one default branch")
@@ -363,7 +371,8 @@ private[parser] object FlowBodyParser:
       inputs: List[Port],
       output: Port,
       bodyText: String,
-      declaredEffects: Option[EffectSet]
+      declaredEffects: Option[EffectSet],
+      sourceAt: Int => Option[lang.SourceRef] = _ => None
   ): RawFlow =
     val lines = bodyText.linesIterator.zipWithIndex.map { case (line, idx) => FlowLine(idx + 1, line) }.toVector
     var previous = -2
@@ -374,5 +383,5 @@ private[parser] object FlowBodyParser:
         throw FlowSyntaxError(line.number, "Expected two spaces per indentation level")
       previous = line.indent
     }
-    val statements = new FlowBodyParser(name, lines).parseAll()
+    val statements = new FlowBodyParser(name, lines, sourceAt).parseAll()
     RawFlow(name, inputs, output, statements, Nil, declaredEffects)

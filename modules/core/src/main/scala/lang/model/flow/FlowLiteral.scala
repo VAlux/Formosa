@@ -9,3 +9,6 @@ enum FlowLiteral derives CanEqual:
   case Str(value: String)
   case Bool(value: Boolean)
   case Unit
+  case Variant(domain: lang.model.FormosaType.Finite, name: String)
+  // Short names are resolved against the scrutinee after imports are merged.
+  case Pattern(name: String, membership: Boolean, source: Option[lang.SourceRef] = None)

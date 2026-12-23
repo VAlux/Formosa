@@ -32,8 +32,13 @@ private[smt] object SmtModelDecoder:
               case s"#b$binary" if binary.length == bits    => BigInt(binary, 2)
               case _                                        => throw IllegalArgumentException("Expected a bitvector")
             require(unsigned.bitLength <= bits)
-            val signed = if unsigned.testBit(bits - 1) then unsigned - (BigInt(1) << bits) else unsigned
-            signed.toString
+            tpe match
+              case domain: FormosaType.Finite =>
+                require(unsigned < domain.variants.size)
+                s"${domain.id}.${domain.variants(unsigned.toInt)}"
+              case _ =>
+                val signed = if unsigned.testBit(bits - 1) then unsigned - (BigInt(1) << bits) else unsigned
+                signed.toString
         obs.name -> decoded
       }
       .toMap

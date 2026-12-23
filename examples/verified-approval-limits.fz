@@ -1,0 +1,21 @@
+enum EmployeeRole
+  Employee
+  Manager
+  Director
+
+flow approvalLimit(role: EmployeeRole) -> limit: int
+  @ensures result >= 0
+  @ensures result <= 100000
+  @ensures role == EmployeeRole.Employee implies result == 0
+  @ensures role == EmployeeRole.Manager implies result <= 10000
+
+  limit =
+    role match
+      case Employee: 0
+      case Manager: 10000
+      case Director: 100000
+
+  test approval limits
+    expect approvalLimit(EmployeeRole.Employee) == 0
+    expect approvalLimit(EmployeeRole.Manager) == 10000
+    expect approvalLimit(EmployeeRole.Director) == 100000

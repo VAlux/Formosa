@@ -123,10 +123,22 @@ object GoSourceTemplateEngine:
         .mkString("", " +\n    ", "")
 
   def renderTypeDefinitions(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
-    structs.map(renderStructDefinition).mkString("\n\n")
+    def domains(tpe: FormosaType): List[FormosaType.Finite] = tpe match
+      case d: FormosaType.Finite => List(d)
+      case FormosaType.Array(elem, _) => domains(elem)
+      case _ => Nil
+    val enums = (extraTypes.toList ++ structs.flatMap(_.fields.map(_.tpe))).flatMap(domains).distinct
+    val declarations = enums.map { domain =>
+      val name = enumName(domain)
+      val constants = domain.variants.zipWithIndex.map { (v, i) =>
+        s"  ${variantName(domain, v)} $name = $i"
+      }
+      s"type $name int32\nconst (\n${constants.mkString("\n")}\n)"
+    }
+    (declarations ++ structs.map(renderStructDefinition)).mkString("\n\n")
 
-  def renderTypesFile(structs: List[StructDef]): String =
-    val body = renderTypeDefinitions(structs)
+  def renderTypesFile(structs: List[StructDef], enums: List[FormosaType.Finite] = Nil): String =
+    val body = renderTypeDefinitions(structs, enums)
     renderGoFile(
       Nil,
       if body.isBlank then ResourceLoader.load("templates/formosa_unit.go.tmpl")

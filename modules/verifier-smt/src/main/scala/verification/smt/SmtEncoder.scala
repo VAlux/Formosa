@@ -14,6 +14,7 @@ private[smt] final case class SmtQuery(script: String, observations: List[Observ
 
 private[smt] object SmtEncoder:
   def width(tpe: FormosaType): Int = tpe match
+    case domain: FormosaType.Finite => math.max(1, 32 - Integer.numberOfLeadingZeros(domain.variants.size - 1))
     case Int32 => 32
     case Int64 => 64
     case other => throw IllegalArgumentException(s"Unsupported bitvector type $other")
@@ -55,6 +56,12 @@ private[smt] object SmtEncoder:
       Observation(id, name, expr.tpe) -> s"(define-fun $id () ${sort(expr.tpe)} ${term(expr)})"
     }
     val declarations = symbols.iterator.map((ref, id) => s"(declare-const $id ${sort(ref.tpe)})").toList
+    // Constrain every free enum symbol, even those introduced by calls or observations.
+    val bounds = symbols.iterator.collect {
+      case (Ref(_, domain: FormosaType.Finite), id) =>
+        val last = domain.variants.size - 1
+        s"(assert (bvule $id (_ bv$last ${width(domain)})))"
+    }.toList
     val cmds = List("(set-logic QF_BV)", "(set-option :produce-models true)") ++
-      declarations ++ observations.map(_._2) ++ assertions :+ "(check-sat)"
+      declarations ++ bounds ++ observations.map(_._2) ++ assertions :+ "(check-sat)"
     SmtQuery(cmds.mkString("\n"), observations.map(_._1))

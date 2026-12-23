@@ -82,6 +82,9 @@ object FormosaGoTypeMapping:
     "recover"
   )
 
+  def enumName(domain: FormosaType.Finite): String = s"__fm_enum_${domain.id.length}_${domain.id}"
+  def variantName(domain: FormosaType.Finite, name: String): String = s"${enumName(domain)}_$name"
+
   def mapType(formosaType: FormosaType): String = formosaType match
     case FormosaType.Int32            => "int32"
     case FormosaType.Int64            => "int64"
@@ -91,6 +94,7 @@ object FormosaGoTypeMapping:
     case FormosaType.Bytes            => "[]byte"
     case FormosaType.Bool             => "bool"
     case FormosaType.Unit             => ""
+    case d: FormosaType.Finite => enumName(d)
     case FormosaType.Named(name)      => sanitizeTypeName(name)
     case FormosaType.Array(elem, len) => s"[$len]${mapType(elem)}"
 
@@ -99,7 +103,9 @@ object FormosaGoTypeMapping:
 
   def sanitizeName(name: String): String =
     val sanitized = sanitizeToken(name)
-    if goKeywords.contains(sanitized) || predeclared.contains(sanitized) then s"formosa_$sanitized" else sanitized
+    if goKeywords.contains(sanitized) || predeclared.contains(sanitized) || sanitized.startsWith("__fm_enum_") then
+      s"formosa_$sanitized"
+    else sanitized
 
   def sanitizeTypeName(name: String): String =
     exportIdentifier(sanitizeName(name))
@@ -119,6 +125,7 @@ object FormosaGoTypeMapping:
     case FormosaType.Bytes            => "bytes"
     case FormosaType.Bool             => "bool"
     case FormosaType.Unit             => "unit"
+    case d: FormosaType.Finite => enumName(d)
     case FormosaType.Named(name)      => sanitizeName(name)
     case FormosaType.Array(elem, len) => s"a_${sanitizeTypeToken(elem)}_$len"
 
@@ -129,6 +136,8 @@ object FormosaGoTypeMapping:
     case Float64(_)       => FormosaType.Float64
     case Str(_)           => FormosaType.String
     case Bool(_)          => FormosaType.Bool
+    case Variant(domain, _) => domain
+    case Pattern(name, _, _) => sys.error(s"Unresolved variant '$name'")
     case FlowLiteral.Unit => FormosaType.Unit
 
   def literalToGo(value: FlowLiteral): String = value match
@@ -138,6 +147,8 @@ object FormosaGoTypeMapping:
     case Float64(v)       => v.toString
     case Str(v)           => quoteGoString(v)
     case Bool(v)          => if v then "true" else "false"
+    case Variant(domain, name) => variantName(domain, name)
+    case Pattern(name, _, _) => sys.error(s"Unresolved variant '$name'")
     case FlowLiteral.Unit => "formosaUnit()"
 
   def jsonToGoLiteral(tpe: FormosaType, value: ujson.Value, structMap: Map[String, StructDef]): String = value match

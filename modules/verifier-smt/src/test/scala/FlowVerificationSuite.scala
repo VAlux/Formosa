@@ -178,3 +178,45 @@ class FlowVerificationSuite extends munit.FunSuite:
     assert(diagnostic.contains("checked precondition x <= 100"), diagnostic)
     val valid = src.replace("  y = checked(x)", "  y = checked(100)")
     assertEquals(unwrap(verify(valid)).flows.head.obligations.size, 3)
+
+  test("enum domain bounds include all and only real variants, even for fresh call results"):
+    for size <- List(1, 2, 3, 6, 8, 9) do
+      val names = (1 to size).map(i => s"V$i")
+      val src =
+        s"""enum Kind
+           |  ${names.mkString("\n  ")}
+           |flow choose(k: Kind) -> v: Kind
+           |  @ensures true
+           |  v = k
+           |flow check(k: Kind) -> ok: bool
+           |  @ensures k in {${names.mkString(", ")}}
+           |  @ensures result
+           |  ok = choose(k) in {${names.mkString(", ")}}""".stripMargin
+      assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+      val message = failure(src.replace("@ensures k in", s"@ensures k != Kind.V$size\n  @ensures k in"))
+      assert(message.contains(s"k = Kind.V$size"), message)
+
+  test("flight policy mutations produce named witnesses for each independent rule"):
+    val text = Files.readString(Path.of("examples/flight-control-system/domain.fz"))
+    val policy = text.substring(text.indexOf("enum FlightStatus"), text.indexOf("block filterFlightsJson"))
+    val mutations = List(
+      ("Cancelled: false", "Cancelled: toStatus in {Departed}", "Cancelled", "Departed", true),
+      ("Landed: false", "Landed: toStatus in {Scheduled}", "Landed", "Scheduled", true),
+      ("{Delayed, Departed, Cancelled}", "{Departed, Cancelled}", "Scheduled", "Delayed", false),
+      ("Delayed: toStatus in {Departed", "Delayed: toStatus in {Delayed, Departed", "Delayed", "Delayed", true)
+    )
+    for (before, after, from, to, result) <- mutations do
+      val message = failure(policy.replace(before, after))
+      assert(message.contains(s"fromStatus = FlightStatus.$from"), message)
+      assert(message.contains(s"toStatus = FlightStatus.$to"), message)
+      assert(message.contains(s"result = $result"), message)
+    // The contract deliberately leaves some pairs unspecified.
+    unwrap(verify(policy.replace("{Departed, Cancelled}", "{Departed, Cancelled, InAir}")))
+
+  test("verifies policies across distinct domains and integer results without assumptions"):
+    assume(available, "Install Z3 to run the integration suite")
+    for name <- List("verified-permissions", "verified-approval-limits") do
+      val program = unwrap(Parser.parseProgramDef(Path.of(s"examples/$name.fz")))
+      val report = unwrap(ProgramVerifier.verify(program, new Z3Verifier()))
+      assertEquals(report.assumedBlocks, Nil)
+      assertEquals(report.flows.head.obligations.size, 4)

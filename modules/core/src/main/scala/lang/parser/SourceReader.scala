@@ -18,6 +18,7 @@ private[parser] final class SourceReader(src: String, path: String):
   private var sources = ProgramSources.empty
   private val assets = ListBuffer.empty[RawAssetDef]
   private val derives = ListBuffer.empty[RawDeriveDef]
+  private val enums = ListBuffer.empty[FormosaType.Finite]
   private val structs = ListBuffer.empty[StructDef]
   private val blocks = ListBuffer.empty[BlockDef]
   private val builtins = ListBuffer.empty[BuiltinDef]
@@ -40,7 +41,8 @@ private[parser] final class SourceReader(src: String, path: String):
         flows.toList,
         assets.toList,
         derives.toList,
-        sources
+        sources,
+        enums.toList
       )
       Right(imports -> program)
     catch
@@ -101,6 +103,19 @@ private[parser] final class SourceReader(src: String, path: String):
     val rest = header.drop(kind.length).trim
     cursor += 1
     kind match
+      case "enum" =>
+        val name = enumIdentifier(rest)
+        if FormosaType.scalarTypes.exists(_.render == name) || name == "bytes" then
+          sys.error(s"Enum '$name' conflicts with a builtin type")
+        sources = sources.copy(enums = sources.enums.updated(name, source(start)))
+        val variants = scala.collection.mutable.LinkedHashSet.empty[String]
+        while inBody do
+          val line = indented(cursor, 2).stripTrailing
+          if line.nonEmpty && !line.startsWith("//") then
+            if !variants.add(enumIdentifier(line)) then sys.error(s"Duplicate variant '$name.$line'")
+          cursor += 1
+        if variants.isEmpty then sys.error(s"Enum '$name' requires at least one variant")
+        enums += FormosaType.Finite(name, variants.toVector)
       case "struct" =>
         val name = checked(parse(rest, structName(using _)), "struct name")
         sources = sources.copy(structs = sources.structs.updated(name, source(start)))
@@ -128,6 +143,11 @@ private[parser] final class SourceReader(src: String, path: String):
       val text = line.drop(width)
       if !literal && text.takeWhile(_.isWhitespace).contains('\t') then sys.error("Use spaces for indentation")
       text
+
+  private def enumIdentifier(text: String): String =
+    if !text.matches("[a-zA-Z_][a-zA-Z_0-9]*") || Set("true", "false", "unit", "and", "or", "not")(text) then
+      sys.error(s"Invalid enum identifier '$text'")
+    text
 
   private def readStruct(name: String): Unit =
     val fields = ListBuffer.empty[FieldDef]
@@ -257,7 +277,8 @@ private[parser] final class SourceReader(src: String, path: String):
         sources = sources.copy(flows = sources.flows.updated(name, header))
         flows += located(bodyStart) {
           val text = FlowLine.joinLiterals(body.toVector).mkString("\n")
-          FlowBodyParser.parse(name, inputs, output, text, declared).copy(tests = tests, clauses = clauses)
+          FlowBodyParser.parse(name, inputs, output, text, declared, i => Some(source(bodyStart + i)))
+            .copy(tests = tests, clauses = clauses)
         }
       case "builtin" =>
         sources = sources.copy(builtins = sources.builtins.updated(name, header))

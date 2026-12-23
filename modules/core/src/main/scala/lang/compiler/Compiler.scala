@@ -20,7 +20,8 @@ case class LinkerContext(
     structs: List[StructDef] = Nil,
     outputDir: Path,
     artifactName: String,
-    sources: lang.ProgramSources = lang.ProgramSources.empty
+    sources: lang.ProgramSources = lang.ProgramSources.empty,
+    enums: List[FormosaType.Finite] = Nil
 )
 
 /** Validation hook for linker contexts before backend compilation. */

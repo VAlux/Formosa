@@ -125,12 +125,36 @@ flow routeId(method: string, path: string) -> result: int
               case true: 5
               default: 4
 
+struct DecodedStatus
+  ok: bool
+  value: FlightStatus
+
+flow decodeStatus(statuses: FlightStatuses, text: string) -> decoded: DecodedStatus
+  decoded =
+    if eqString(text, statuses.scheduled) then {ok: true, value: FlightStatus.Scheduled}
+    else if eqString(text, statuses.delayed) then {ok: true, value: FlightStatus.Delayed}
+    else if eqString(text, statuses.departed) then {ok: true, value: FlightStatus.Departed}
+    else if eqString(text, statuses.inAir) then {ok: true, value: FlightStatus.InAir}
+    else if eqString(text, statuses.landed) then {ok: true, value: FlightStatus.Landed}
+    else if eqString(text, statuses.cancelled) then {ok: true, value: FlightStatus.Cancelled}
+    else {ok: false, value: FlightStatus.Scheduled}
+
+  test configured status strings
+    config = flightControlConfig()
+    statuses = config.statuses
+    expect decodeStatus(statuses, "SCHEDULED") == {ok: true, value: FlightStatus.Scheduled}
+    expect decodeStatus(statuses, "DELAYED") == {ok: true, value: FlightStatus.Delayed}
+    expect decodeStatus(statuses, "DEPARTED") == {ok: true, value: FlightStatus.Departed}
+    expect decodeStatus(statuses, "IN_AIR") == {ok: true, value: FlightStatus.InAir}
+    expect decodeStatus(statuses, "LANDED") == {ok: true, value: FlightStatus.Landed}
+    expect decodeStatus(statuses, "CANCELLED") == {ok: true, value: FlightStatus.Cancelled}
+    expect decodeStatus(statuses, "").ok == false
+
 flow transitionDecisionJson(config: AppConfig, requestBody: string) -> body: string
   decoded = transitionRequestFromJson(requestBody)
-  allowed =
-    decoded.ok match
-      case true: canTransition(config.statuses, decoded.value.fromStatus, decoded.value.toStatus)
-      default: false
+  source = decodeStatus(config.statuses, decoded.value.fromStatus)
+  target = decodeStatus(config.statuses, decoded.value.toStatus)
+  allowed = decoded.ok and source.ok and target.ok and canTransition(source.value, target.value)
   error =
     decoded.ok match
       case true: ""
@@ -140,6 +164,30 @@ flow transitionDecisionJson(config: AppConfig, requestBody: string) -> body: str
     "error": error
   }
   body = transitionDecisionToJson(decision)
+
+  test transition endpoint
+    config = flightControlConfig()
+    expect routeId("POST", "/api/can-transition") == 2
+    expect routeId("GET", "/api/can-transition") == 3
+    expect routeId("POST", "/api/missing") == 4
+    valid = transitionDecisionJson(config, "{\"fromStatus\":\"SCHEDULED\",\"toStatus\":\"DELAYED\"}")
+    expect transitionDecisionFromJson(valid).value.allowed
+    denied = transitionDecisionJson(config, "{\"fromStatus\":\"CANCELLED\",\"toStatus\":\"DEPARTED\"}")
+    expect denied == "{\"allowed\":false,\"error\":\"\"}"
+
+  test invalid status strings
+    config = flightControlConfig()
+    unknown = transitionDecisionJson(config, "{\"fromStatus\":\"BOARDING\",\"toStatus\":\"DEPARTED\"}")
+    expect unknown == "{\"allowed\":false,\"error\":\"\"}"
+    invalid = transitionDecisionJson(config, "{\"fromStatus\":\"SCHEDULED\",\"toStatus\":\"delayed\"}")
+    expect invalid == "{\"allowed\":false,\"error\":\"\"}"
+
+  test malformed request
+    config = flightControlConfig()
+    decision = transitionDecisionFromJson(transitionDecisionJson(config, "bad json"))
+    expect decision.ok
+    expect decision.value.allowed == false
+    expect decision.value.error != ""
 
 flow responseStatus(routeId: int) -> status: int
   status =

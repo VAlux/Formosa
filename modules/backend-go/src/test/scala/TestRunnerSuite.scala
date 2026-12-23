@@ -101,3 +101,24 @@ class TestRunnerSuite extends munit.FunSuite:
     val report = expectFailure(TestRunner.run(core)(program))
     assertEquals(report.diagnostics.size, 2)
     assert(report.diagnostics.forall(_.message.contains("fluid block 'add1'")), render(report))
+
+  test("the compiled flight policy agrees with all 36 decisions, including pairs outside the proof"):
+    val text = Files.readString(java.nio.file.Path.of("examples/flight-control-system/domain.fz"))
+    val policy = text.substring(text.indexOf("enum FlightStatus"), text.indexOf("block filterFlightsJson"))
+    val states = List("Scheduled", "Delayed", "Departed", "InAir", "Landed", "Cancelled")
+    val expected = List("011001", "001001", "000100", "000010", "000000", "000000")
+    val matrix = for
+      (source, row) <- states.zip(expected)
+      (target, bit) <- states.zip(row)
+    yield s"    expect canTransition(FlightStatus.$source, FlightStatus.$target) == ${bit == '1'}"
+    def run(src: String) =
+      val code = src + "  test all pairs\n" + matrix.mkString("\n")
+      TestRunner.run(core)(unwrap(Parser.parseProgramDef(code)))
+    unwrap(run(policy))
+    val failure = expectFailure(run(policy.replace("{Departed, Cancelled}", "{Departed, Cancelled, InAir}")))
+    assert(render(failure).contains("FlightStatus.Delayed, FlightStatus.InAir"), render(failure))
+
+  test("runs enum policies and flight API tests without generation"):
+    for name <- List("verified-permissions", "verified-approval-limits", "flight-control-system/api") do
+      val program = unwrap(Parser.parseProgramDef(java.nio.file.Path.of(s"examples/$name.fz")))
+      unwrap(TestRunner.run(core)(program))

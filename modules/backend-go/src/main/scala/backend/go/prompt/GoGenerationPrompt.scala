@@ -111,6 +111,8 @@ object GoGenerationPrompt extends FormosaPrompt:
         |""".stripMargin
 
   private def renderLiteral(value: FlowLiteral): String = value match
+    case FlowLiteral.Variant(domain, name) => s"${domain.id}.$name"
+    case FlowLiteral.Pattern(name, _, _)      => name
     case FlowLiteral.Unit => "unit"
     case other            => literalToGo(other)
 

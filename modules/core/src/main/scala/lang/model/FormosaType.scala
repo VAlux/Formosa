@@ -17,6 +17,7 @@ enum FormosaType(name: String) derives CanEqual:
   case Bytes extends FormosaType("bytes")
   case Bool extends FormosaType("bool")
   case Unit extends FormosaType("unit")
+  case Finite(id: String, variants: Vector[String]) extends FormosaType(id)
   case Named(name: String) extends FormosaType(name)
   case Array(elementType: FormosaType, size: Int) extends FormosaType(s"[${elementType.render}: $size]")
 
@@ -31,7 +32,7 @@ object FormosaType:
   /** Returns true when a type tree only references builtin scalars or named types known in the current program. */
   @tailrec
   def isKnownType(tpe: FormosaType, knownNamedTypes: Set[String]): Boolean = tpe match
-    case Bytes                    => true
+    case Bytes | _: Finite        => true
     case Named(name)              => knownNamedTypes.contains(name)
     case Array(elementType, size) => size >= 0 && isKnownType(elementType, knownNamedTypes)
     case scalar                   => scalarTypes.contains(scalar)

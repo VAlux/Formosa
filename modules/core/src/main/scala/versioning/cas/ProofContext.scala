@@ -34,7 +34,7 @@ final class ProofContext(program: ProgramDef, val verifier: ConfiguredVerifier):
 
   def evidence(ir: BlockImplementation, definitionHash: String): Obj =
     val block = ir.block
-    Obj(
+    val record = Obj(
       "semantics" -> "scalar-bv-v1",
       "implementationLanguage" -> "let-if-v1",
       "verifier" -> verifier.configuration,
@@ -45,3 +45,6 @@ final class ProofContext(program: ProgramDef, val verifier: ConfiguredVerifier):
       "postconditions" -> "proven",
       "harness" -> "passed"
     )
+    if program.enums.nonEmpty then
+      record("enums") = Arr.from(program.enums.sortBy(_.id).map(e => Arr(e.id, Arr.from(e.variants))))
+    record
