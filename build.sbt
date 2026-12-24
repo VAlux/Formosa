@@ -49,7 +49,7 @@ lazy val cli = project
   .settings(commonSettings)
   .settings(
     name := "Formosa",
-    version := "0.0.1.2",
+    version := "0.0.1.3",
     // Compile the version into the CLI so --version works in the JAR and the native binary.
     Compile / sourceGenerators += Def.task {
       val file = (Compile / sourceManaged).value / "entrypoint" / "BuildInfo.scala"

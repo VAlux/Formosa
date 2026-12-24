@@ -2,8 +2,11 @@
 
 ## Unreleased
 
+## v0.0.1.3 — 2026-12-25
+
 - Connect `formosa run` to the terminal so programs can read input and show output as they run. Program output now goes
   straight to standard output without the `[run] output:` prefix
+- Add a full-screen [focus timer](examples/focus-timer/README.md) example
 
 ## v0.0.1.2 — 2026-12-24
 
