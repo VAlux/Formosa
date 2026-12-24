@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 dist="$PWD/dist"
 skill="$PWD/skills/formosa"
+formosa_version=$(sed -n 's/^ *version := "\(.*\)",$/\1/p' build.sbt)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/test home"
@@ -77,6 +78,7 @@ run_formosa() {
   env -i HOME="$HOME" TMPDIR="$work" PATH="$HOME/.local/bin" \
     GOROOT=/missing GOFLAGS=-invalid formosa "$@"
 }
+test "$(run_formosa --version)" = "formosa $formosa_version"
 run_formosa install-skill "$HOME/.agents/skills"
 diff -r -x .DS_Store "$skill" "$HOME/.agents/skills/formosa"
 test ! -e .formosa

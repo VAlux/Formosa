@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.0.1.2 — 2026-12-24
+
+- Print the installed version with `formosa --version`
+
 ## v0.0.1.1 — 2026-12-24
 
 - Support macOS 13.3 and later. The `v0.0.1.0` compiler targeted macOS 15

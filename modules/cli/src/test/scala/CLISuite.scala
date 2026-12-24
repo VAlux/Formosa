@@ -1,5 +1,7 @@
 import entrypoint.CliContext.*
-import entrypoint.{CLI, CliContext}
+import entrypoint.{CLI, CliContext, Main}
+
+import java.io.ByteArrayOutputStream
 
 class CLISuite extends munit.FunSuite:
 
@@ -25,3 +27,10 @@ class CLISuite extends munit.FunSuite:
     cli.parse(List("bundle-stdlib"))
 
     assert(invoked)
+
+  test("--version prints the build version without a program or config"):
+    val output = ByteArrayOutputStream()
+    val exit = Console.withOut(output)(Main.run(Array("--version")))
+
+    assertEquals(exit.value, 0)
+    assert(output.toString.trim.matches("""formosa \d+\.\d+\.\d+\.\d+"""), output.toString)

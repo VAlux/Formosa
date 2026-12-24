@@ -122,8 +122,12 @@ class CLI(val context: CliContext):
       (directory, force).mapN(context.installSkill.run)
     }
 
+  private val versionFlag: Opts[Result[Unit]] =
+    Opts.flag("version", help = "Print the Formosa version").map(_ => Right(println(s"formosa ${BuildInfo.version}")))
+
   private val cli: Command[Result[Unit]] = Command("formosa", "GenAI-based programming language") {
-    Opts.subcommand(parseCommand) orElse
+    versionFlag orElse
+      Opts.subcommand(parseCommand) orElse
       Opts.subcommand(exportCommand) orElse
       Opts.subcommand(verifyCommand) orElse
       Opts.subcommand(reportCommand) orElse

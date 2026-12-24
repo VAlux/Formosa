@@ -19,7 +19,7 @@ The macOS arm64 package requires macOS 13.3 or later. It includes the native com
 curl -fsSL https://github.com/VAlux/Formosa/releases/latest/download/install.sh | sh
 ```
 
-The [installer](scripts/install.sh) checks the archive’s SHA-256, installs under `~/.local/share/formosa` and links `~/.local/bin/formosa`. Run the same command to upgrade. If your shell can’t find `formosa`, run this line and add it to `~/.zshrc` for future terminals.
+The [installer](scripts/install.sh) checks the archive’s SHA-256, installs under `~/.local/share/formosa` and links `~/.local/bin/formosa`. Run the same command to upgrade and `formosa --version` to check which version you have. If your shell can’t find `formosa`, run this line and add it to `~/.zshrc` for future terminals.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"

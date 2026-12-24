@@ -49,7 +49,13 @@ lazy val cli = project
   .settings(commonSettings)
   .settings(
     name := "Formosa",
-    version := "0.0.1.1",
+    version := "0.0.1.2",
+    // Compile the version into the CLI so --version works in the JAR and the native binary.
+    Compile / sourceGenerators += Def.task {
+      val file = (Compile / sourceManaged).value / "entrypoint" / "BuildInfo.scala"
+      IO.write(file, s"""package entrypoint\n\nobject BuildInfo:\n  val version = "${version.value}"\n""")
+      Seq(file)
+    }.taskValue,
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value,
     Compile / unmanagedResourceDirectories += (ThisBuild / baseDirectory).value / "skills",
     libraryDependencies += "com.monovore" %% "decline" % "2.6.2",
@@ -60,6 +66,8 @@ lazy val cli = project
     // Reflection/resource config captured by the agent is stored under
     // modules/cli/src/main/resources/META-INF/native-image/ and picked up automatically.
     nativeImageGraalHome := java.nio.file.Paths.get(sys.props("java.home")),
+    // Replace the plugin's default notification, which speaks aloud on macOS.
+    nativeImageReady := { () => () },
     nativeImageOutput := baseDirectory.value / "target" / "formosa",
     nativeImageOptions ++= Seq(
       "--no-fallback",
