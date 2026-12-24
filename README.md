@@ -29,32 +29,54 @@ For a manual install, extract the [release archive](https://github.com/VAlux/For
 
 ## Install the agent skill
 
-The CLI includes a [Formosa skill](skills/formosa/SKILL.md) for coding agents that read `SKILL.md`.
-It covers the language, standard library, tests, contracts and web assets. After installing Formosa,
-choose **one** skills directory your agent reads. For example, to share the skill with a project, run
-this from the project root.
+Formosa comes with a [skill](skills/formosa/SKILL.md) that teaches coding agents the language, standard library, tests,
+contracts and web assets. [Install Formosa](#install-on-apple-silicon) first, then paste the command for your agent into
+a terminal. You can run it from any folder, and missing folders are created for you.
+
+**Claude Code**
 
 ```sh
+formosa install-skill ~/.claude/skills
+```
+
+**Codex**
+
+```sh
+formosa install-skill ~/.agents/skills
+```
+
+If you use both, run both commands. The skill is then available in all your projects.
+
+Start a new agent session and paste this to try it.
+
+```text
+Use the Formosa skill to write a program that sums the integers from 1 through n.
+Include zero and negative tests and run the checks without a model.
+```
+
+### Share the skill with a project
+
+To give everyone working on a project the skill, run the command from the project's root folder and commit the new files.
+
+```sh
+# Claude Code
+formosa install-skill .claude/skills
+
+# Codex
 formosa install-skill .agents/skills
 ```
 
-For a personal installation, use your harness's skills directory instead.
+### Update the skill
+
+After upgrading Formosa, run the same command again with `--force`. This replaces the bundled skill files, including any
+edits you made to them, and leaves your other files alone. For example, for Claude Code, run this command.
 
 ```sh
-# Codex
-formosa install-skill "${CODEX_HOME:-$HOME/.codex}/skills"
-
-# Claude Code
-formosa install-skill "$HOME/.claude/skills"
+formosa install-skill ~/.claude/skills --force
 ```
 
-The command creates a `formosa/` subdirectory with the skill and its references. It works offline and
-leaves agent settings alone. After upgrading Formosa, repeat the command. If files differ, review any
-local edits and add `--force` to replace the bundled files. Other files are preserved. From a checkout,
-you can also copy the entire [skills/formosa](skills/formosa/) directory into your agent's skills directory.
-
-Start a new agent session and try “Write a Formosa program that sums the integers from 1 through n.
-Include zero and negative tests and run the checks without a model.”
+For another agent, pass the folder where it looks for skills. The command adds a `formosa` folder there, works offline
+and doesn't change agent settings.
 
 ## Quickstart
 
