@@ -98,6 +98,24 @@ the local cache decision. A verified build can need fresh evidence while a norma
 Only `--recheck` runs verification. It covers reachable guarantees or all contracted flows in a library.
 Use `--timeout` and `--proofs` with that flag. Neither command runs tests, generates code or calls a model.
 
+## Export one policy
+
+Use `formosa export rules.fz --backend go --flow decide --name policy --out service/policy`
+with a pure non-Main flow declaring postconditions and no preconditions. Use bool, int, long
+or enum ports. Supply pins for reachable blocks outside the standard library. A flow that calls a
+standard library block exports but cannot be proven, because those blocks lack postconditions.
+
+An optional `--replace decide=manual.go` selects one hand-written implementation in the same Go
+package. Name the function after the callable, prefixed with `formosa_` when that name is
+capitalized or reserved in Go. Export runs the selected code and examples, so use trusted inputs
+and a dedicated output directory.
+
+Check `formosa report rules.fz --export service/policy --require-proven decide --json`.
+Export reports use schema v2. The proof gate rejects a replacement even if its examples pass.
+Save the complete directory with the report. To restore on a clean machine, use
+`formosa export rules.fz --from saved-policy --out service/policy` and repeat the report.
+These commands require no model access.
+
 ## Interpret the evidence
 
 Run `formosa report main.fz --json` to inspect the program reachable from `Main`. It excludes unused

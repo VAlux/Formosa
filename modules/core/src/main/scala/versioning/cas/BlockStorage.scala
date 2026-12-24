@@ -67,25 +67,36 @@ class BlockStorage(private val repository: CasRepository, backend: LanguageBacke
     BlockEvidence(record, Some(record.state))
 
   def inspectVerified(block: BlockDef, structs: List[StructDef], context: ProofContext): Inspection[Block] =
-    import Inspection.*
     lazy val hash = BlockDigests.defDigest(block, structs, backend)
     repository.inspectVerifiedEntry(backend.id.value, block, hash).flatMap { (artifact, evidence) =>
-      try
-        BlockImplementation.parse(block, evidence("ir").str) match
-          case Left(_) if block.contract.ensures.isEmpty => Stale("Block no longer has postconditions")
-          case Left(_) => Corrupt("Invalid implementation IR")
-          case Right(ir) =>
-            val expected = context.evidence(ir, hash)
-            if evidence.obj.keySet != expected.obj.keySet || evidence("format") != expected("format") ||
-                evidence("contract").objOpt.isEmpty || evidence("ir").str != ir.canonical ||
-                evidence("postconditions").str != "proven" || evidence("harness").str != "passed" then
-              Corrupt("Invalid implementation proof record")
-            else if evidence("verifier").str != expected("verifier").str then
-              Stale("Verifier configuration changed")
-            else if evidence != expected then Stale("Block contract or verification semantics changed")
-            else if backend.lower(ir) != artifact then Corrupt("Artifact differs from the lowered implementation")
-            else Matching(Block(block.copy(state = BlockState.Crystallized), artifact.copy(implementation = Some(ir))))
-      catch case NonFatal(_) => Corrupt("Could not decode or validate implementation evidence")
+      BlockStorage.validate(backend, block, artifact, evidence, ir => context.evidence(ir, hash)).flatMap { ir =>
+        Inspection.Matching(Block(block.copy(state = BlockState.Crystallized), artifact.copy(implementation = Some(ir))))
+      }
     }
 
   case class StoredBlock(block: Block, versionRef: VersionRef)
+
+object BlockStorage:
+  private[cas] def validate(
+      backend: LanguageBackend, block: BlockDef, artifact: lang.backend.GeneratedArtifact,
+      evidence: ujson.Value, expectedFor: BlockImplementation => ujson.Obj
+  ): Inspection[BlockImplementation] =
+    import Inspection.*
+    try
+      BlockImplementation.parse(block, evidence("ir").str) match
+        case Left(_) if block.contract.ensures.isEmpty => Stale("Block no longer has postconditions")
+        case Left(_) => Corrupt("Invalid implementation IR")
+        case Right(ir) =>
+          val expected = expectedFor(ir)
+          if evidence.obj.keySet != expected.obj.keySet || evidence("format") != expected("format") ||
+              evidence("contract").objOpt.isEmpty || evidence("ir").str != ir.canonical ||
+              evidence("postconditions").str != "proven" || evidence("harness").str != "passed" then
+            Corrupt("Invalid implementation proof record")
+          else if evidence("verifier").str != expected("verifier").str then
+            Stale("Verifier configuration changed")
+          else if evidence != expected then Stale("Block contract or verification semantics changed")
+          else if backend.lower(ir) != artifact then Corrupt("Artifact differs from the lowered implementation")
+          else Matching(ir)
+    catch
+      case _: UnsupportedOperationException => Corrupt(s"Backend ${backend.id} cannot lower verified IR")
+      case NonFatal(_) => Corrupt("Could not decode or validate implementation evidence")

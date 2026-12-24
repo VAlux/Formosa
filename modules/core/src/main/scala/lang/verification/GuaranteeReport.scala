@@ -87,7 +87,8 @@ final case class GuaranteeReport(
     callables: List[CallableReport],
     trustedInfrastructure: List[String],
     diagnostics: List[Diagnostic],
-    requirements: List[ProofRequirement]
+    requirements: List[ProofRequirement],
+    exported: Option[lang.backend.ExportIdentity] = None
 ):
   val summary: Map[GuaranteeStatus, Int] = callables.groupMapReduce(_.status)(_ => 1)(_ + _).withDefaultValue(0)
   def success: Boolean =

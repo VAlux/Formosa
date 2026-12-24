@@ -15,6 +15,7 @@ case class CliContext(
     bundleStdlib: BundleStdlibCliContext,
     verify: VerifyCliContext,
     report: ReportCliContext,
+    exportPolicy: ExportOptions => Result[Unit],
     snapshot: (Path, Option[Path]) => Result[Unit],
     impact: ImpactOptions => Result[Unit],
     installSkill: InstallSkillCliContext
@@ -28,7 +29,14 @@ object CliContext:
   case class ImpactOptions(
       path: Path, baseline: Option[Path], json: Boolean, recheck: Boolean, timeout: Option[Int], proofs: Option[Path]
   )
-  case class ReportOptions(path: Path, timeout: Int, proofs: Option[Path], json: Boolean, required: List[String])
+  case class ReportOptions(
+      path: Path, timeout: Int, proofs: Option[Path], json: Boolean, required: List[String],
+      exported: Option[Path] = None
+  )
+  case class ExportOptions(
+      path: Path, output: Path, backend: Option[String], flow: Option[String], name: Option[String],
+      replacements: List[String], from: Option[Path]
+  )
   case class ReportCliContext(run: ReportOptions => Result[Unit])
   case class TestCliContext(path: Path => Result[Unit])
   case class BundleStdlibCliContext(run: () => Result[Unit])
@@ -61,11 +69,22 @@ class CLI(val context: CliContext):
     (file, baseline, json, recheck, timeout, proofs).mapN(ImpactOptions.apply).map(context.impact)
   }
 
+  private val exportCommand = Command("export", "Build and test an importable policy library offline") {
+    val output = Opts.option[Path]("out", help = "Dedicated output directory")
+    val backend = Opts.option[String]("backend", help = "Target backend for a new export").orNone
+    val flow = Opts.option[String]("flow", help = "Pure policy flow to export").orNone
+    val name = Opts.option[String]("name", help = "Library name").orNone
+    val replace = Opts.options[String]("replace", help = "Bind one CALLABLE=PATH").orEmpty
+    val from = Opts.option[Path]("from", help = "Restore an existing export and rerun its examples").orNone
+    (file, output, backend, flow, name, replace, from).mapN(ExportOptions.apply).map(context.exportPolicy)
+  }
+
   private val reportCommand: Command[Result[Unit]] =
-    Command("report", "Show guarantees, assumptions and evidence for callables reachable from Main") {
+    Command("report", "Show guarantees, assumptions and evidence for an application or export") {
       val json = Opts.flag("json", help = "Print a versioned JSON report").orFalse
       val required = Opts.options[String]("require-proven", help = "Require proof of a reachable callable").orEmpty
-      (file, solverTimeout, proofs, json, required).mapN(ReportOptions.apply).map(context.report.run)
+      val exported = Opts.option[Path]("export", help = "Check a specific exported library").orNone
+      (file, solverTimeout, proofs, json, required, exported).mapN(ReportOptions.apply).map(context.report.run)
     }
 
   private val verifyCommand: Command[Result[Unit]] =
@@ -105,6 +124,7 @@ class CLI(val context: CliContext):
 
   private val cli: Command[Result[Unit]] = Command("formosa", "GenAI-based programming language") {
     Opts.subcommand(parseCommand) orElse
+      Opts.subcommand(exportCommand) orElse
       Opts.subcommand(verifyCommand) orElse
       Opts.subcommand(reportCommand) orElse
       Opts.subcommand(snapshotCommand) orElse

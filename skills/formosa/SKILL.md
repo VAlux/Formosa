@@ -42,6 +42,11 @@ one `flow Main` with scalar CLI inputs. Assign the named output in each value-pr
 Use `-> unit` for actions. Write calls in parameter order. Arithmetic and comparisons in flow expressions
 use functions like `add(a, b)` and `gt(a, b)`. Infix comparisons work in assertions and contracts.
 
+## Embed a policy
+
+To use a pure flow from an existing Go service, see the [export workflow](references/verification.md#export-one-policy).
+Keep the contract and examples in Formosa. Check the exported directory in release CI.
+
 ## Preview changes
 
 When a comparison is useful, save a baseline with `formosa snapshot main.fz` before editing. Keep an

@@ -3,7 +3,7 @@ package entrypoint
 import config.FormosaConfig
 import entrypoint.CliContext.*
 import backend.go.GoBackend
-import lang.backend.LanguageBackend
+import lang.backend.{LanguageBackend, PolicyBundle, PolicyExports}
 import lang.*
 import lang.compiler.Crystalliser
 import lang.parser.Parser
@@ -49,7 +49,9 @@ object Main:
         println(ImpactRenderer.json(ImpactReport(reportPath, "", false, false, diagnostics = errors.diagnostics.toList)))
       else if args.headOption.contains("report") && args.contains("--json") then
         val report = GuaranteeReport(reportPath, Nil, Nil, errors.diagnostics.toList, Nil)
-        println(ReportRenderer.json(report))
+        val json = ReportRenderer.value(report)
+        if args.exists(a => a == "--export" || a.startsWith("--export=")) then json("schemaVersion") = 2
+        println(json.render())
       else Console.err.println(DiagnosticRenderer.render(errors))
       ExitCode.ERROR
 
@@ -61,7 +63,8 @@ object Main:
           client = settings.client,
           timeoutSeconds = settings.timeoutSeconds,
           buildArtifacts = settings.buildArtifacts,
-          backend = resolveBackend(settings.backendLanguage),
+          backend = resolveBackend(settings.backendLanguage)
+            .fold(e => sys.error(DiagnosticRenderer.render(e)), identity),
           verifier = solverTimeout.map(seconds => new Z3Verifier(seconds)),
           formosaBaseDir = baseDir
         )
@@ -79,6 +82,7 @@ object Main:
         },
         verify = VerifyCliContext(verify(baseDir)),
         snapshot = ImpactCommands.snapshot(baseDir),
+        exportPolicy = options => PolicyCommands.run(baseDir, options, resolveBackend),
         impact = options =>
           reportPath = options.path.toString
           ImpactCommands.impact(baseDir, options).map { result =>
@@ -106,7 +110,8 @@ object Main:
         failure(DiagnosticReport.one(Diagnostic(DiagnosticDomain.internal, message)))
 
   private def offlineVerification[A](
-      baseDir: Path, path: Path, timeoutSeconds: Int, proofFile: Option[Path], reporting: Boolean
+      baseDir: Path, path: Path, timeoutSeconds: Int, proofFile: Option[Path], reporting: Boolean,
+      backend: LanguageBackend = GoBackend
   )(run: (ProgramDef, Verifier, BlockStorage, ProofContext) => Result[A]): Result[A] =
     if timeoutSeconds <= 0 then Result.failure(DiagnosticDomain.verification, "--timeout must be positive")
     else validateProgramPath(path) match
@@ -114,7 +119,7 @@ object Main:
       case Right(file) =>
         if !reporting then println(s"Verifying $path")
         val automatic = new Z3Verifier(timeoutSeconds)
-        val storage = BlockStorage(CasRepository(baseDir), GoBackend)
+        val storage = BlockStorage(CasRepository(baseDir), backend)
         for
           program <- Parser.parseProgramDef(file)
           verifier <- proofFile match
@@ -136,14 +141,15 @@ object Main:
       Verifier.route(automatic, explicit)
 
   private[entrypoint] def guarantees(
-      program: ProgramDef, options: ReportOptions, verifier: Verifier, storage: BlockStorage,
-      context: ProofContext, library: Boolean
+      program: ProgramDef, options: ReportOptions, verifier: Verifier,
+      inspect: BlockDef => lang.verification.BlockEvidence, library: Boolean, bundle: Option[PolicyBundle] = None
   ): Result[GuaranteeReport] =
     GuaranteeReporter.collect(
       program, options.path.toString, verifier, options.required,
-      trustedInfrastructure = List("IR lowering", "Go compiler", "runtime"),
-      inspect = block => storage.inspectEvidence(block, program.structs, context),
-      library = library
+      trustedInfrastructure = bundle.map(_.exporter.trustedInfrastructure)
+        .getOrElse(List("IR lowering", "Go compiler", "runtime")),
+      inspect = inspect,
+      library = library, exported = bundle.map(_.identity)
     ).map { result =>
       if options.proofs.isDefined && !result.callables.exists(_.properties.exists(_.explicitProof.isDefined)) then
         val error = Diagnostic(DiagnosticDomain.verification, "No selected flow requires an explicit @proof")
@@ -151,10 +157,23 @@ object Main:
       else result
     }
 
-  private def report(baseDir: Path, options: ReportOptions): Result[GuaranteeReport] =
-    offlineVerification(baseDir, options.path, options.timeout, options.proofs, reporting = true) {
-      (program, verifier, storage, context) => guarantees(program, options, verifier, storage, context, library = false)
-    }
+  private def report(baseDir: Path, options: ReportOptions): Result[GuaranteeReport] = options.exported match
+    case None =>
+      offlineVerification(baseDir, options.path, options.timeout, options.proofs, reporting = true) {
+        (program, verifier, storage, context) =>
+          guarantees(program, options, verifier, storage.inspectEvidence(_, program.structs, context), library = false)
+      }
+    case Some(directory) =>
+      val automatic = new Z3Verifier(options.timeout)
+      for
+        _ <- Either.cond(options.timeout > 0, (),
+          DiagnosticReport.one(Diagnostic(DiagnosticDomain.verification, "--timeout must be positive")))
+        program <- PolicyCommands.parse(options.path)
+        bundle <- PolicyExports.open(program, directory, resolveBackend)
+        result <- guarantees(bundle.selection.release, options,
+          reportVerifier(automatic, options.proofs, options.timeout), bundle.pins.inspect(_, automatic),
+          library = false, bundle = Some(bundle))
+      yield result
 
   private def verify(baseDir: Path)(
       path: Path, flow: Option[String], timeoutSeconds: Int, proofFile: Option[Path]
@@ -307,8 +326,10 @@ object Main:
     Logger.info("stdlib", s"wrote bundled stdlib artifacts to $bundledDir")
     Right(())
 
-  private def resolveBackend(id: String): LanguageBackend =
-    id.trim.toLowerCase match
-      case "go" => GoBackend
-      case other =>
-        throw RuntimeException(s"Unsupported backend language '$other'. Available backends: go")
+  private val backends = List[LanguageBackend](GoBackend).map(b => b.id.value -> b).toMap
+
+  private def resolveBackend(id: String): Result[LanguageBackend] =
+    backends.get(id.trim.toLowerCase(java.util.Locale.ROOT)).toRight(DiagnosticReport.one(Diagnostic(
+      DiagnosticDomain.compiling,
+      s"Unsupported backend language '$id'. Available backends: ${backends.keys.toList.sorted.mkString(", ")}"
+    )))

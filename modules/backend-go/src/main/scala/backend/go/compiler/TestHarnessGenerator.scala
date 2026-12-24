@@ -12,6 +12,25 @@ import scala.collection.mutable.ListBuffer
 
 /** Emits Go test harnesses for callable-local tests. */
 object TestHarnessGenerator:
+  def renderPackageTests(
+      packageName: String,
+      examples: List[(String, CallableTest)],
+      blocks: Map[String, BlockDef],
+      flows: Map[String, OrderedFlow],
+      callableName: String => String
+  ): String =
+    val rendered = examples.zipWithIndex.map { case ((owner, test), index) =>
+      renderTestFunction(owner, test, index, Map.empty, blocks, Map.empty, Map.empty, flows, callableName)
+    }
+    val body = rendered.zipWithIndex.map { (test, index) =>
+      s"""func TestFormosa$index(t *testing.T) {
+         |  failed := 0
+         |  ${test.lines.mkString("\n  ")}
+         |  if failed != 0 { t.Fail() }
+         |}""".stripMargin
+    }.mkString("\n\n")
+    GoSourceTemplateEngine.renderGoFile(Set("testing", "fmt") ++ rendered.flatMap(_.imports), body, packageName)
+
   def renderCallableTests(
       callableName: String,
       tests: List[CallableTest],
@@ -119,9 +138,11 @@ object TestHarnessGenerator:
       blockDefs: Map[String, BlockDef],
       builtinDefs: Map[String, BuiltinDef],
       generatedDefs: Map[String, GeneratedCallableDef],
-      allFlows: Map[String, OrderedFlow]
+      allFlows: Map[String, OrderedFlow],
+      targetName: String => String = _root_.backend.go.FormosaGoTypeMapping.sanitizeName
   ): RenderedTest =
     var env = FlowGoSourceGenerator.initialEnv(Nil, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
+      .copy(callableName = targetName)
     val lines = ListBuffer.empty[String]
     var imports = Set.empty[String]
     var assertionIdx = 0

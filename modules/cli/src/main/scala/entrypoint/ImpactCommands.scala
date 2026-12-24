@@ -45,7 +45,7 @@ private[entrypoint] object ImpactCommands:
           val settings = ReportOptions(options.path, seconds, options.proofs, options.json, Nil)
           val verifier = Main.reportVerifier(automatic, options.proofs, seconds)
           Main
-            .guarantees(program, settings, verifier, storage, context, result.library)
+            .guarantees(program, settings, verifier, storage.inspectEvidence(_, program.structs, context), result.library)
             .map(checked => result.copy(verification = Some(checked)))
         case _ => Right(result)
     yield report

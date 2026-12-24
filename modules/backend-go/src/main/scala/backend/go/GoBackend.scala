@@ -12,6 +12,7 @@ import ujson.Obj
 
 object GoBackend extends LanguageBackend:
   override val id: BackendId = GeneratedArtifact.GoBackendId
+  override val policyExporter: Option[PolicyExporter] = Some(GoPolicyExporter)
 
   override def generationStructs(block: BlockDef, structs: List[StructDef]): List[StructDef] =
     _root_.lang.TypeDependencies.forBlock(block, structs)

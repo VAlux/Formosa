@@ -1,8 +1,8 @@
 package versioning.cas
 
-import lang.backend.{BackendId, GeneratedArtifact, GeneratedFile}
+import lang.backend.{BackendId, GeneratedArtifact, GeneratedFile, LanguageBackend}
 import lang.model.{Block, BlockDef}
-import lang.verification.Inspection
+import lang.verification.{BlockEvidence, BlockImplementation, ConfiguredVerifier, EvidenceState, Inspection}
 import logging.Logger
 import ujson.Obj
 
@@ -10,11 +10,26 @@ import java.nio.file.{FileAlreadyExistsException, Files, Path, StandardCopyOptio
 import java.security.MessageDigest
 import java.time.Instant
 import scala.io.Source
+import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import scala.util.control.NonFatal
 
 final case class VersionRef(digest: String)
 final case class Snapshot(block: Block, metadata: BlockVersionMetadata, defHash: String, proof: Option[Obj] = None)
+
+/** Replay uses the exact IR checked against the export, even if cache files change after inspection. */
+final case class PortablePins(
+    artifacts: Map[String, GeneratedArtifact],
+    files: List[GeneratedFile],
+    proofs: Map[String, (String, BlockImplementation)]
+):
+  def inspect(block: BlockDef, verifier: ConfiguredVerifier): BlockEvidence =
+    val record = proofs.get(block.name) match
+      case None => Inspection.Missing("Cached implementation has no proof record")
+      case Some((id, _)) if id != ProofContext.portableId(verifier.configuration) =>
+        Inspection.Stale("Verifier configuration changed")
+      case Some((_, ir)) => Inspection.Matching(ir)
+    BlockEvidence(record)
 
 /** Content-addressed storage for crystallized blocks and their definition digests.
   *
@@ -113,27 +128,82 @@ class CasRepository(private val root: Path):
   ): Inspection[GeneratedArtifact] =
     inspectPinned(backendId, definition, hash).flatMap((_, artifact) => Inspection.Matching(artifact))
 
+  /** Build a minimal read-only cache. Never copy history, model metadata or unrelated shard contents. Compiler-supplied
+    * artifacts stand in for absent or outdated pins. They are pinned in the result, so reopening it needs no fallback.
+    */
+  def portable(
+      backend: LanguageBackend, definitions: List[(BlockDef, String)],
+      bundled: BlockDef => Option[GeneratedArtifact] = _ => None
+  ): lang.Result[PortablePins] =
+    val backendId = backend.id.value
+    val pins = Obj()
+    val prefix = s"backends/$backendId"
+    val sources = List.newBuilder[GeneratedFile]
+    val proofs = Map.newBuilder[String, (String, BlockImplementation)]
+    val entries = definitions.sortBy(_._1.name).map { (block, hash) =>
+      val local = inspectPinned(backendId, block, hash)
+      // A corrupt pin is an integrity failure. Never hide it behind the compiler's copy.
+      val supplied = Option.when(Set(EvidenceState.Missing, EvidenceState.Stale)(local.state))(block).flatMap(bundled)
+      val selected = supplied.fold(local) { artifact =>
+        Inspection.Matching(Pin("sha256:" + sha256Hex(Block(block, artifact)), hash, None) -> artifact)
+      }
+      val entry = selected.flatMap { (pin, artifact) =>
+        val path = root.relativize(pin.directory(backendId)).iterator.asScala.mkString("/")
+        val value = Obj("ref" -> pin.ref, "defHash" -> hash)
+        pins(block.name) = value
+        sources += GeneratedFile(s"$path/artifact.json", manifest(artifact).render(2))
+        artifact.files.foreach(f => sources += f.copy(path = s"$path/files/${f.path}"))
+        pin.proof match
+          case None => Inspection.Matching(artifact)
+          case Some(_) =>
+            inspectProof(pin, backendId).flatMap { proof =>
+              // Preserve the recorded solver identity here. Report compares it to the local solver before replay.
+              BlockStorage.validate(backend, block, artifact, proof, ir =>
+                ProofContext.evidence(ir, hash, proof("verifier").str)).flatMap { implementation =>
+                proof("verifier") = ProofContext.portableId(proof("verifier").str)
+                proofs += block.name -> (proof("verifier").str, implementation)
+                val text = Obj("artifact" -> pin.ref, "evidence" -> proof).render()
+                val id = sha256Hex(text.getBytes("UTF-8"))
+                value("proof") = id
+                sources += GeneratedFile(s"$path/proofs/$id.json", text)
+                Inspection.Matching(artifact)
+              }
+            }
+      }
+      entry.toOption match
+        case Some(artifact) => Right(block.name -> artifact)
+        case None => lang.Result.failure(lang.DiagnosticDomain.compiling,
+          s"Cannot export pin '${block.name}': ${entry.explanation.getOrElse("invalid evidence")}")
+    }
+    lang.Result.sequence(entries).map { artifacts =>
+      if artifacts.nonEmpty then sources += GeneratedFile(s"$prefix/lock.json", pins.render(2))
+      PortablePins(artifacts.toMap, sources.result(), proofs.result())
+    }
+
   private[cas] def inspectVerifiedEntry(
       backendId: String, definition: BlockDef, hash: => String
   ): Inspection[(GeneratedArtifact, ujson.Value)] =
-    import Inspection.*
     inspectPinned(backendId, definition, hash).flatMap { (pin, artifact) =>
-      pin.proof match
-        case None => Missing("Cached implementation has no proof record")
-        case Some(id) if !id.matches("[0-9a-f]{64}") => Corrupt("Invalid proof reference")
-        case Some(id) =>
-          try
-            val bytes = Files.readAllBytes(pin.directory(backendId).resolve("proofs").resolve(s"$id.json"))
-            if sha256Hex(bytes) != id then Corrupt("Proof digest mismatch")
-            else
-              val record = ujson.read(bytes)
-              if record("artifact").str != pin.ref || record("evidence")("definition").str != pin.definition then
-                Corrupt("Proof differs from the pinned implementation")
-              else Matching(artifact -> record("evidence"))
-          catch
-            case _: java.nio.file.NoSuchFileException => Missing("Pinned proof record is missing")
-            case NonFatal(_) => Corrupt("Could not read proof record")
+      inspectProof(pin, backendId).flatMap(proof => Inspection.Matching(artifact -> proof))
     }
+
+  private def inspectProof(pin: Pin, backendId: String): Inspection[ujson.Value] =
+    import Inspection.*
+    pin.proof match
+      case None => Missing("Cached implementation has no proof record")
+      case Some(id) if !id.matches("[0-9a-f]{64}") => Corrupt("Invalid proof reference")
+      case Some(id) =>
+        try
+          val bytes = Files.readAllBytes(pin.directory(backendId).resolve("proofs").resolve(s"$id.json"))
+          if sha256Hex(bytes) != id then Corrupt("Proof digest mismatch")
+          else
+            val record = ujson.read(bytes)
+            if record("artifact").str != pin.ref || record("evidence")("definition").str != pin.definition then
+              Corrupt("Proof differs from the pinned implementation")
+            else Matching(record("evidence"))
+        catch
+          case _: java.nio.file.NoSuchFileException => Missing("Pinned proof record is missing")
+          case NonFatal(_) => Corrupt("Could not read proof record")
 
   private def appendHistory(backendId: String, blockId: String, ref: String, s: Snapshot): Unit =
     val artifactBytes = s.block.artifact.files.map(_.content.getBytes("UTF-8").length).sum
@@ -193,6 +263,8 @@ class CasRepository(private val root: Path):
     val files = manifest("files").arr.map { file =>
       val relative = file("path").str
       val filesRoot = dir.resolve("files")
+      require(!Path.of(relative).isAbsolute && !relative.split("/", -1).exists(s => s == "." || s == ".." || s.isEmpty),
+        "Invalid artifact path")
       val path = filesRoot.resolve(relative).normalize()
       require(path.startsWith(filesRoot.normalize()), "Artifact file outside the cache entry")
       GeneratedFile(relative, Files.readString(path))
@@ -207,11 +279,11 @@ class CasRepository(private val root: Path):
       Option(path.getParent).foreach(Files.createDirectories(_))
       Files.writeString(path, file.content)
     }
-    Files.writeString(
-      dir.resolve("artifact.json"),
-      Obj(
-        "backendId" -> artifact.backendId.value,
-        "primaryPath" -> artifact.primaryPath,
-        "files" -> ujson.Arr.from(artifact.files.map(file => Obj("path" -> file.path)))
-      ).render(2)
+    Files.writeString(dir.resolve("artifact.json"), manifest(artifact).render(2))
+
+  private def manifest(artifact: GeneratedArtifact): Obj =
+    Obj(
+      "backendId" -> artifact.backendId.value,
+      "primaryPath" -> artifact.primaryPath,
+      "files" -> ujson.Arr.from(artifact.files.map(file => Obj("path" -> file.path)))
     )

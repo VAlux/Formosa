@@ -13,10 +13,14 @@ object ReportRenderer:
     val lines = List.newBuilder[String]
     lines += "Formosa Guarantee Report"
     lines += report.program
+    report.exported.foreach { e =>
+      lines += s"Export ${e.backend} / ${e.name} / ${e.root}  sha256:${e.digest}"
+    }
     for c <- report.callables do
       lines += ""
       lines += f"  ${c.status.toString.toUpperCase(Locale.ROOT)}%-14s${c.signature}"
       def detail(line: String): Unit = lines += s"                $line"
+      if report.exported.nonEmpty then detail(s"Implementation: ${c.origin}")
       if c.status == GuaranteeStatus.Trusted then detail(s"Trusted ${c.origin} implementation")
       if c.effects.nonEmpty then detail(s"Effects: ${c.effects.mkString(", ")}")
       if c.dependencies.nonEmpty then detail(s"Dependencies: ${c.dependencies.mkString(", ")}")
@@ -42,7 +46,10 @@ object ReportRenderer:
             }
       }
       if c.tests.names.nonEmpty then
-        val result = if c.tests.confirmed then "passed during generation" else "declared, execution unconfirmed"
+        val result =
+          if !c.tests.confirmed then "declared, execution unconfirmed"
+          else if report.exported.nonEmpty then "passed during export"
+          else "passed during generation"
         val count = c.tests.names.size
         val noun = if count == 1 then "test" else "tests"
         detail(s"$count $noun $result: ${c.tests.names.mkString(", ")}")
@@ -115,7 +122,7 @@ object ReportRenderer:
   private[entrypoint] def value(report: GuaranteeReport): Obj =
     val counts = Obj("reachable" -> report.callables.size)
     GuaranteeStatus.values.foreach(status => counts(id(status)) = report.summary(status))
-    Obj(
+    val rendered = Obj(
       "schemaVersion" -> 1,
       "program" -> report.program,
       "summary" -> counts,
@@ -134,3 +141,9 @@ object ReportRenderer:
       }),
       "success" -> report.success
     )
+    report.exported.foreach { e =>
+      rendered("schemaVersion") = 2
+      rendered("export") = Obj("backend" -> e.backend, "name" -> e.name, "root" -> e.root,
+        "digest" -> e.digest, "replaced" -> string(e.replaced))
+    }
+    rendered

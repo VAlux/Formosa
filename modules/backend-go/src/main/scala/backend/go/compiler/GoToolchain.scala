@@ -31,6 +31,9 @@ object GoToolchain:
         (root.resolve("bin").resolve(default).toString, env)
       case _ => (path, Seq.empty)
 
+  private def unavailable(tool: String): CompileResult =
+    CompileResult(127, "", s"Could not run '$tool'. Reinstall Formosa or check your Go installation.")
+
   def compileAndRun(blockSource: String, harness: String, goPath: String = DefaultGoPath): CompileResult =
     compileAndRun(List("block.go" -> blockSource, "harness.go" -> harness), goPath)
 
@@ -61,12 +64,7 @@ object GoToolchain:
     val exitCode =
       try Process(Seq(go, "build", "-o", absoluteOutputBinary.toString, "."), absoluteBuildDir.toFile, env*).!(logger)
       catch
-        case _: IOException =>
-          return CompileResult(
-            127,
-            "",
-            s"Could not run '$go'. Reinstall Formosa or check your Go installation."
-          )
+        case _: IOException => return unavailable(go)
     CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
 
   def gofmt(source: String, gofmtPath: String = DefaultGofmtPath): CompileResult =
@@ -79,12 +77,7 @@ object GoToolchain:
       val exitCode =
         try Process(Seq(gofmt, sourceFile.toString), None, env*).!(logger)
         catch
-          case _: IOException =>
-            return CompileResult(
-              127,
-              "",
-              s"Could not run '$gofmt'. Reinstall Formosa or check your Go installation."
-            )
+          case _: IOException => return unavailable(gofmt)
       CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
     finally deleteRecursively(tmpDir)
 
@@ -99,6 +92,31 @@ object GoToolchain:
             |go $GoDirective
             |""".stripMargin
       )
+
+  /** Build the release alone, then run its package examples in a private, offline host module. */
+  def testPackage(staged: Path, consumer: Option[String] = None, goPath: String = DefaultGoPath): CompileResult =
+    val root = Files.createTempDirectory("formosa_policy_")
+    try
+      writeModule(root)
+      val target = Files.createDirectory(root.resolve("policy"))
+      scala.util.Using.resource(Files.list(staged)) { files =>
+        files.iterator.asScala.filter(p => p.getFileName.toString.endsWith(".go")).foreach { file =>
+          Files.copy(file, target.resolve(file.getFileName))
+        }
+      }
+      consumer.foreach(src => Files.writeString(root.resolve("consumer_test.go"), src))
+      val (go, defaults) = tool(goPath, DefaultGoPath)
+      val env = defaults ++ Seq(
+        "GOTOOLCHAIN" -> "local", "GOENV" -> "off", "GOFLAGS" -> "", "GOWORK" -> "off",
+        "CGO_ENABLED" -> "0", "GOPROXY" -> "off", "GOSUMDB" -> "off"
+      )
+      def run(args: String*): CompileResult =
+        val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
+        try CompileResult(Process(go +: args, root.toFile, env*).!(logger), stdout.toString.trim, stderr.toString.trim)
+        catch case _: IOException => unavailable(go)
+      val build = run("build", "./policy")
+      if build.success then run("test", "-json", "-count=1", "./...") else build
+    finally deleteRecursively(root)
 
   private def deleteRecursively(path: Path): Unit =
     if Files.exists(path) then

@@ -20,14 +20,21 @@ object GuaranteeReporter:
       required: List[String] = Nil,
       trustedInfrastructure: List[String] = Nil,
       inspect: BlockDef => BlockEvidence = _ => BlockEvidence(),
-      library: Boolean = false
+      library: Boolean = false,
+      exported: Option[lang.backend.ExportIdentity] = None
   ): Result[GuaranteeReport] =
     val names = program.flows.map(_.name) ++ program.blocks.map(_.name) ++
       program.builtins.map(_.name) ++ program.generatedCallables.map(_.name)
     if names.distinct.size != names.size then
       return Result.failure(DiagnosticDomain.verification, "Verification requires unambiguous callable names")
 
-    val inventory = if library then
+    val replaced = exported.flatMap(_.replaced)
+    val missing = "Hand-written replacement has no matching implementation proof"
+    def testsFor(names: List[String], harness: Option[EvidenceState] = None) =
+      TestEvidence(names, if exported.nonEmpty && names.nonEmpty then Some(EvidenceState.Matching) else harness)
+    val inventory = if exported.nonEmpty then
+      Right(ProgramTrace.fromRoots(program, program.orderedFlows.filter(_.name == exported.get.root)))
+    else if library then
       val contracted = program.flows.filter(_.contract.clauses.nonEmpty).map(_.name).toSet
       val targets = program.orderedFlows.filter(f => contracted(f.name))
       Right(ProgramTrace.fromRoots(program, targets))
@@ -37,13 +44,13 @@ object GuaranteeReporter:
       val dependencies = (trace.flows ++ main.map(f => f.name -> f)).view.mapValues(OrderedFlow.getCalleeNames).toMap
       val called = dependencies.values.flatten.toSet
       val flows = program.flows.filter(f => dependencies.contains(f.name))
-      val session = new Session(program, verifier)
+      val session = new Session(program, verifier, replaced)
       val diagnostics = List.newBuilder[Diagnostic]
 
       // Symbolic execution can avoid a syntactically reachable branch. Only actual proof dependencies count.
       val checks = flows.map { flow =>
         val attempt =
-          if flow.contract.ensures.nonEmpty then session.flow(flow)
+          if flow.contract.ensures.nonEmpty && !replaced.contains(flow.name) then session.flow(flow)
           else session.contract(flow.name, flow.contract)
         diagnostics ++= attempt.diagnostics
         flow.name -> attempt
@@ -57,7 +64,10 @@ object GuaranteeReporter:
           case BlockKind.Asset(_, _)                => ("asset", "generated", Nil)
           case BlockKind.Function                   => (if block.isEffect then "effect" else "block", "generated", Nil)
         val contract = session.contract(name, block.contract)
-        val evidence = if block.kind == BlockKind.Function then inspect(block) else BlockEvidence()
+        val evidence =
+          if replaced.contains(name) then BlockEvidence(Inspection.Missing(missing))
+          else if block.kind == BlockKind.Function then inspect(block)
+          else BlockEvidence()
         val record = evidence.implementation.flatMap { ir =>
           if ir.block == block then Inspection.Matching(ir)
           else Inspection.Stale("Implementation belongs to a different block definition")
@@ -65,10 +75,10 @@ object GuaranteeReporter:
         val replay = record.toOption.map(ir => session.check(_.verifyBlock(ir)))
         val attempts = contract :: replay.toList
         diagnostics ++= attempts.flatMap(_.diagnostics)
-        val tests = TestEvidence(block.tests.map(_.name), evidence.harness)
+        val tests = testsFor(block.tests.map(_.name), evidence.harness)
         val status = classify(attempts) {
           if replay.nonEmpty then Proven
-          else if assumed(name) then Assumed
+          else if assumed(name) || replaced.contains(name) then Assumed
           else if tests.confirmed then Tested
           else Unchecked
         }
@@ -83,7 +93,7 @@ object GuaranteeReporter:
           program.sources.callable(name),
           block.effectiveEffects.toList.sorted,
           deps.sorted,
-          if replay.isDefined then "verifiedIR" else origin,
+          if replaced.contains(name) then "replacement" else if replay.isDefined then "verifiedIR" else origin,
           status,
           Nil,
           properties(block.contract, attempts.flatMap(_.properties).distinct, status),
@@ -97,7 +107,8 @@ object GuaranteeReporter:
         val attempt = checks(flow.name)
         val remaining = (attempt.assumptions -- discharged).toList.sorted
         val status = classify(List(attempt)) {
-          if flow.contract.ensures.isEmpty then Unchecked
+          if replaced.contains(flow.name) then Assumed
+          else if flow.contract.ensures.isEmpty then Unchecked
           else if remaining.nonEmpty then Conditional
           else Proven
         }
@@ -109,12 +120,14 @@ object GuaranteeReporter:
           program.sources.callable(flow.name),
           flow.effectiveEffects.toList.sorted,
           dependencies(flow.name).toList.sorted,
-          "source",
+          if replaced.contains(flow.name) then "replacement" else "source",
           status,
           remaining,
           properties(flow.contract, attempt.properties, status),
-          Option.when(flow.contract.ensures.nonEmpty)(ProofEvidence("flow")),
-          TestEvidence(flow.tests.map(_.name))
+          if replaced.contains(flow.name) then
+            Some(ProofEvidence("implementation", Some(EvidenceState.Missing), Some(missing)))
+          else Option.when(flow.contract.ensures.nonEmpty)(ProofEvidence("flow")),
+          testsFor(flow.tests.map(_.name))
         )
       }
 
@@ -141,7 +154,8 @@ object GuaranteeReporter:
       val generated = program.generatedCallables.filter(g => called(g.name)).map { g =>
         trusted(g.name, "generated", g.inputs, g.output, "compiler", Set.empty)
       }
-      val all = (flowReports ++ blocks ++ builtins ++ generated).sortBy(c => (!main.exists(_.name == c.name), c.name))
+      val root = exported.map(_.root).orElse(main.map(_.name))
+      val all = (flowReports ++ blocks ++ builtins ++ generated).sortBy(c => (!root.contains(c.name), c.name))
       val byName = all.map(c => c.name -> c).toMap
       val requirements = required.map { name =>
         val reason = byName.get(name) match
@@ -153,7 +167,7 @@ object GuaranteeReporter:
             Some(s"'$name' is ${c.status.toString.toLowerCase(java.util.Locale.ROOT)}$assumptions")
         ProofRequirement(name, reason.isEmpty, reason)
       }
-      GuaranteeReport(path, all, trustedInfrastructure, diagnostics.result().distinct, requirements)
+      GuaranteeReport(path, all, trustedInfrastructure, diagnostics.result().distinct, requirements, exported)
     }
 
   private def classify(attempts: List[Attempt])(success: => GuaranteeStatus): GuaranteeStatus =

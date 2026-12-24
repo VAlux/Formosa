@@ -276,6 +276,45 @@ formosa verify examples/verified-explicit.fz --proofs examples/verified-explicit
 
 For a source build use `sbt "run verify examples/verified-explicit.fz --proofs examples/verified-explicit.proof"`. See the [proof guide](modules/verifier-antt/README.md) for available terms, platform differences and the trust boundary.
 
+## Embed one policy in a Go service
+
+Export a pure flow directly from a library. Formosa builds the package and runs its named
+examples before writing the output. Go is the first backend that supports `export`.
+
+```sh
+cd examples/flight-control-system
+formosa export domain.fz --backend go --flow canTransition --name policy --out go-service/policy
+formosa report domain.fz --export go-service/policy --require-proven canTransition
+```
+
+Import the generated package from the host module and call its typed wrapper.
+
+```go
+allowed, err := policy.CanTransition(policy.FlightStatusScheduled, policy.FlightStatusDelayed)
+```
+
+The wrapper rejects out-of-domain enum values. Supported ports are `bool`, `int`, `long` and
+enums. Pick a pure flow other than `Main` with postconditions and no preconditions. Standard
+library blocks such as `lte` ship with Formosa. Other reachable function blocks need matching
+local pins. Neither export nor inspection calls a model.
+
+Standard library blocks have no postconditions, so a flow that calls one exports and runs its
+examples but cannot be `PROVEN`. Use a contracted block when CI must require the proof.
+
+Add `--replace canTransition=manual/transition.go` to the export command to swap implementations.
+The Go file must belong to the selected package and provide the matching private function. Its
+name is the callable's name, with a `formosa_` prefix if that name starts with a capital letter or
+is reserved in Go (`formosa_Pick` for `Pick`).
+Only export code you trust. Building and testing runs supplied code. Use a dedicated output
+directory and keep host files outside it. Formosa refuses to overwrite modified or unmanaged files.
+
+For release CI, use **`report --export DIR`**. Plain `report` checks the source application.
+A replacement can pass every example and still be `ASSUMED`. A caller relying on it becomes
+`CONDITIONAL`. Archive the whole directory, including `formosa.lock.json` and any `_formosa/`
+evidence. Restore with `formosa export domain.fz --from saved-policy --out go-service/policy`
+and rerun the report. Proofs of pinned blocks count only with the same Z3 build and timeout that
+recorded them, so use the same Formosa release in CI. See the [swap and restore walkthrough](examples/flight-control-system/verification.md#export-swap-and-restore).
+
 ## Preview the impact of an edit
 
 Before editing, save the current program from the project root. Run the comparison from the same root
@@ -384,6 +423,14 @@ For blocks, `proof.state` is `matching`, `missing`, `stale` or `corrupt`. A chan
 resolved contracts, solver or timeout can make evidence stale. Inspect `proof.explanation` and
 `proof.replay` separately. `tests` gives the declared names, count, harness evidence state and
 `confirmed` flag. Unavailable optional fields use `null`.
+
+### Export report JSON schema version 2
+
+`report --export DIR --json` retains the v1 fields and adds an `export` object with `backend`,
+`root`, `name`, `digest` and nullable `replaced`. The selected root appears first. Confirmed
+examples refer to the export run. A replacement has origin `replacement`. The digest identifies
+the released source files, target and exporter versions. If the bundle cannot be validated, the
+command exits 1 with diagnostics and omits the export identity.
 
 ## Verify generated blocks
 

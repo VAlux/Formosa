@@ -68,7 +68,9 @@ object ProgramVerifier:
       else if properties.exists(_.outcome == PropertyOutcome.Failed) then PropertyOutcome.Failed
       else PropertyOutcome.Inconclusive
 
-  private[verification] final class Session(program: ProgramDef, verifier: Verifier):
+  private[verification] final class Session(
+      program: ProgramDef, verifier: Verifier, replaced: Option[String] = None
+  ):
     private val scope = new VerificationScope(program)
     val flows = mutable.LinkedHashMap.empty[String, Attempt]
     private val contracts = mutable.Map.empty[String, Attempt]
@@ -112,7 +114,10 @@ object ProgramVerifier:
             }
 
           def useFlow(target: Flow, ancestors: Set[String]): Unit =
-            depend(target.name, flow(target, ancestors))
+            if replaced.contains(target.name) then
+              depend(target.name, contract(target.name, target.contract))
+              assumptions += target.name
+            else depend(target.name, flow(target, ancestors))
 
           def assume(block: BlockDef): Unit =
             depend(block.name, contract(block.name, block.contract))

@@ -8,7 +8,9 @@ import lang.model.flow.Flow.StructDef
 import http.CompletionClient
 
 object TestSupport:
-  object DummyBackend extends LanguageBackend:
+  object DummyBackend extends StubBackend
+
+  class StubBackend extends LanguageBackend:
     override val id: BackendId = BackendId("dummy")
     override def blockSignaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
       structs.map(_.name).mkString(",")

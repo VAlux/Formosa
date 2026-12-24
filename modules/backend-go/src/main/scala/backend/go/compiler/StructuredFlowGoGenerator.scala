@@ -45,11 +45,14 @@ object StructuredFlowGoGenerator:
       builtinDefs: Map[String, BuiltinDef],
       allFlows: Map[String, OrderedFlow],
       structs: List[StructDef],
-      generatedDefs: Map[String, GeneratedCallableDef] = Map.empty
+      generatedDefs: Map[String, GeneratedCallableDef] = Map.empty,
+      packageName: String = "main",
+      callableName: String => String = sanitizeName
   ): String =
     val structMap = structs.map(s => s.name -> s).toMap
     val params = GoSourceTemplateEngine.getFlowParams(structs.map(_.name).toSet, flow)
     val initial = initialEnv(flow.inputs, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
+      .copy(callableName = callableName)
     val (statementLines, finalEnv) = renderFlowBody(flow, initial)
     val returnSrc =
       if flow.output.tpe == FormosaType.Unit then None
@@ -59,11 +62,12 @@ object StructuredFlowGoGenerator:
             .getOrElse(flow.output.name, sys.error(s"Flow '${flow.name}' never assigns '${flow.output.name}'"))
         )
     GoSourceTemplateEngine.renderFlow(
-      sanitizeName(flow.name),
+      callableName(flow.name),
       mapType(flow.output.tpe),
       params,
       statementLines.mkString("\n"),
-      returnSrc
+      returnSrc,
+      packageName
     )
 
   private def renderFlowBody(flow: OrderedFlow, env: Env): (List[String], Env) =

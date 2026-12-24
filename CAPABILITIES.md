@@ -130,6 +130,37 @@ Block guarantees start as assumptions. Reports list each remaining transitive as
 
 `modules/verifier-smt` implements the core `Verifier` interface. Its `Z3Toolchain` runs a local Z3 process with a default deadline of 10 seconds per query. The encoder uses quantifier-free bitvectors and Booleans. A property holds when the assumptions and its negation are unsatisfiable. Satisfiable queries can yield signed decimal counterexamples.
 
+## Policy exports
+
+`formosa export file.fz --backend go --flow Name --name packageName --out DIR` selects a pure
+non-Main flow with postconditions and no preconditions. The supported ports are bool, int, long
+and finite enums. Pure flow helpers, standard library blocks and pinned scalar function blocks are
+supported. An absent or outdated pin falls back to the backend's bundled code, which is then pinned
+in the export. A corrupt pin always fails. Each named
+example on a reachable declaration runs against the staged implementation. Test-only dependencies
+stay out of the release. Use one optional `--replace CALLABLE=FILE` for a contracted flow or block.
+Its original body and pins leave the selection. Code supplied to export must be trusted.
+Go replacements define the private callable name, prefixed with `formosa_` when it is capitalized
+or reserved. Public names that collide after Go conversion are rejected.
+
+Core owns `PolicySelection`, portable pins, test receipts, publication, verification and reporting.
+`LanguageBackend.policyExporter` opts in to deterministic in-memory rendering and separate
+toolchain validation. The CLI registers targets by ID. Go currently supplies the only exporter.
+It emits an importable package, typed enum constants and a checked wrapper returning a value and
+error. Integer widths are preserved. All Go tools run through `GoToolchain` in a temporary module.
+
+`formosa export file.fz --from DIR --out NEW_DIR` validates the saved inventory, source fingerprints,
+backend versions and evidence, then rebuilds and reruns examples with the bundled pins. Keep
+`formosa.lock.json` and `_formosa/` with the release. Portable Z3 evidence retains the executable
+fingerprint and timeout while removing the local installation path. Export and restore need no
+provider settings. Neither updates the local cache. Treat the bundle as trusted build output.
+
+`formosa report file.fz --export DIR` validates the release and reproduces its sources offline.
+Only matching IR proofs that pass solver replay can discharge pinned block assumptions. A
+hand-written replacement remains assumed and its original body cannot establish a caller proof.
+The JSON schema is v2 for exports. The source-only commands retain their existing behavior.
+See the [flight walkthrough](examples/flight-control-system/verification.md#export-swap-and-restore).
+
 ## Offline change impact
 
 `formosa snapshot file.fz [--output FILE]` captures a valid resolved program. The default baseline
@@ -246,4 +277,4 @@ The most useful mental shortcuts for agents working here are:
 - If a change affects execution semantics, inspect both `FlowNormalizer.scala` and the selected backend linker/generator path, not just the parser.
 - If a change affects generation behavior, check prompt construction, prompt interpolation, crystallization middleware, cache digests, and stdlib bundling.
 - If a change affects builtins or effects, inspect the backend runtime library, linker integration, and `.fz` parsing.
-- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `snapshot`, `impact`, `verify`, `report`, `test`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.
+- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `snapshot`, `impact`, `verify`, `report`, `export`, `test`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.

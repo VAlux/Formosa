@@ -13,6 +13,7 @@ class CLISuite extends munit.FunSuite:
         snapshot = (_, _) => fail("snapshot should not be invoked"),
         impact = _ => fail("impact should not be invoked"),
         report = ReportCliContext(_ => fail("report should not be invoked")),
+        exportPolicy = _ => fail("export should not be invoked"),
         verify = VerifyCliContext((_, _, _, _) => fail("verify should not be invoked")),
         parse = ParseCliContext(_ => fail("parse should not be invoked")),
         test = TestCliContext(_ => fail("test should not be invoked")),

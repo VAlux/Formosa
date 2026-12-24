@@ -45,7 +45,7 @@ object GoSourceTemplateEngine:
       case other =>
         sys.error(s"Unsupported generated derive format '${other.path}'")
 
-  def renderGoFile(imports: Iterable[String], body: String): String =
+  def renderGoFile(imports: Iterable[String], body: String, packageName: String = "main"): String =
     val sortedImports = imports.toList.distinct.sorted
     val importBlock =
       sortedImports match
@@ -54,7 +54,8 @@ object GoSourceTemplateEngine:
         case many =>
           many.map(name => s"""  "$name"""").mkString("import (\n", "\n", "\n)\n\n")
 
-    ResourceLoader.renderTemplate("go_file.go.tmpl", Map("imports" -> importBlock, "body" -> body.strip))
+    ResourceLoader.renderTemplate("go_file.go.tmpl",
+      Map("packageName" -> packageName, "imports" -> importBlock, "body" -> body.strip))
 
   /** Renders the Go loader source for an asset block: a zero-argument function that reads the asset content from the
     * file the linker placed alongside the binary and returns it as a string. On read failure the process exits with
@@ -176,7 +177,10 @@ object GoSourceTemplateEngine:
     )
     renderGoFile(List("fmt", "os", "strconv"), body)
 
-  def renderFlow(cName: String, retType: String, params: String, calls: String, returnSrc: Option[String]): String =
+  def renderFlow(
+      cName: String, retType: String, params: String, calls: String, returnSrc: Option[String],
+      packageName: String = "main"
+  ): String =
     val signature =
       if retType.isBlank then s"func $cName($params)"
       else s"func $cName($params) $retType"
@@ -191,7 +195,7 @@ object GoSourceTemplateEngine:
           )
         case None =>
           ResourceLoader.renderTemplate("flow_no_return.go.tmpl", Map("signature" -> signature, "calls" -> indentBody(calls)))
-    renderGoFile(Nil, body)
+    renderGoFile(Nil, body, packageName)
 
   def renderUsageArgs(flow: OrderedFlow, structNames: Set[String]): String =
     flow.inputs.map(p => s"<${p.name}:${p.tpe.render}>").mkString(" ")

@@ -25,7 +25,8 @@ object FlowGoSourceGenerator:
       builtinDefs: Map[String, BuiltinDef],
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
-      loop: Option[LoopContext]
+      loop: Option[LoopContext],
+      callableName: String => String = sanitizeName
   )
 
   def initialEnv(
@@ -423,7 +424,7 @@ object FlowGoSourceGenerator:
       if atomType == FormosaType.Unit then Nil else List(s"_ = ${renderAtom(atom, Some(atomType), env)}")
     case OrderedValue.Call(_, callee, args) =>
       val retType = callableOutputType(callee, env)
-      val goName = sanitizeName(callee)
+      val goName = env.callableName(callee)
       val argExprs = callableInputPorts(callee, env)
         .zip(args)
         .map { case (port, arg) => renderAtom(arg, Some(port.tpe), env) }
@@ -466,7 +467,7 @@ object FlowGoSourceGenerator:
       case OrderedValue.Atom(atom) =>
         assign(renderAtom(atom, Some(targetType), env))
       case OrderedValue.Call(_, callee, args) =>
-        val goName = sanitizeName(callee)
+        val goName = env.callableName(callee)
         val argExprs = callableInputPorts(callee, env)
           .zip(args)
           .map { case (port, arg) => renderAtom(arg, Some(port.tpe), env) }

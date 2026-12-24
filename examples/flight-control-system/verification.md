@@ -21,6 +21,70 @@ valid and denied moves, unknown values and malformed JSON. The backend suite sep
 all 36 decisions against a fixed regression matrix with seven allowed moves. The matrix is test
 data and never contributes to a proof or the deployed application.
 
+## Export, swap and restore
+
+Start in a scratch copy of this directory with Formosa, Go and Z3 available. The
+[Go consumer](go-service/consumer_test.go) imports `formosa_generated/policy` from its own
+module. It checks all 36 status pairs and rejects out-of-range enum values.
+
+```sh
+formosa export domain.fz --backend go --flow canTransition --name policy --out go-service/policy
+(cd go-service && go test -count=1 ./...)
+formosa report domain.fz --export go-service/policy --require-proven canTransition
+cp -R go-service/policy saved-policy
+```
+
+Formosa emits the typed flow without generating the unrelated JSON block or building the HTTP
+service. Only the two named examples are part of the export receipt. The Go matrix runs separately.
+
+Switch to the [hand-written function](manual/transition.go) and keep the same caller.
+
+```sh
+formosa export domain.fz --backend go --flow canTransition --name policy --out go-service/policy \
+  --replace canTransition=manual/transition.go
+(cd go-service && go test -count=1 ./...)
+formosa report domain.fz --export go-service/policy --require-proven canTransition --json
+```
+
+The last command should exit **1**. Check `export.replaced`, `callables[0].status` and
+`callables[0].tests.confirmed`. The status is `assumed` even though both examples and the
+matrix pass. A plain source verification would still check the original transition table.
+
+Copy the saved directory and the Formosa sources with their imports to a clean workspace, or
+restore over the replacement in the same checkout.
+
+```sh
+formosa export domain.fz --from saved-policy --out go-service/policy
+(cd go-service && go test -count=1 ./...)
+formosa report domain.fz --export go-service/policy --require-proven canTransition
+```
+
+The original release digest returns. Z3 rechecks the four clauses and the gate passes. Save the
+report and the entire export directory with the service build. The digest can detect changed
+files but cannot authenticate the person or build that produced them.
+
+### Local export measurements
+
+The [CLI suite](../../modules/cli/src/test/scala/entrypoint/PolicyExportSuite.scala) also restores
+ordinary and verified scalar blocks with an empty cache. It checks that the proof for `clamp`
+can be replayed, that replacing it makes its caller conditional, and that damaged evidence fails.
+Run from the repository root to repeat the timing sample.
+
+```sh
+FORMOSA_MEASURE_EXPORT=1 sbt "cli/testOnly entrypoint.PolicyExportSuite"
+```
+
+| Flight selection | Export including examples | Report | Examples | Go decisions | Proof gate |
+| --- | ---: | ---: | --- | --- | --- |
+| Initial flow | 1180 ms | 438 ms | 2 passed | 36 correct | Proven |
+| Hand-written Go | 741 ms | 53 ms | 2 passed | 36 correct | Assumed, rejected |
+| Restored flow | 809 ms | 378 ms | 2 passed | 36 correct | Proven |
+
+These are individual in-process measurements excluding SBT startup and the external Go consumer.
+The replacement and restoration required zero edits to the caller or the Formosa source. All
+three runs used zero model calls. The flight policy has no block pins. The separate scalar
+fixture reuses one block per restore. Timings depend on toolchain caches and machine load.
+
 ## What changes break the checks?
 
 | Edit to the policy | First check that catches it |
