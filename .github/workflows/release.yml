@@ -2,7 +2,7 @@ name: Native release
 
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+.[0-9]+']
   release:
     types: [published]
   workflow_dispatch:
@@ -73,5 +73,8 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == release ]]; then
             gh release upload "$TAG" dist/* --clobber
           elif ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" dist/* --verify-tag --title "Formosa $TAG" --notes-from-tag
+            # --notes-from-tag needs a local clone. Read the annotated tag through the API instead.
+            tag_object=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)
+            gh api "repos/$GH_REPO/git/tags/$tag_object" --jq .message > notes.md
+            gh release create "$TAG" dist/* --verify-tag --latest --title "Formosa $TAG" --notes-file notes.md
           fi

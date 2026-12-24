@@ -41,7 +41,7 @@ The smoke test always checks loop and recursion proofs, array bounds and rejecti
 
 Run the [Native release workflow](../.github/workflows/release.yml) manually to download the tested package as a workflow artifact without publishing.
 
-Pushing a new stable version tag such as `v0.1.0` publishes a GitHub Release after the build and smoke test pass. Use an annotated tag with the release notes as its message. The workflow attaches all files before publishing, which supports [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+Pushing a new four-part version tag such as `v0.0.1.0` publishes a GitHub Release after the build and smoke test pass. The tag must be annotated, with the release notes as its message. The publish step fails for a lightweight tag. The workflow attaches all files before publishing, which supports [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
 
 Publishing a release through GitHub also triggers a build. This path needs permission to upload assets after publication. Rerunning that event replaces assets of the same names. The README installer follows the latest stable release. The workflow does not perform Apple Developer ID signing or notarization.
 

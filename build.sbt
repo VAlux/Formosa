@@ -49,7 +49,7 @@ lazy val cli = project
   .settings(commonSettings)
   .settings(
     name := "Formosa",
-    version := "0.1.0-SNAPSHOT",
+    version := "0.0.1.0",
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value,
     Compile / unmanagedResourceDirectories += (ThisBuild / baseDirectory).value / "skills",
     libraryDependencies += "com.monovore" %% "decline" % "2.6.2",

@@ -2,7 +2,20 @@
 
 ## Unreleased
 
-## v0.1.0 — 2026-12-21
+## v0.0.1.0 — 2026-12-24
+
+The first published package. Versions use four numeric parts.
+
+### Verification and tooling
+
+- Prove flow contracts with `formosa verify` and the bundled Z3 solver, including loops, recursion and array bounds
+- Prove generated blocks with `formosa crystallize --verified`
+- Show guarantees and assumptions with `formosa report`
+- Preview the effect of source changes offline with `formosa snapshot` and `formosa impact`
+- Export a flow as a Go package with `formosa export`
+- Use enums, membership checks and multiline struct and array literals
+- Install the agent skill with `formosa install-skill`
+- Highlight `.fz` files in Zed and Neovim
 
 ### Native compiler for Apple Silicon
 
