@@ -52,3 +52,93 @@ block concatString(left: string, right: string) -> result: string
 
   test concat whitespace
     expect concatString(" ", "foundation") == " foundation"
+
+block intToString(value: int) -> result: string
+  Returns the decimal digits of `value`, with a leading minus sign when negative.
+
+  test values
+    expect intToString(0) == "0"
+    expect intToString(-2147483648) == "-2147483648"
+
+block longToString(value: long) -> result: string
+  Returns the decimal digits of `value`, with a leading minus sign when negative.
+
+  test values
+    expect longToString(7) == "7"
+    expect longToString(-9223372036854775808) == "-9223372036854775808"
+
+block repeatString(text: string, count: int) -> result: string
+  Returns `text` repeated `count` times. Returns the empty string when `count` is zero or negative.
+
+  test repeats
+    expect repeatString("ab", 3) == "ababab"
+
+  test none
+    expect repeatString("ab", -1) == ""
+
+block padLeft(text: string, width: int) -> result: string
+  Adds spaces at the start of `text` until it has `width` Unicode code points.
+  Returns longer text unchanged. Display width can differ for wide characters.
+
+  test counts characters
+    expect padLeft("é", 3) == "  é"
+
+  test already long
+    expect padLeft("abcd", 3) == "abcd"
+
+block padRight(text: string, width: int) -> result: string
+  Adds spaces at the end of `text` until it has `width` Unicode code points.
+  Returns longer text unchanged. Display width can differ for wide characters.
+
+  test counts characters
+    expect padRight("é", 3) == "é  "
+
+  test already long
+    expect padRight("abcd", 3) == "abcd"
+
+block joinThree(first: string, second: string, third: string) -> result: string
+  Joins three strings in order.
+
+  test order
+    expect joinThree("a", "-", "b") == "a-b"
+
+block trimString(text: string) -> result: string
+  Removes whitespace from both ends of `text`.
+
+  test ends only
+    expect trimString(" \ta b\n") == "a b"
+
+block containsString(text: string, part: string) -> result: bool
+  Returns `true` when `part` occurs in `text`. Case matters. The empty string occurs in every text.
+
+  test case
+    expect containsString("Formosa", "mos")
+    expect not containsString("Formosa", "MOS")
+
+  test empty part
+    expect containsString("", "")
+
+block lineCount(text: string) -> result: int
+  Returns the number of lines, including blank ones. A final newline does not start another line.
+  Empty text has no lines. Lines end with LF or CRLF.
+
+  test final newline
+    expect lineCount("a\n\nb\n") == 3
+    expect lineCount("a\n\nb") == 3
+
+  test empty
+    expect lineCount("") == 0
+    expect lineCount("\n") == 1
+
+block lineAt(text: string, index: int) -> result: string
+  Returns the line at the zero-based `index` without its line ending. Uses the same lines as `lineCount`.
+  Returns the empty string when `index` is out of range.
+
+  test lines
+    expect lineAt("a\r\n\nb\n", 0) == "a"
+    expect lineAt("a\n\nb\n", 1) == ""
+    expect lineAt("a\n\nb\n", 2) == "b"
+
+  test out of range
+    expect lineAt("a", 1) == ""
+    expect lineAt("a", -1) == ""

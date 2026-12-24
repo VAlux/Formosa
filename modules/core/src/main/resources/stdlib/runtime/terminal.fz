@@ -2,6 +2,16 @@
 
 // Host-backed terminal I/O capabilities.
 
+struct TerminalSize
+  ok: bool
+  rows: int
+  cols: int
+
+builtin terminalSize() -> size: TerminalSize
+  @effects terminal.read
+  Returns the current size of the terminal connected to stdin.
+  Returns `ok = false` and zero sizes when stdin is not a terminal.
+
 builtin printLine(line: string) -> unit
   @effects terminal.write
   Writes `line` to stdout followed by a newline.

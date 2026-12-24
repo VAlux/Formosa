@@ -18,6 +18,8 @@ func readLine(prompt string) string {
 
 var terminalOriginalState string
 var terminalRawEnabled bool
+var terminalStdinNonblocking bool
+var terminalSignals chan os.Signal
 
 func terminalSttyOutput(args ...string) ([]byte, error) {
   cmd := exec.Command("stty", args...)
@@ -41,9 +43,24 @@ func terminalEnableRaw() {
     terminalOriginalState = strings.TrimSpace(string(state))
   }
 
-  _ = terminalStty("cbreak", "-echo")
-  _ = syscall.SetNonblock(int(os.Stdin.Fd()), true)
+  // With min 0 and time 0, a read returns at once when no key is waiting. O_NONBLOCK would also apply
+  // to stdout, which shares the terminal, and cut long writes short.
+  if terminalStty("cbreak", "-echo", "min", "0", "time", "0") != nil {
+    // Without a terminal, stdin is a pipe or file that is separate from stdout.
+    terminalStdinNonblocking = syscall.SetNonblock(int(os.Stdin.Fd()), true) == nil
+  }
   terminalRawEnabled = true
+
+  // Leave the terminal usable when the program is stopped before it calls terminalRestore.
+  signals := make(chan os.Signal, 1)
+  terminalSignals = signals
+  signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+  go func() {
+    if received, ok := <-signals; ok {
+      terminalResetMode()
+      os.Exit(128 + int(received.(syscall.Signal)))
+    }
+  }()
 }
 
 func readKey(timeoutMs int32) int32 {
@@ -71,11 +88,20 @@ func terminalRestore() {
     return
   }
 
-  _ = syscall.SetNonblock(int(os.Stdin.Fd()), false)
+  signal.Stop(terminalSignals)
+  close(terminalSignals)
+  terminalResetMode()
+  terminalRawEnabled = false
+}
+
+func terminalResetMode() {
+  if terminalStdinNonblocking {
+    _ = syscall.SetNonblock(int(os.Stdin.Fd()), false)
+    terminalStdinNonblocking = false
+  }
   if terminalOriginalState != "" {
     _ = terminalStty(terminalOriginalState)
   } else {
     _ = terminalStty("sane")
   }
-  terminalRawEnabled = false
 }

@@ -1,2 +1,3 @@
 @import foundation/int.fz
+@import foundation/long.fz
 @import foundation/string.fz

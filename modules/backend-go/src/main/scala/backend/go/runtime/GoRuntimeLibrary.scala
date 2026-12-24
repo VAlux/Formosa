@@ -10,7 +10,9 @@ object GoRuntimeLibrary:
     if families.isEmpty then None
     else
       val imports = families.flatMap(importsFor).toList
-      val body = families.toList.sorted.flatMap(sourceFor).distinct.mkString("\n\n")
+      // Kept apart because it needs a struct that only programs importing the module declare.
+      val size = if requiredBuiltins.exists(_.name == "terminalSize") then List(source("terminal_size.go")) else Nil
+      val body = (families.toList.sorted.flatMap(sourceFor).distinct ++ size).mkString("\n\n")
       Some(GoSourceTemplateEngine.renderGoFile(imports, body))
 
   private def importsFor(family: String): Set[String] = family match
@@ -20,7 +22,7 @@ object GoRuntimeLibrary:
     case "log"      => Set("log")
     case "process"  => Set("bytes", "os", "os/exec")
     case "random"   => Set("crypto/rand", "math/big", "time")
-    case "terminal" => Set("bufio", "fmt", "os", "os/exec", "strings", "syscall", "time")
+    case "terminal" => Set("bufio", "fmt", "os", "os/exec", "os/signal", "strings", "syscall", "time")
     case "time"     => Set("time")
     case _           => Set.empty
 

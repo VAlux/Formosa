@@ -2092,7 +2092,10 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses runtime-random example"):
     val p = unwrap(Parser.parseProgramDef(Paths.get("examples/runtime-random.fz")))
-    assertEquals(p.builtins.map(_.name).sorted, List("nowMs", "nowUnixMs", "randomInt", "randomIntBetween", "sleepMs"))
+    assertEquals(
+      p.builtins.map(_.name).sorted,
+      List("formatLocalTime", "nowMs", "nowUnixMs", "randomInt", "randomIntBetween", "sleepMs")
+    )
     assertEquals(p.flows.head.declaredEffects, Some(Set("random", "time.sleep")))
 
   // ─── Struct declarations ───────────────────────────────────────────────────
