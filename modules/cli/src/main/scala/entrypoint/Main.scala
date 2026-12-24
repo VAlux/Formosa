@@ -16,7 +16,6 @@ import versioning.cas.{BlockStorage, CasRepository, ProofContext}
 
 import java.nio.file.{Files, Path, Paths}
 import scala.concurrent.ExecutionContext
-import scala.sys.process.*
 import scala.util.control.NonFatal
 
 object Main:
@@ -285,9 +284,15 @@ object Main:
                   )
                 )
               else
-                val output = Process(Seq(binaryPath.toString) ++ args).!!
-                Logger.info("run", s"output:\n$output")
-                Right(())
+                // Programs own the terminal while they run, so interactive input and live output work.
+                val code = ProcessBuilder((binaryPath.toString +: args)*).inheritIO().start().waitFor()
+                if code == 0 then Right(())
+                else
+                  Left(
+                    DiagnosticReport.one(
+                      Diagnostic(DiagnosticDomain.internal, s"Program exited with code $code")
+                    )
+                  )
             }
         }
 

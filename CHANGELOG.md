@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Connect `formosa run` to the terminal so programs can read input and show output as they run. Program output now goes
+  straight to standard output without the `[run] output:` prefix
+
 ## v0.0.1.2 — 2026-12-24
 
 - Print the installed version with `formosa --version`
