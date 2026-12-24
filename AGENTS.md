@@ -1,41 +1,88 @@
 # Repository Guidelines
 
+Guidance for all coding agents working in this repository. `CLAUDE.md` only imports this file, so make changes here.
+
 ## Core Context
-Shared system purpose, language capabilities, invariants, and agent-oriented guidance live in [CAPABILITIES.md](CAPABILITIES.md).
 
-There does not appear to be a native include/import mechanism for `AGENTS.md`, so keep that file as the canonical shared context and update it alongside language/runtime capability changes.
+Formosa is a plain-text language and compiler. Formosa programs are parsed into typed structs, blocks, builtins,
+generated callables, and ordered flows. Fluid blocks are crystallized by an LLM into Go functions, validated with Go
+test harnesses, cached in the CAS as `block.go`, and linked with generated Go flow/runtime sources into a native binary.
 
-## Project Structure & Module Organization
-The build is split into `modules/core`, `modules/backend-go`, and `modules/cli`. Core contains the parser, semantic model, backend contracts, HTTP clients, orchestration, generic stdlib `.fz`, and content-addressed block storage. The Go backend contains Go prompting, generation, validation harnesses, toolchain calls, runtime emission, and Go bundled stdlib artifacts. CLI contains the executable command surface and backend registration. Tests live beside each module under `src/test/scala`. Use `examples/*.fz` for executable sample programs and `scripts/build-native.sh` for GraalVM packaging.
+Shared system purpose, language capabilities, invariants, and agent hints live in [CAPABILITIES.md](CAPABILITIES.md).
+Keep that file as the canonical shared context and update it when language or runtime behavior changes.
 
-All Scala code and tests that invoke Go tools must go through `modules/backend-go/src/main/scala/backend/go/compiler/GoToolchain.scala`,
-including `go build`, validation harness execution, `gofmt`, and future Go tool calls. Do not spawn `go` or `gofmt`
-directly from other compiler, runtime, CLI, or test code.
+## Hard Rules
 
-## Build, Test, and Development Commands
-Use SBT from the repository root:
+- Do not run any `crystallize` command unless the user explicitly asks for that exact command in the current turn.
+  Crystallization may call configured model providers. Parsing is acceptable for verification.
+- All Scala code and tests that invoke Go tools must go through
+  `modules/backend-go/src/main/scala/backend/go/compiler/GoToolchain.scala`. This covers `go build`, flow tests, block
+  validation, linking, `gofmt`, and future Go tool calls. Do not spawn `go` or `gofmt` directly elsewhere.
+- Do not commit secrets.
 
-- `sbt compile` compiles the Scala 3 project.
-- `sbt test` runs all MUnit suites.
-- `sbt "testOnly ParserSuite"` runs one focused suite.
-- `sbt "run parse examples/flow.fz"` parses a sample program.
-- `sbt "run crystallize examples/flow.fz"` generates, validates, and links a program.
-- `sbt "run run examples/flow.fz 40 2"` executes the already-built `.formosa/build/go/main` binary for the default Go backend.
-- `sbt assembly` builds the fat JAR.
-- `./scripts/build-native.sh --skip-agent` builds the native binary using committed GraalVM config.
+## Project Structure
 
-Hard rule for agents: do not run any `crystallize` command unless the user explicitly asks you to run that exact
-command in the current turn. Parsing is acceptable for verification; crystallization may call configured model
-providers and must not be attempted autonomously.
+- `modules/core/` contains the parser, semantic model, backend contracts, HTTP clients, orchestration, and
+  content-addressed block storage.
+  - `src/main/scala/lang/parser/` reads `.fz` files and validates language semantics.
+  - `src/main/resources/stdlib/` contains importable `.fz` modules.
+- `modules/backend-go/` contains the Go backend.
+  - `src/main/scala/backend/go/` contains prompting, lowering, validation harnesses, toolchain calls, and runtime
+    generation. `runtime/GoRuntimeLibrary.scala` emits runtime builtins using the Go standard library.
+  - `src/main/resources/formosa-backends/go/stdlib/bundled/` holds prebuilt stdlib sources.
+- `modules/verifier-smt/` proves contracts with Z3. `modules/verifier-antt/` checks explicit proofs with AnTT.
+- `modules/cli/` contains CLI commands and backend registration.
+- `examples/` contains sample programs. `editors/` contains the Tree-sitter grammar and the Zed and Neovim support.
+- `scripts/` contains native build, packaging, and install scripts. See [scripts/README.md](scripts/README.md).
 
-## Coding Style & Naming Conventions
-Follow Scala 3 significant indentation and keep formatting compatible with `.scalafmt.conf`: max column `120`, Scala 3 dialect. Prefer small, composable objects and descriptive package names. Use `UpperCamelCase` for types and suite files, `lowerCamelCase` for methods and vals, and keep CLI verbs aligned with existing commands like `parse`, `test`, and `crystallize`.
+The C/clang backend, C templates/fragments, and packaged runtime provider manifests have been removed.
 
-## Testing Guidelines
-Tests use MUnit (`*Suite.scala`) and should sit beside related behavior in `src/test/scala`. Name test cases by observable behavior, for example `test("parses block name")`. Add parser/compiler regression tests for language changes and CLI tests for command behavior. Run `sbt test` before opening a PR; use `testOnly` while iterating.
+## Commands
 
-## Commit & Pull Request Guidelines
-Recent history favors short, imperative, scope-specific subjects such as `Parser code decomposition` and `fix for cli calls, logic improved`. Keep commit titles brief and descriptive; separate refactors from behavior changes. PRs should summarize the user-visible language or runtime impact, list the verification commands you ran, and include a sample `.fz` program or terminal output when CLI behavior changes.
+Run SBT from the repository root. Generated programs and Go-backed tests need `go` and `gofmt` on `PATH`.
+
+```bash
+sbt compile
+sbt test                                 # all MUnit suites
+sbt "testOnly ParserSuite"               # one focused suite
+sbt "run parse examples/flow.fz"
+sbt "run crystallize examples/flow.fz"   # only on explicit request, see Hard Rules
+sbt "run run examples/flow.fz 10 20"     # runs the already-built .formosa/build/go/main
+sbt assembly                             # fat JAR
+./scripts/build-native.sh --skip-agent   # native binary using committed GraalVM config
+```
+
+## Coding Style
+
+Follow Scala 3 significant indentation and keep formatting compatible with `.scalafmt.conf` (max column 120, Scala 3
+dialect). Prefer small, composable objects and descriptive package names. Use `UpperCamelCase` for types and suite
+files, `lowerCamelCase` for methods and vals, and keep CLI verbs aligned with existing commands like `parse`, `test`,
+and `crystallize`.
+
+## Testing
+
+Tests use MUnit (`*Suite.scala`) and live beside each module under `src/test/scala`. Name test cases by observable
+behavior, for example `test("parses block name")`. Add parser/compiler regression tests for language changes and CLI
+tests for command behavior. Use `testOnly` while iterating and run `sbt test` before opening a PR.
+
+## Commits & Pull Requests
+
+Use short, imperative, scope-specific commit subjects. Separate refactors from behavior changes. PRs should summarize
+the user-visible language or runtime impact, list the verification commands you ran, and include a sample `.fz` program
+or terminal output when CLI behavior changes.
+
+## Versioning & Releases
+
+Formosa versions have four numeric parts, such as `0.0.1.0`. Git tags add a `v` prefix. The npm and Zed packages under
+`editors/` keep their own three-part versions.
+
+For a release, update the version in `build.sbt` and the JAR name in `scripts/build-native.sh`, add a `CHANGELOG.md`
+section, then push an annotated tag with the release notes as its message. The tag triggers the Native release workflow,
+which publishes a public GitHub Release. Do not push a version tag unless the user asks for a release.
 
 ## Configuration & Artifacts
-Local execution uses `.formosa/config.yaml` plus environment variables like `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL`. The backend defaults to `go` via `backend.language`. Do not commit secrets. Generated runtime and cache artifacts live under `.formosa/`; commit native-image config under `modules/cli/src/main/resources/META-INF/native-image/` only when packaging behavior changes.
+
+Local execution uses `.formosa/config.yaml` plus environment variables like `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and
+`OPENAI_MODEL`. The backend defaults to `go` via `backend.language`. Generated runtime and cache artifacts live under
+`.formosa/`. Commit native-image config under `modules/cli/src/main/resources/META-INF/native-image/` only when
+packaging behavior changes.
