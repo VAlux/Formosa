@@ -3,7 +3,7 @@ package lang.compiler
 import lang.*
 import _root_.backend.go.FormosaGoTypeMapping.quoteGoString
 import lang.model.flow.Flow.{CallableTest, FlowBinding, StructDef}
-import lang.model.flow.{Flow, FlowStmt, OrderedFlow}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt, OrderedFlow}
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
 import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
 import _root_.backend.go.source.GoSourceTemplateEngine
@@ -20,7 +20,8 @@ object TestHarnessGenerator:
       callableName: String => String
   ): String =
     val rendered = examples.zipWithIndex.map { case ((owner, test), index) =>
-      renderTestFunction(owner, test, index, Map.empty, blocks, Map.empty, Map.empty, flows, callableName)
+      // Exported tests are pinned in released bundles, so their output stays unchanged.
+      renderTestFunction(owner, test, index, Map.empty, blocks, Map.empty, Map.empty, flows, callableName, showValues = false)
     }
     val body = rendered.zipWithIndex.map { (test, index) =>
       s"""func TestFormosa$index(t *testing.T) {
@@ -44,8 +45,8 @@ object TestHarnessGenerator:
     val renderedTests = tests.zipWithIndex.map { case (test, idx) =>
       renderTestFunction(callableName, test, idx + 1, structMap, blockDefs, builtinDefs, generatedDefs, allFlows)
     }
-    val imports = Set("fmt", "os") ++ renderedTests.flatMap(_.imports)
-    val testFns = renderedTests.zipWithIndex
+    val imports = Set("fmt", "os", "strings") ++ renderedTests.flatMap(_.imports)
+    val testFns = showFunction + "\n\n" + renderedTests.zipWithIndex
       .map { case (rendered, idx) =>
         val fnName = s"__formosa_test_${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(callableName)}_${idx + 1}"
         s"""|func $fnName() int {
@@ -76,6 +77,49 @@ object TestHarnessGenerator:
     FlowNormalizer
       .normalize(Flow(name, Nil, Port("_", FormosaType.Unit), statements))
       .fold(report => sys.error(report.diagnostics.map(_.message).mkString("\n")), identity)
+
+  private val ShowLimit = 2000
+
+  private val showFunction: String =
+    s"""|func __formosa_show(parts ...string) string {
+        |  text := []rune(strings.Join(parts, ""))
+        |  if len(text) > $ShowLimit {
+        |    return fmt.Sprintf("%s... (%d more characters)", string(text[:$ShowLimit]), len(text)-$ShowLimit)
+        |  }
+        |  return string(text)
+        |}""".stripMargin
+
+  /** Go string expressions that together describe a value using Formosa names. */
+  private def renderShown(src: String, tpe: FormosaType, structMap: Map[String, StructDef]): List[String] =
+    def group(open: String, items: List[List[String]], close: String): List[String] =
+      val separated = items.zipWithIndex.flatMap((item, i) => if i == 0 then item else quoteGoString(", ") :: item)
+      quoteGoString(open) :: separated ::: List(quoteGoString(close))
+    tpe match
+      case FormosaType.String => List(s"""fmt.Sprintf("%q", $src)""")
+      case domain: FormosaType.Finite =>
+        val cases = domain.variants.map { name =>
+          s"case ${_root_.backend.go.FormosaGoTypeMapping.variantName(domain, name)}: return ${quoteGoString(s"${domain.id}.$name")}"
+        }
+        List(s"func() string { switch $src { ${cases.mkString("; ")} }; return \"unknown\" }()")
+      case FormosaType.Named(name) if structMap.contains(name) =>
+        val fields = structMap(name).fields.map { field =>
+          val fieldSrc = s"$src.${_root_.backend.go.FormosaGoTypeMapping.fieldName(field.name)}"
+          quoteGoString(s"${field.name}: ") :: renderShown(fieldSrc, field.tpe, structMap)
+        }
+        group("{", fields, "}")
+      case array: FormosaType.Array =>
+        group("[", (0 until array.size).toList.map(i => renderShown(s"$src[$i]", array.elementType, structMap)), "]")
+      case _ => List(s"fmt.Sprint($src)")
+
+  private def renderFailure(
+      condition: String,
+      heading: String,
+      values: Option[(List[String], List[String])]
+  ): String =
+    val detail = values.fold("") { (actual, expected) =>
+      s""" fmt.Printf("    actual   %s\\n    expected %s\\n", __formosa_show(${actual.mkString(", ")}), __formosa_show(${expected.mkString(", ")}));"""
+    }
+    s"""if !($condition) { fmt.Printf("FAIL %s\\n", $heading);$detail failed = 1 }"""
 
   private def renderEquality(
       lhsSrc: String,
@@ -139,7 +183,8 @@ object TestHarnessGenerator:
       builtinDefs: Map[String, BuiltinDef],
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
-      targetName: String => String = _root_.backend.go.FormosaGoTypeMapping.sanitizeName
+      targetName: String => String = _root_.backend.go.FormosaGoTypeMapping.sanitizeName,
+      showValues: Boolean = true
   ): RenderedTest =
     var env = FlowGoSourceGenerator.initialEnv(Nil, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
       .copy(callableName = targetName)
@@ -167,10 +212,14 @@ object TestHarnessGenerator:
               sys.error(s"Test '$source' in '$callableName' requires a bool expression, got '${valueType.render}'")
             lines +=
               s"""if !$goName { fmt.Printf("FAIL %s :: %s :: %s\\n", ${quoteGoString(callableName)}, ${quoteGoString(test.name)}, ${quoteGoString(source)}); failed = 1 }"""
-          case TestAssertion.Compare(lhs, op, rhs) =>
+          case TestAssertion.Compare(lhs, op, rawRhs) =>
             emitSynthetic(s"__assert_lhs_${idx}_$assertionIdx", List(FlowStmt.Let(FlowBinding("__assert_lhs", lhs))))
             val lhsName = env.names("__assert_lhs")
             val lhsType = env.types("__assert_lhs")
+            val rhs = rawRhs match
+              case FlowExpr.Literal(FlowLiteral.Int32(n)) if lhsType == FormosaType.Int64 =>
+                FlowExpr.Literal(FlowLiteral.Int64(n))
+              case other => other
             emitSynthetic(s"__assert_rhs_${idx}_$assertionIdx", List(FlowStmt.Let(FlowBinding("__assert_rhs", rhs))))
             val rhsName = env.names("__assert_rhs")
             val rhsType = env.types("__assert_rhs")
@@ -180,8 +229,20 @@ object TestHarnessGenerator:
               )
             val cond = renderComparison(lhsName, rhsName, lhsType, op, structMap)
             imports ++= cond.imports
-            lines +=
-              s"""if !(${cond.condition}) { fmt.Printf("FAIL %s :: %s :: %s\\n", ${quoteGoString(callableName)}, ${quoteGoString(test.name)}, ${quoteGoString(source)}); failed = 1 }"""
+            if showValues then
+              val prefix = op match
+                case TestCompareOp.Eq  => ""
+                case TestCompareOp.Neq => "anything but "
+                case TestCompareOp.Lt  => "< "
+                case TestCompareOp.Lte => "<= "
+                case TestCompareOp.Gt  => "> "
+                case TestCompareOp.Gte => ">= "
+              val expected = quoteGoString(prefix) :: renderShown(rhsName, lhsType, structMap)
+              val heading = quoteGoString(s"$callableName :: ${test.name} :: $source")
+              lines += renderFailure(cond.condition, heading, Some(renderShown(lhsName, lhsType, structMap) -> expected))
+            else
+              lines +=
+                s"""if !(${cond.condition}) { fmt.Printf("FAIL %s :: %s :: %s\\n", ${quoteGoString(callableName)}, ${quoteGoString(test.name)}, ${quoteGoString(source)}); failed = 1 }"""
     }
 
     RenderedTest(test.name, lines.toList, imports)

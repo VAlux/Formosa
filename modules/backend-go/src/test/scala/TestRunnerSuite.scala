@@ -122,3 +122,47 @@ class TestRunnerSuite extends munit.FunSuite:
     for name <- List("verified-permissions", "verified-approval-limits", "flight-control-system/api") do
       val program = unwrap(Parser.parseProgramDef(java.nio.file.Path.of(s"examples/$name.fz")))
       unwrap(TestRunner.run(core)(program))
+
+  test("failed comparisons show actual and expected values"):
+    val program = unwrap(Parser.parseProgramDef(
+      """enum Phase
+        |  Focus
+        |  Rest
+        |
+        |struct State
+        |  phase: Phase
+        |  label: string
+        |  counts: [int: 2]
+        |  total: long
+        |
+        |flow state(n: int) -> s: State
+        |  s = {phase: Phase.Rest, label: "a\\u001b[K", counts: [n, 2], total: 5}
+        |
+        |  test differs
+        |    expect state(1) == {phase: Phase.Focus, label: "b", counts: [1, 3], total: 6}
+        |
+        |flow small(n: int) -> m: int
+        |  m = n
+        |
+        |  test bounds
+        |    expect small(7) < 5
+        |    expect small(7) != 7
+        |""".stripMargin.replace("\\\\", "\\")
+    ))
+    val report = render(expectFailure(TestRunner.run(core)(program)))
+    assert(report.contains("""actual   {phase: Phase.Rest, label: "a\x1b[K", counts: [1, 2], total: 5}"""), report)
+    assert(report.contains("""expected {phase: Phase.Focus, label: "b", counts: [1, 3], total: 6}"""), report)
+    assert(report.contains("expected < 5"), report)
+    assert(report.contains("expected anything but 7"), report)
+
+  test("long failure values are shortened"):
+    val program = unwrap(Parser.parseProgramDef(
+      s"""flow text() -> s: string
+         |  s = "${"x" * 3000}"
+         |
+         |  test differs
+         |    expect text() == ""
+         |""".stripMargin
+    ))
+    val report = render(expectFailure(TestRunner.run(core)(program)))
+    assert(report.contains("... (1002 more characters)"), report.takeRight(200))

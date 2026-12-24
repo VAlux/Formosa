@@ -4,7 +4,7 @@ import lang.*
 import _root_.backend.go.FormosaGoTypeMapping.{fieldName, literalToGo, literalType, mapType, sanitizeName, sanitizeTypeName}
 import lang.model.*
 import lang.model.flow.Flow.{OrderedBinding, OrderedLoopBinding, OrderedRegion, StructDef}
-import lang.model.flow.OrderedFlow
+import lang.model.flow.{FlowLiteral, OrderedFlow}
 
 object FlowGoSourceGenerator:
   private val LoopRecurTypePlaceholder = FormosaType.Named("<loop-recur>")
@@ -257,7 +257,11 @@ object FlowGoSourceGenerator:
         args.zipAll(inputPorts, null, null).foreach {
           case (arg, port) if arg != null && port != null =>
             val argType = inferAtomType(arg, Some(port.tpe), env)
-            if argType != port.tpe then
+            // Go integer constants are untyped, so an int literal can fill a long parameter.
+            val widened = arg match
+              case OrderedAtom.Literal(FlowLiteral.Int32(_)) => port.tpe == FormosaType.Int64
+              case _                                         => false
+            if argType != port.tpe && !widened then
               sys.error(s"Call to '$callee' expected '${port.tpe.render}' for '${port.name}', got '${argType.render}'")
           case _ => ()
         }

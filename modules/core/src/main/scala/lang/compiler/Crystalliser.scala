@@ -14,7 +14,8 @@ import scala.concurrent.duration.DurationInt
 import scala.concurrent.{Await, ExecutionContext, Future}
 
 object Crystalliser:
-  def crystallize(core: Core)(programDef: ProgramDef): Result[CrystallizationRunReport] =
+  /** Links a program. With `generate` off, a block without a stored implementation is an error and no model is called. */
+  def crystallize(core: Core, generate: Boolean = true)(programDef: ProgramDef): Result[CrystallizationRunReport] =
     given ExecutionContext = ExecutionContext.global
 
     val structs = programDef.structs
@@ -26,7 +27,7 @@ object Crystalliser:
         val proofContext = core.verifier.map(new ProofContext(_))
         val blockResults = reachableBlocks.map { block =>
           val proof = proofContext.filter(_ => block.contract.clauses.nonEmpty)
-          crystallizeBlock(structs, block, programDef.sources, proof)(core)
+          crystallizeBlock(structs, block, programDef.sources, proof, generate)(core)
         }
         Result.sequence(blockResults).flatMap { blocks =>
           val blockArtifacts: Map[String, GeneratedArtifact] = blocks.map(block => block.definition.name -> block.artifact).toMap
@@ -70,7 +71,8 @@ object Crystalliser:
       structs: List[StructDef],
       blockDef: BlockDef,
       sources: ProgramSources,
-      proof: Option[ProofContext]
+      proof: Option[ProofContext],
+      generate: Boolean
   )(core: Core)(using ExecutionContext): Result[Block] =
     blockDef.kind match
       case BlockKind.StaticAsset(contentType, outputPath, content) =>
@@ -81,13 +83,14 @@ object Crystalliser:
         Logger.info("crystallise", s"'${blockDef.name}' is a static asset - using literal body")
         Right(Block(blockDef.copy(state = BlockState.Crystallized), artifact))
       case _ =>
-        crystallizeFluidBlock(structs, blockDef, sources, proof)(core)
+        crystallizeFluidBlock(structs, blockDef, sources, proof, generate)(core)
 
   private def crystallizeFluidBlock(
       structs: List[StructDef],
       blockDef: BlockDef,
       sources: ProgramSources,
-      proof: Option[ProofContext]
+      proof: Option[ProofContext],
+      generate: Boolean
   )(core: Core)(using ExecutionContext): Result[Block] =
     val bundled = if proof.isDefined then None else core.stdlib.tryLoadBlock(blockDef, structs)
     bundled match
@@ -104,6 +107,16 @@ object Crystalliser:
             core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.CacheHit)
             Logger.info("crystallise", s"'${blockDef.name}' definition unchanged - using cached version")
             Right(cached)
+          case None if !generate =>
+            Left(
+              DiagnosticReport.one(
+                Diagnostic(
+                  DiagnosticDomain.compiling,
+                  s"Block '${blockDef.name}' has no stored implementation. 'formosa crystallize' can generate it",
+                  sources.blocks.get(blockDef.name)
+                )
+              )
+            )
           case None =>
             core.crystallizationMiddlewares.onBlockStarted(blockDef)
             try

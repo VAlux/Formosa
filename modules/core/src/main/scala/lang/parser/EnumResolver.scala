@@ -16,7 +16,8 @@ private[parser] final case class EnumMatchError(message: String, source: Option[
 private[parser] final class EnumResolver(
     domains: Map[String, Finite],
     structs: Map[String, StructDef],
-    signatures: Map[String, (List[Port], Port)]
+    signatures: Map[String, (List[Port], Port)],
+    widenLiterals: Boolean = true
 ):
 
   private type Env = Map[String, FormosaType]
@@ -37,6 +38,8 @@ private[parser] final class EnumResolver(
 
   private def resolve(value: FlowExpr, env: Env, expected: Option[FormosaType]): Typed = value match
     case Var(name) => value -> env.get(name)
+    // An integer literal is an int by default and takes the long type when its destination asks for it.
+    case Literal(FlowLiteral.Int32(n)) if widenLiterals && expected.contains(Int64) => Literal(FlowLiteral.Int64(n)) -> Some(Int64)
     case Literal(v) =>
       val tpe = v match
         case FlowLiteral.Int32(_)         => Int32
@@ -177,7 +180,8 @@ private[parser] final class EnumResolver(
     c.copy(statements = stmts)
 
   def validateBlockTest(c: CallableTest): Unit =
-    if test(c) != c then sys.error("Enums are unsupported in generated block tests")
+    // Enum names are the only thing this pass rewrites once literals keep their written type.
+    if new EnumResolver(domains, structs, signatures, widenLiterals = false).test(c) != c then sys.error("Enums are unsupported in generated block tests")
 
   def apply(flow: Flow): Flow =
     val env = flow.inputs.map(p => p.name -> p.tpe).toMap

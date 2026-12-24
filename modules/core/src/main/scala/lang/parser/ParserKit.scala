@@ -5,6 +5,8 @@ import fastparse.NoWhitespace.*
 import lang.model.flow.FlowLiteral
 import lang.model.{FormosaType, Port}
 
+import java.nio.charset.StandardCharsets
+
 /** Lexical building blocks shared by every fastparse-based callable parser: whitespace, identifiers, literals,
   * port/parameter lists, type names, and a few small text utilities.
   *
@@ -32,15 +34,26 @@ private[lang] object ParserKit:
     P(
       "\"" ~/ (
         CharsWhile(c => c != '"' && c != '\\').!.map(identity[String]) |
+          ("\\u" ~/ CharsWhileIn("0-9a-fA-F", 0).!).map(unicodeEscape) |
           ("\\" ~ AnyChar.!).map {
             case "\""  => "\""
             case "\\"  => "\\"
             case "n"   => "\n"
+            case "r"   => "\r"
             case "t"   => "\t"
-            case other => s"\\$other"
+            case other => sys.error(s"Unknown string escape '\\$other'. Use '\\\\' for a backslash")
           }
       ).rep.map(_.mkString) ~ "\""
-    )
+    ).map { text =>
+      if !StandardCharsets.UTF_8.newEncoder().canEncode(text) then
+        sys.error("Unicode escapes in a string must form complete characters")
+      text
+    }
+
+  /** Decodes the four digits after a `u` escape. Any further digits are ordinary text. */
+  private def unicodeEscape(digits: String): String =
+    if digits.length < 4 then sys.error("A '\\u' string escape needs four hexadecimal digits")
+    Integer.parseInt(digits.take(4), 16).toChar.toString + digits.drop(4)
 
   def boolLiteral[$: P]: P[FlowLiteral] =
     P(("true" | "false").! ~ !CharIn("a-zA-Z0-9_")).map(s => FlowLiteral.Bool(s == "true"))

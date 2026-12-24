@@ -75,6 +75,15 @@ object Main:
           if timeout.exists(_ <= 0) then Result.failure(DiagnosticDomain.verification, "--timeout must be positive")
           else crystallize(createCore(timeout), path)
         },
+        build = path =>
+          val offline = Core(
+            client = (_, _) => sys.error("formosa build never calls a model"),
+            timeoutSeconds = 0,
+            buildArtifacts = false,
+            backend = GoBackend,
+            formosaBaseDir = baseDir
+          )
+          crystallize(offline, path, generate = false),
         parse = ParseCliContext { path =>
           Logger.setLevel(loadSettings().logLevel)
           parse(path)
@@ -238,10 +247,10 @@ object Main:
         )
   }
 
-  private def crystallize(core: Core, path: Path) = {
+  private def crystallize(core: Core, path: Path, generate: Boolean = true) = {
     validateProgramPath(path) match
       case Right(programPath) =>
-        Parser.parseProgramDef(programPath).flatMap(Crystalliser.crystallize(core)).map(_ => ())
+        Parser.parseProgramDef(programPath).flatMap(Crystalliser.crystallize(core, generate)).map(_ => ())
       case Left(message) =>
         Left(
           DiagnosticReport.one(
@@ -280,7 +289,7 @@ object Main:
               if !Files.isExecutable(binaryPath) then
                 Left(
                   DiagnosticReport.one(
-                    Diagnostic(DiagnosticDomain.internal, s"Binary not found at $binaryPath. Run 'crystallize' first.")
+                    Diagnostic(DiagnosticDomain.internal, s"Binary not found at $binaryPath. Run 'formosa build' or 'formosa crystallize' first.")
                   )
                 )
               else

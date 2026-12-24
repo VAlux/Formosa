@@ -10,6 +10,7 @@ import java.nio.file.Path
 case class CliContext(
     runFile: RunFileCliContext,
     crystallize: CrystallizeCliContext,
+    build: Path => Result[Unit],
     parse: ParseCliContext,
     test: TestCliContext,
     bundleStdlib: BundleStdlibCliContext,
@@ -95,7 +96,7 @@ class CLI(val context: CliContext):
 
   private val flowArgs = Opts.arguments[String]("value").orEmpty
 
-  private val runCmd: Command[Result[Unit]] = Command("run", "Execute the binary produced by crystallize for the MAIN flow") {
+  private val runCmd: Command[Result[Unit]] = Command("run", "Execute the last binary produced by build or crystallize") {
     (file, flowArgs).mapN(context.runFile.run)
   }
 
@@ -104,6 +105,11 @@ class CLI(val context: CliContext):
       val verified = Opts.flag("verified", help = "Prove contracted blocks with Z3 before lowering")
       val verification = (verified, solverTimeout).mapN((_, seconds) => seconds).orNone
       (file, verification).mapN(context.crystallize.run)
+    }
+
+  private val buildCmd: Command[Result[Unit]] =
+    Command("build", "Link an executable from cached and bundled blocks without calling a model") {
+      file.map(context.build)
     }
 
   private val testCmd: Command[Result[Unit]] = Command("test", "Run callable Tests suites for the given program") {
@@ -135,6 +141,7 @@ class CLI(val context: CliContext):
       Opts.subcommand(impactCommand) orElse
       Opts.subcommand(runCmd) orElse
       Opts.subcommand(crystallizeCmd) orElse
+      Opts.subcommand(buildCmd) orElse
       Opts.subcommand(testCmd) orElse
       Opts.subcommand(installSkillCmd) orElse
       Opts.subcommand(bundleStdlibCmd)

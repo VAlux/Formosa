@@ -540,3 +540,25 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     )
     assert(result.success, clues(result.stderr, result.stdout))
     assertEquals(runBinary(dir), "1")
+
+  test("links the clock, local time layouts and escaped output"):
+    val (dir, result) = linkImportedProgram(
+      """@import std/runtime/time.fz
+        |@import std/runtime/terminal.fz
+        |
+        |struct Entry
+        |  at: long
+        |
+        |flow Main() -> unit
+        |  start = nowMs()
+        |  _ = nowMs()
+        |  entry = {at: 0}
+        |  printLine(formatLocalTime(entry.at, "timestamp"))
+        |  printLine(formatLocalTime(86400000, "date"))
+        |  printLine(formatLocalTime(start, "unknown"))
+        |  printLine("\\u001b[0m")
+        |""".stripMargin.replace("\\\\", "\\")
+    )
+    assert(result.success, clues(result.stderr, result.stdout))
+    val out = Process(Seq(dir.resolve("main").toString), None, "TZ" -> "UTC").!!
+    assertEquals(out, "1970-01-01T00:00:00Z\n1970-01-02\n\n\u001b[0m\n")
