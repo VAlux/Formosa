@@ -6,7 +6,7 @@ compiler includes the sources. To inspect declarations for your installed versio
 
 ## Pure foundation
 
-`std/foundation.fz` imports both of these modules. Choose the narrower path to avoid name conflicts.
+`std/foundation.fz` imports all of these modules. Choose the narrower path to avoid name conflicts.
 
 | Module | Arguments in order | Functions | Return |
 | --- | --- | --- | --- |
@@ -15,14 +15,24 @@ compiler includes the sources. To inspect declarations for your installed versio
 | | two ints | `eq`, `neq`, `lt`, `lte`, `gt`, `gte` | bool |
 | | value, lower, upper as ints | `clamp` | int |
 | | value, lower, upper as ints | `between` | bool |
+| `std/foundation/long.fz` | two longs | `addLong`, `subLong`, `mulLong`, `divLong`, `modLong`, `minLong`, `maxLong` | long |
+| | two longs | `eqLong`, `neqLong`, `ltLong`, `lteLong`, `gtLong`, `gteLong` | bool |
+| | value, lower, upper as longs | `clampLong` | long |
+| | one int, one long respectively | `intToLong`, `longToInt` | long, int |
 | `std/foundation/string.fz` | two strings | `eqString`, `neqString` | bool |
 | | one string | `isEmptyString` | bool |
 | | two strings | `concatString` | string |
+| | three strings | `joinThree` | string |
+| | one int, one long respectively | `intToString`, `longToString` | string |
+| | text, count or width as int | `repeatString`, `padLeft`, `padRight` | string |
+| | one string | `trimString`, `lineCount` | string, int |
+| | text, part | `containsString` | bool |
+| | text, zero-based index | `lineAt` | string |
 
 `div` truncates toward zero. Both `div` and `mod` return zero for a zero divisor. `between` and
 `clamp` include the endpoints and normalize reversed bounds. String equality is exact. Whitespace is
-nonempty. There is no general number-to-string conversion in these modules. A pure block can format a
-number, or a scalar `Main` output can print it directly.
+nonempty. `longToInt` returns the nearest int for values outside the range. Padding counts Unicode code points,
+which can differ from display width. `lineAt` returns an empty string when out of range, so loop up to `lineCount`.
 
 ## Runtime
 
@@ -36,11 +46,13 @@ The tables give call shapes and exact effect names for explicit `@effects` lists
 | terminal | `readLine(prompt)` | string | terminal.read |
 | terminal | `readKey(timeoutMs)` | int byte or -1 on timeout | terminal.read |
 | terminal | `terminalEnableRaw()`, `terminalRestore()` | unit | terminal.raw |
+| terminal | `terminalSize()` | TerminalSize with ok, rows and cols | terminal.read |
 | log | `logInfo(message)`, `logWarn(message)`, `logError(message)` | unit, writes to stderr | log.write |
 | env | `envGet(name)` | EnvGetResult with found and value | env.read |
 | env | `envHas(name)` | bool | env.read |
 | env | `envSet(name, value)`, `envUnset(name)` | bool | env.write |
 | time | `nowMs()`, `nowUnixMs()` | long, monotonic or Unix milliseconds respectively | time.now |
+| time | `formatLocalTime(unixMs, layout)` | string for layout `date`, `time`, `datetime` or `timestamp`, otherwise empty | time.now |
 | time | `sleepMs(ms)` | unit | time.sleep |
 | random | `randomInt()`, `randomIntBetween(lower, upper)` | int, bounds inclusive | random |
 | process | `processRun(command)`, `processRunCapture(command)` | ProcessRunResult with ok, code, out, err | process.spawn |
@@ -48,7 +60,7 @@ The tables give call shapes and exact effect names for explicit `@effects` lists
 | http | [Listen, accept, read, respond and close](web.md) | varies | http.* |
 
 Use strings for text and `int` for timeouts, sleep durations, exit codes and random bounds. Restore raw
-mode on exit. Process commands run through a shell. Avoid interpolating untrusted input. Only
+mode on exit. Ctrl-C and termination signals restore it automatically. Process commands run through a shell. Avoid interpolating untrusted input. Only
 `processRunCapture` captures stderr separately. Check `.ok` and the integer `.code`.
 
 ## Filesystem

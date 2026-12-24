@@ -42,6 +42,9 @@ Struct literals (including JSON-style keys) and array literals can span lines in
 including call arguments and `expect` comparisons. Indent contents two spaces beyond the opening
 line and align the closing delimiter with that line. Keep commas between entries.
 
+Strings support `\"`, `\\`, `\n`, `\r`, `\t` and `\uXXXX`. Any other escape is an error. An integer literal is an `int`
+when it fits, and becomes a `long` where a `long` is expected.
+
 ## Editor support
 
 [Zed and Neovim](editors/README.md) share the ABI 14 Tree-sitter grammar under
@@ -268,6 +271,10 @@ When editing this codebase, preserve these core assumptions unless the task is e
   and cycles with a link-time diagnostic.
 - Flow tests are currently limited to pure flows and pure reachable dependencies in V1.
 - CLI argument parsing currently supports scalar `Main` inputs, not structs or arrays.
+- `formosa build` links only cached, bundled and static content. It reports every reachable block without an
+  implementation, and never loads provider settings or calls a model.
+- Raw mode must not make the terminal non-blocking, because stdout shares it. Signals restore the terminal.
+- Failed test comparisons print both values. Exported policy tests keep their pinned output format.
 - Runtime builtins use the Go standard library where available. The terminal module includes raw mode and timed key reads.
 
 ## Agent Hints
@@ -277,4 +284,4 @@ The most useful mental shortcuts for agents working here are:
 - If a change affects execution semantics, inspect both `FlowNormalizer.scala` and the selected backend linker/generator path, not just the parser.
 - If a change affects generation behavior, check prompt construction, prompt interpolation, crystallization middleware, cache digests, and stdlib bundling.
 - If a change affects builtins or effects, inspect the backend runtime library, linker integration, and `.fz` parsing.
-- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `snapshot`, `impact`, `verify`, `report`, `export`, `test`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.
+- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `snapshot`, `impact`, `verify`, `report`, `export`, `test`, `build`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.

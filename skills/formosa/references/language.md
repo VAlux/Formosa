@@ -34,7 +34,8 @@ flow canEdit(role: Access) -> allowed: bool
   Positional arguments follow declaration order even if written with labels like `x=3`.
 - Scalar inputs are `int` (signed 32-bit), `long` (signed 64-bit), `float`, `double`, `bool`, `string`.
   Write `-3`, `2.5`, `true`, `false`, `"one\ntwo"`. Integer literals default to `int` when they fit,
-  larger integers to `long` and decimals to `double`. Match concrete types when composing calls.
+  larger integers to `long` and decimals to `double`. An integer literal also fits where a `long` is expected.
+  String escapes are `\"`, `\\`, `\n`, `\r`, `\t` and `\uXXXX`. Others are errors. Match concrete types when composing calls.
 - Use `unit` only for no value. Use `bytes` for binary I/O between flows and runtime calls. Generated
   block signatures cannot contain `bytes`, including inside aggregates. Pass only scalars via CLI arguments.
 - Declare a `struct` with one typed field per line. Supply all fields in a literal. When shapes overlap, pass

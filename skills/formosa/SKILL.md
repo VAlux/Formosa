@@ -67,12 +67,14 @@ Run commands from the project directory. Substitute the actual entry path for `m
 3. Use `formosa report main.fz` to inspect the guarantees and assumptions reachable from `Main`.
    Add `--json --require-proven Main` for a machine-readable proof requirement. Use `formosa verify main.fz`
    to check all pure flows with postconditions, including unused library flows. Both work offline.
-4. `formosa crystallize main.fz` builds the executable and can send source specifications and tests to the
+4. `formosa build main.fz` builds the executable from bundled and cached blocks. It never calls a model and names
+   any block that still needs an implementation. Try it before crystallizing.
+5. `formosa crystallize main.fz` builds the executable and can send source specifications and tests to the
    configured provider. Check project permissions before building. In the Formosa compiler repository, run it only when
    the user explicitly requests that exact command in the current turn. Respect the same boundary for builds
    through wrappers. Provider settings live in `.formosa/config.yaml` and can use `OPENAI_BASE_URL`,
    `OPENAI_MODEL` and `OPENAI_API_KEY`. Keep secrets out of prompts, tests and output.
-5. `formosa run main.fz 3 7` runs the **last built binary** shared by programs in this directory
+6. `formosa run main.fz 3 7` runs the **last built binary** shared by programs in this directory
    (`.formosa/build/go/main` by default). It never rebuilds. Check that the binary matches the source and
    that its effects are intended before running it.
 

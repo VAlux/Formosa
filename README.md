@@ -114,13 +114,13 @@ The first test can take a few seconds while Go builds its local cache. Look for 
 ### 3. Build and run
 
 ```sh
-formosa crystallize first.fz
+formosa build first.fz
 formosa run first.fz 40 2
 ```
 
 The program prints **42**. Try different numbers in the last command.
 
-`crystallize` builds a native executable. `run` starts the last executable you built. **Build again after editing the source.**
+`build` links a native executable without calling a model. `run` starts the last executable you built. **Build again after editing the source.**
 
 ## Write a function in plain English
 
@@ -525,7 +525,7 @@ flow sample() -> out: Data
 | Z3 fails to start | Check `FORMOSA_Z3_PATH` first. If the installer’s copy of `toolchains/z3/bin/z3` is missing or lacks execute permission, rerun the installer. Source builds need `z3` on `PATH` or an explicit override. |
 | The model connection fails | Check `OPENAI_BASE_URL` and `OPENAI_MODEL`. For a local provider, make sure the server is running. |
 | `no pure flow tests found` | Put a named test inside a pure `flow`, as in `first.fz`. |
-| The output reflects an older edit | Run `crystallize` on the file you want to run. Programs share the executable at `.formosa/build/go/main`. |
+| The output reflects an older edit | Run `build` or `crystallize` on the file you want to run. Programs share the executable at `.formosa/build/go/main`. |
 
 ## Working on Formosa
 
