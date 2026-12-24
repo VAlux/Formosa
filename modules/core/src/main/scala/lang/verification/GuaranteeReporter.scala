@@ -19,16 +19,22 @@ object GuaranteeReporter:
       verifier: Verifier,
       required: List[String] = Nil,
       trustedInfrastructure: List[String] = Nil,
-      inspect: BlockDef => BlockEvidence = _ => BlockEvidence()
+      inspect: BlockDef => BlockEvidence = _ => BlockEvidence(),
+      library: Boolean = false
   ): Result[GuaranteeReport] =
     val names = program.flows.map(_.name) ++ program.blocks.map(_.name) ++
       program.builtins.map(_.name) ++ program.generatedCallables.map(_.name)
     if names.distinct.size != names.size then
       return Result.failure(DiagnosticDomain.verification, "Verification requires unambiguous callable names")
 
-    ProgramTrace.from(program).map { trace =>
-      val main = program.orderedFlows.find(_.name.equalsIgnoreCase("Main")).get
-      val dependencies = (trace.flows + (main.name -> main)).view.mapValues(OrderedFlow.getCalleeNames).toMap
+    val inventory = if library then
+      val contracted = program.flows.filter(_.contract.clauses.nonEmpty).map(_.name).toSet
+      val targets = program.orderedFlows.filter(f => contracted(f.name))
+      Right(ProgramTrace.fromRoots(program, targets))
+    else ProgramTrace.from(program)
+    inventory.map { trace =>
+      val main = program.orderedFlows.find(_.name.equalsIgnoreCase("Main"))
+      val dependencies = (trace.flows ++ main.map(f => f.name -> f)).view.mapValues(OrderedFlow.getCalleeNames).toMap
       val called = dependencies.values.flatten.toSet
       val flows = program.flows.filter(f => dependencies.contains(f.name))
       val session = new Session(program, verifier)
@@ -135,11 +141,11 @@ object GuaranteeReporter:
       val generated = program.generatedCallables.filter(g => called(g.name)).map { g =>
         trusted(g.name, "generated", g.inputs, g.output, "compiler", Set.empty)
       }
-      val all = (flowReports ++ blocks ++ builtins ++ generated).sortBy(c => (c.name != main.name, c.name))
+      val all = (flowReports ++ blocks ++ builtins ++ generated).sortBy(c => (!main.exists(_.name == c.name), c.name))
       val byName = all.map(c => c.name -> c).toMap
       val requirements = required.map { name =>
         val reason = byName.get(name) match
-          case None if names.contains(name)  => Some(s"'$name' is unreachable from ${main.name}")
+          case None if names.contains(name)  => Some(s"'$name' is unreachable from Main")
           case None                          => Some(s"Unknown callable '$name'")
           case Some(c) if c.status == Proven => None
           case Some(c) =>

@@ -34,7 +34,7 @@ class StdlibBundleSuite extends munit.FunSuite:
     val loaded = GoStdlibBundle.tryLoadBlock(blockDef)
 
     assert(loaded.nonEmpty, "expected bundled stdlib block artifact to load")
-    assert(loaded.get.goSource.contains("return x + 1"))
+    assert(loaded.get.source.contains("return x + 1"))
 
   test("loads bundled stdlib artifact for nested foundation module"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-string-bundle-")
@@ -49,7 +49,7 @@ class StdlibBundleSuite extends munit.FunSuite:
     val loaded = GoStdlibBundle.tryLoadBlock(blockDef)
 
     assert(loaded.nonEmpty, "expected nested foundation block artifact to load")
-    assert(loaded.get.goSource.contains("left == right"))
+    assert(loaded.get.source.contains("left == right"))
 
   test("loads bundled stdlib artifact when application defines unrelated structs"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-bundle-extra-structs-")
@@ -72,9 +72,10 @@ class StdlibBundleSuite extends munit.FunSuite:
     val loaded = GoStdlibBundle.tryLoadBlock(blockDef, program.structs)
 
     assert(loaded.nonEmpty, "expected unrelated application structs not to shadow bundled stdlib")
-    assert(loaded.get.goSource.contains("left + right"))
+    assert(loaded.get.source.contains("left + right"))
 
-  test("the migrated add example retains its original Go definition digest"):
-    val program = unwrap(ImportResolver.load(java.nio.file.Path.of("examples/add.fz")))
-    val digest = versioning.cas.BlockDigests.defDigest(program.blocks.head, program.structs, backend.go.GoBackend)
-    assertEquals(digest, "260e7485d9f297b86af6e200bc136af84d309e712bc4badcee322adb24e872a7")
+  test("a bundled implementation requires the exact current definition"):
+    val program = unwrap(ImportResolver.load(lang.ImportSource.fromStdlib("foundation/int.fz")))
+    val block = program.blocks.find(_.name == "add").get
+    assert(GoStdlibBundle.tryLoadBlock(block).nonEmpty)
+    assert(GoStdlibBundle.tryLoadBlock(block.copy(tests = Nil)).isEmpty)

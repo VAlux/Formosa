@@ -6,7 +6,7 @@ import _root_.lang.compiler.Crystalliser
 import _root_.lang.model.Block
 import lang.model.flow.Flow
 import logging.Logger
-import versioning.cas.BlockStorage
+import versioning.cas.{BlockDigests, BlockStorage}
 
 import java.nio.file.{Files, Path, StandardOpenOption}
 import scala.concurrent.duration.*
@@ -55,12 +55,12 @@ final class GoStdlibBundler(
       localBlocks.foldLeft(acc) { (inner, blockDef) =>
         inner.get(blockDef.name) match
           case Some((_, existingSignature, existing)) =>
-            val nextSignature = GoBackend.blockSignaturePayload(blockDef, program.structs)
+            val nextSignature = BlockDigests.defDigest(blockDef, program.structs, GoBackend)
             if existingSignature != nextSignature then
               sys.error(s"Conflicting stdlib block definitions detected for '${blockDef.name}' while bundling")
             inner
           case None =>
-            val signature = GoBackend.blockSignaturePayload(blockDef, program.structs)
+            val signature = BlockDigests.defDigest(blockDef, program.structs, GoBackend)
             val block = blockStorage
               .tryLoad(blockDef, program.structs)
               .orElse(GoStdlibBundle.tryLoadBlock(blockDef, program.structs))
@@ -81,13 +81,12 @@ final class GoStdlibBundler(
     }
 
     Files.createDirectories(bundledDir.resolve("blocks"))
-    val manifestBlocks = blocks.values.toList.sortBy(_._3.definition.name).map { case (modulePath, signature, block) =>
+    val manifestBlocks = blocks.values.toList.sortBy(_._3.definition.name).map { case (modulePath, _, block) =>
       val resource = s"formosa-backends/go/stdlib/bundled/blocks/${block.definition.name}.go"
       Files.writeString(bundledDir.resolve("blocks").resolve(s"${block.definition.name}.go"), block.source)
       ujson.Obj(
         "name" -> block.definition.name,
         "module" -> modulePath,
-        "signature" -> signature,
         "resource" -> resource
       )
     }

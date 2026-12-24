@@ -106,7 +106,7 @@ and [API adapter](examples/flight-control-system/api.fz).
 After import resolution, core checks the domain and lowers cases and membership to equality and
 conditional regions. Go uses distinct named types with typed constants. Z3 constrains every free
 enum symbol to a declared variant, including callee outputs. Counterexamples name the variants.
-The conservative proof context includes resolved enum declarations. Explicit AnTT proofs over enums
+Impact analysis tracks enum uses and exhaustive matches. Explicit AnTT proofs over enums
 and verified block IR with enum signatures are unsupported.
 
 ## Optional flow verification
@@ -129,6 +129,26 @@ Core owns typed predicates, verification conditions and symbolic execution over 
 Block guarantees start as assumptions. Reports list each remaining transitive assumption once after any V2 proof replay. Consistency checks reject contradictory clauses and impossible calls, but cannot establish the existence of a valid implementation for every input. V1 leaves generated implementations and backend lowering outside the proof. See [the composition example](examples/verified-composition.fz) and [the overflow counterexample](examples/verification-overflow.fz).
 
 `modules/verifier-smt` implements the core `Verifier` interface. Its `Z3Toolchain` runs a local Z3 process with a default deadline of 10 seconds per query. The encoder uses quantifier-free bitvectors and Booleans. A property holds when the assumptions and its negation are unsatisfiable. Satisfiable queries can yield signed decimal counterexamples.
+
+## Offline change impact
+
+`formosa snapshot file.fz [--output FILE]` captures a valid resolved program. The default baseline
+lives under `.formosa/snapshots/` keyed by the normalized entry path relative to the working directory.
+The versioned JSON contains declaration fingerprints, dependency edges, source locations, match coverage
+and local pin references. Write a new baseline explicitly after accepting an edit.
+
+`formosa impact file.fz [--baseline FILE] [--json] [--recheck [--timeout seconds] [--proofs FILE]]`
+compares both dependency graphs. Core follows reverse edges through types, contracts, source calls,
+named tests, static asset references, codecs and generation inputs. Rename edits appear as removal
+and addition. The report shows one shortest explanation per affected declaration. It cannot infer
+relationships hidden in prose, JSON strings or arbitrary browser code. Semantic errors after import
+resolution allow a partial comparison against the saved graph. Earlier failures yield diagnostics.
+
+The preview reads bundled Go implementations and local pins. It separates source changes, ordinary
+reuse, verified reuse, proof obligations and relinking. It never calls providers, executes tests,
+runs Go or updates pins. Only `--recheck` runs proof tools. Application checks use the guarantee report
+inventory. Libraries include all flows and omit build predictions. Rechecks retain assumptions and
+counterexamples. Snapshot fingerprints cannot discharge a proof.
 
 ## Guarantee reports
 
@@ -158,7 +178,7 @@ IR lowering, Go compilation and the runtime remain trusted.
 - The model receives the signature, interpolated description, formal clauses and executable tests. It returns zero or more `let name: type = expression` lines and a final `return expression`. Bindings are immutable and cannot shadow inputs, earlier locals or reserved words. Only inputs and previous bindings are in scope. The output type comes from the signature.
 - Core checks this IR with the V1 expression checker, adding nested `if condition then value else value` only in implementation expressions. Both arms have the same type. Calls, effects, loops, mutation and arbitrary backend source are excluded. Each binding contributes a defining equality. The shared verification condition generator checks that preconditions are satisfiable and proves every postcondition with the implementation substituted for `result`.
 - The Go backend retries invalid IR, solver counterexamples and harness failures within the existing ten-attempt budget. Solver errors, unknown results and contradictory preconditions fail closed. Only proven candidates reach deterministic lowering and the existing GoToolchain harness. Lowering uses fresh local names and typed variables for wrapping arithmetic. Both arms of a choice are safe to evaluate because all operations are pure and total.
-- The ordinary artifact digest remains unchanged. The backend lock can also pin a separate proof digest under the artifact shard's `proofs/<digest>.json`. This record binds the canonical IR, contract, block definition, artifact reference, semantics and IR versions, verifier configuration (including Z3 executable fingerprint and timeout), and harness success. Because the IR has no calls yet, the cache conservatively includes every other resolved contract, including imports. A change to an unrelated contract can cause a cache miss.
+- The ordinary artifact digest excludes contracts. Go uses the transitive port and test-literal struct dependencies for prompts, validation and cache keys. Ambiguous literals keep all candidates. Unresolved dependencies keep the full environment. Linking retains all program types. The backend lock can also pin a separate proof digest under the artifact shard's `proofs/<digest>.json`. This record binds the canonical IR, contract, block definition, artifact reference, semantics and IR versions, verifier configuration (including Z3 executable fingerprint and timeout), and harness success. Format 2 binds only the block’s own contract for call-free scalar IR. Cache inspection accepts only the current definition digest and proof format.
 - Verified builds bypass bundled blocks and ordinary cache entries for contracted targets. Cache hits require the exact current evidence, a successful type check and identical regenerated backend files. Standalone flow verification also replays matching IR proofs with Z3 before removing assumptions. Missing, corrupt or stale evidence leaves the block assumed. No provider or Go tool runs during replay. The trust boundary includes lowering, Go compilation and runtime behavior.
 
 ## Induction and explicit proofs (V3)
@@ -226,4 +246,4 @@ The most useful mental shortcuts for agents working here are:
 - If a change affects execution semantics, inspect both `FlowNormalizer.scala` and the selected backend linker/generator path, not just the parser.
 - If a change affects generation behavior, check prompt construction, prompt interpolation, crystallization middleware, cache digests, and stdlib bundling.
 - If a change affects builtins or effects, inspect the backend runtime library, linker integration, and `.fz` parsing.
-- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `verify`, `report`, `test`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.
+- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `snapshot`, `impact`, `verify`, `report`, `test`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.

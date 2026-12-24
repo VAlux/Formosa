@@ -4,10 +4,9 @@ import _root_.lang.{ImportResolver, ImportSource}
 import _root_.lang.backend.GeneratedArtifact
 import _root_.lang.model.flow.Flow.StructDef
 import _root_.lang.model.{Block, BlockDef, BlockState}
-import logging.Logger
 import shared.Resources
 
-import scala.util.Try
+import versioning.cas.BlockDigests
 
 object GoStdlibBundle:
   val CurrentAbiVersion = 3
@@ -17,10 +16,10 @@ object GoStdlibBundle:
 
   private lazy val bundledBlocks: Map[String, BundledBlockEntry] =
     val manifestText =
-      Resources.load(bundledManifestResource).getOrElse("""{"backendId":"go","abiVersion":3,"blocks":[]}""")
+      Resources.load(bundledManifestResource).getOrElse(sys.error("Missing Go stdlib manifest"))
     val manifestJson = ujson.read(manifestText)
-    val manifestBackend = manifestJson.obj.get("backendId").map(_.str).getOrElse("go")
-    val abiVersion = manifestJson.obj.get("abiVersion").map(_.num.toInt).getOrElse(0)
+    val manifestBackend = manifestJson("backendId").str
+    val abiVersion = manifestJson("abiVersion").num.toInt
     if manifestBackend != backendId.value then
       throw RuntimeException(s"Bundled stdlib backend '$manifestBackend' does not match '${backendId.value}'")
     if abiVersion != CurrentAbiVersion then
@@ -28,48 +27,27 @@ object GoStdlibBundle:
         s"Bundled Go stdlib artifact ABI version $abiVersion does not match runtime version $CurrentAbiVersion"
       )
 
-    manifestJson("blocks").arr.map { block =>
-      val entry = BundledBlockEntry(
-        name = block("name").str,
-        signature = block.obj.get("signature").map(_.str),
-        module = block.obj.get("module").map(_.str),
-        resource = block("resource").str
-      )
-      entry.name -> entry
+    val entries = manifestJson("blocks").arr.toList
+    val modules = entries.map(_("module").str).distinct.map { path =>
+      val program = ImportResolver.load(ImportSource.fromStdlib(path))
+        .fold(errors => sys.error(errors.diagnostics.map(_.message).mkString("\n")), identity)
+      path -> program
+    }.toMap
+    entries.map { entry =>
+      val name = entry("name").str
+      val program = modules(entry("module").str)
+      val block = program.blocks.find(_.name == name).getOrElse(sys.error(s"Missing bundled declaration '$name'"))
+      name -> BundledBlockEntry(BlockDigests.defDigest(block, program.structs, GoBackend), entry("resource").str)
     }.toMap
 
   def tryLoadBlock(blockDef: BlockDef, structs: List[StructDef] = Nil): Option[Block] =
-    bundledBlocks.get(blockDef.name).flatMap { entry =>
-      val moduleStructs = entry.module.flatMap(moduleStructDefs).getOrElse(structs)
-      val runtimeSignature = GoBackend.blockSignaturePayload(blockDef, moduleStructs)
-      val bundledSignature = entry.module.flatMap(moduleSignature(_, blockDef.name)).orElse(entry.signature)
+    for
+      entry <- bundledBlocks.get(blockDef.name)
+      if entry.digest == BlockDigests.defDigest(blockDef, structs, GoBackend)
+      source <- Resources.load(entry.resource)
+    yield Block(
+      blockDef.copy(state = BlockState.Crystallized),
+      GeneratedArtifact.single(backendId, s"${FormosaGoTypeMapping.sanitizeName(blockDef.name)}.go", source)
+    )
 
-      if !bundledSignature.contains(runtimeSignature) then None
-      else
-        Resources.load(entry.resource).map { source =>
-          Logger.info("stdlib", s"using bundled Go stdlib artifact for '${blockDef.name}'")
-          Block(
-            blockDef.copy(state = BlockState.Crystallized),
-            GeneratedArtifact.single(backendId, s"${FormosaGoTypeMapping.sanitizeName(blockDef.name)}.go", source)
-          )
-        }
-    }
-
-  private def moduleSignature(modulePath: String, blockName: String): Option[String] =
-    Try(ImportResolver.load(ImportSource.fromStdlib(modulePath))).toOption.flatMap { program =>
-      program.toOption.flatMap { loaded =>
-        loaded.blocks
-          .find(_.name == blockName)
-          .map(blockDef => GoBackend.blockSignaturePayload(blockDef, loaded.structs))
-      }
-    }
-
-  private def moduleStructDefs(modulePath: String): Option[List[StructDef]] =
-    Try(ImportResolver.load(ImportSource.fromStdlib(modulePath))).toOption.flatMap(_.toOption.map(_.structs))
-
-  private case class BundledBlockEntry(
-      name: String,
-      signature: Option[String],
-      module: Option[String],
-      resource: String
-  )
+  private case class BundledBlockEntry(digest: String, resource: String)

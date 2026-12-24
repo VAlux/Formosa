@@ -1,5 +1,6 @@
 import http.TokenUsage
 import lang.Port
+import lang.backend.GeneratedArtifact
 import lang.compiler.{CrystallizationBlockOrigin, CrystallizationBlockReport, CrystallizationLlmStats}
 import lang.model.{Block, BlockDef, EffectSet, FormosaType}
 import testsupport.TestSupport.DummyBackend
@@ -19,13 +20,13 @@ class BlockStorageSuite extends munit.FunSuite:
         tests = Nil,
         inferredEffects = EffectSet.empty
       ),
-      goSource =
+      artifact = GeneratedArtifact.single(DummyBackend.id, "block.go",
         s"""package main
            |
            |func $name(x int32) int32 {
            |  return x + 1
            |}
-           |""".stripMargin
+           |""".stripMargin)
     )
 
   test("stores llm usage in metadata and history"):

@@ -26,42 +26,45 @@ object ProgramTrace:
           )
         )
       case Some(mainFlow) =>
-        val allFlowDefs = program.orderedFlows
-          .filterNot(_.name.equalsIgnoreCase("Main"))
-          .map(flow => flow.name -> flow)
-          .toMap
+        val trace = fromRoots(program, List(mainFlow))
+        Right(trace.copy(flows = trace.flows - mainFlow.name))
 
-        val blockDefs = program.blocks.map(block => block.name -> block).toMap
-        val builtinDefs = program.builtins.map(builtin => builtin.name -> builtin).toMap
+  /** Shared by application reachability and verification of library contracts. Includes the roots. */
+  private[lang] def fromRoots(program: ProgramDef, roots: List[OrderedFlow]): ProgramTrace =
+    val allFlowDefs = program.orderedFlows
+      .filterNot(_.name.equalsIgnoreCase("Main"))
+      .map(flow => flow.name -> flow)
+      .toMap
 
-        val seenFlows = mutable.LinkedHashMap.empty[String, OrderedFlow]
-        val queue = mutable.Queue.from(OrderedFlow.getCalleeNames(mainFlow).flatMap(allFlowDefs.get))
+    val blockDefs = program.blocks.map(block => block.name -> block).toMap
+    val builtinDefs = program.builtins.map(builtin => builtin.name -> builtin).toMap
 
-        while queue.nonEmpty do
-          val flow = queue.dequeue()
-          if !seenFlows.contains(flow.name) then
-            seenFlows += (flow.name -> flow)
-            OrderedFlow
-              .getCalleeNames(flow)
-              .flatMap(allFlowDefs.get)
-              .filterNot(next => seenFlows.contains(next.name))
-              .foreach(queue.enqueue)
+    val seenFlows = mutable.LinkedHashMap.empty[String, OrderedFlow]
+    val queue = mutable.Queue.from(roots)
 
-        val reachableCallees =
-          OrderedFlow.getCalleeNames(mainFlow) ++ seenFlows.values.flatMap(OrderedFlow.getCalleeNames)
+    while queue.nonEmpty do
+      val flow = queue.dequeue()
+      if !seenFlows.contains(flow.name) then
+        seenFlows += (flow.name -> flow)
+        OrderedFlow
+          .getCalleeNames(flow)
+          .flatMap(allFlowDefs.get)
+          .filterNot(next => seenFlows.contains(next.name))
+          .foreach(queue.enqueue)
 
-        val reachableBlocks = expandStaticAssetReferences(
-          seeds = reachableCallees.flatMap(blockDefs.get),
-          blockDefs = blockDefs
-        )
+    val reachableCallees =
+      seenFlows.values.flatMap(OrderedFlow.getCalleeNames).toSet
 
-        Right(
-          ProgramTrace(
-            blocks = reachableBlocks.map(block => block.name -> block).toMap,
-            builtins = reachableCallees.flatMap(name => builtinDefs.get(name).map(name -> _)).toMap,
-            flows = seenFlows.toMap
-          )
-        )
+    val reachableBlocks = expandStaticAssetReferences(
+      seeds = reachableCallees.flatMap(blockDefs.get),
+      blockDefs = blockDefs
+    )
+
+    ProgramTrace(
+      blocks = reachableBlocks.map(block => block.name -> block).toMap,
+      builtins = reachableCallees.flatMap(name => builtinDefs.get(name).map(name -> _)).toMap,
+      flows = seenFlows.toMap
+    )
 
   /** Expands the seed set of block defs (those directly called from a reachable flow) with the transitive closure of
     * `${name()}` references appearing inside `StaticAsset` bodies. Asset blocks that are only referenced via inline

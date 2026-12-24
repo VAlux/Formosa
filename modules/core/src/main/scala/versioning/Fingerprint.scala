@@ -1,0 +1,29 @@
+package versioning
+
+import lang.SourceRef
+import lang.model.FormosaType
+import lang.model.flow.{FlowExpr, FlowLiteral}
+import lang.model.test.TestStmt
+import ujson.{Arr, Str, Value}
+import java.nio.charset.StandardCharsets.UTF_8
+import java.security.MessageDigest
+
+object Fingerprint:
+  def digest(text: String): String =
+    java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(UTF_8)))
+
+  def hash(value: Any): String = digest(canonical(value).render())
+
+  /** Encode the syntax tree structurally. Generated IDs and positions cannot change its meaning. Enum membership is
+    * tracked on the type node, independently of each use of a variant.
+    */
+  def canonical(value: Any): Value = value match
+    case _: SourceRef                             => ujson.Null
+    case t: FormosaType                           => Str(t.render)
+    case FlowExpr.Call(_, name, args)             => Arr("Call", name, canonical(args))
+    case TestStmt.Expect(assertion, _)            => Arr("Expect", canonical(assertion))
+    case FlowLiteral.Pattern(name, membership, _) => Arr("Pattern", name, membership)
+    case xs: Set[?]                               => Arr.from(xs.iterator.map(canonical).toList.sortBy(_.render()))
+    case xs: Iterable[?]                          => Arr.from(xs.iterator.map(canonical))
+    case p: Product                               => Arr(p.productPrefix, Arr.from(p.productIterator.map(canonical)))
+    case other                                    => Str(other.toString)

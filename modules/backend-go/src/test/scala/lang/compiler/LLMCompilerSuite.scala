@@ -75,7 +75,7 @@ class LLMCompilerSuite extends munit.FunSuite:
     val compiler = new LLMCompiler(client)
     val generated = unwrap(Await.result(Crystalliser.crystallise(blockDef, compiler), 30.seconds))
 
-    assert(generated.goSource.contains("x + 1"))
+    assert(generated.source.contains("x + 1"))
     val retryMessage = retryMessages.headOption.getOrElse(fail("expected retry prompt"))
     assert(retryMessage.contains("The previous implementation failed validation:"))
     assert(retryMessage.contains("stdout:"))
@@ -121,9 +121,9 @@ class LLMCompilerSuite extends munit.FunSuite:
     val compiler = new LLMCompiler(client)
     val generated = unwrap(Await.result(Crystalliser.crystallise(blockDef, compiler, structs = parsed.structs), 30.seconds))
 
-    assert(generated.goSource.contains("""func renderTodoShell(ids TodoDomIds) string"""))
-    assert(!generated.goSource.contains("type TodoDomIds struct"))
-    assert(!generated.goSource.contains("package main\n\npackage main"))
+    assert(generated.source.contains("""func renderTodoShell(ids TodoDomIds) string"""))
+    assert(!generated.source.contains("type TodoDomIds struct"))
+    assert(!generated.source.contains("package main\n\npackage main"))
 
   test("shared type boilerplate stripper removes repeated Go type definitions after package/import boilerplate"):
     val parsed = unwrap(Parser.parseProgramDef(
@@ -196,5 +196,5 @@ class LLMCompilerSuite extends munit.FunSuite:
     val compiler = new LLMCompiler(client)
     val generated = unwrap(Await.result(Crystalliser.crystallise(blockDef, compiler, structs = parsed.structs), 30.seconds))
 
-    assert(generated.goSource.contains("""func renderTodoShell(ids TodoDomIds) string"""))
-    assert(!generated.goSource.contains("type TodoDomIds struct"))
+    assert(generated.source.contains("""func renderTodoShell(ids TodoDomIds) string"""))
+    assert(!generated.source.contains("type TodoDomIds struct"))

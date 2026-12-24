@@ -32,6 +32,10 @@ object ImportResolver:
   // ---------------------------------------------------------------------------
 
   def load(entrySource: ImportSource): Result[ProgramDef] =
+    mergedSource(entrySource).flatMap(Parser.buildProgramDef)
+
+  /** Impact analysis can still compare declarations when semantic checking rejects an edit. */
+  private[lang] def mergedSource(entrySource: ImportSource): Result[RawProgramDef] =
     for
       src <- read(entrySource, None)
       parsed <- Parser.parseRaw(src, entrySource.displayPath)
@@ -45,8 +49,7 @@ object ImportResolver:
       }
       _ <- checkConflicts(afterImports.raw, localRaw, entrySource.displayPath)
       merged = mergeRaw(localRaw, afterImports.raw)
-      program <- Parser.buildProgramDef(merged)
-    yield program
+    yield merged
 
   /** Recursively incorporates `file` and all its transitive imports into `state`.
     *

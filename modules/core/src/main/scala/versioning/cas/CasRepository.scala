@@ -1,7 +1,6 @@
 package versioning.cas
 
 import lang.backend.{BackendId, GeneratedArtifact, GeneratedFile}
-import lang.model.flow.Flow.StructDef
 import lang.model.{Block, BlockDef}
 import lang.verification.Inspection
 import logging.Logger
@@ -11,7 +10,6 @@ import java.nio.file.{FileAlreadyExistsException, Files, Path, StandardCopyOptio
 import java.security.MessageDigest
 import java.time.Instant
 import scala.io.Source
-import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import scala.util.control.NonFatal
 
@@ -70,49 +68,72 @@ class CasRepository(private val root: Path):
     proofId.foreach(id => json(blockId)("proof") = id)
     Files.writeString(lockPath, json.render(2))
 
-  /** Resolve the artifact and proof from the same pin. Missing, stale or corrupt records are cache misses. */
-  private[cas] def verifiedEntry(
-      backendId: String,
-      blockId: String,
-      definitionHash: => String
-  ): Option[(GeneratedArtifact, ujson.Value)] =
-    inspectVerifiedEntry(backendId, blockId, definitionHash).toOption
+  private final case class Pin(ref: String, definition: String, proof: Option[String]):
+    def directory(backendId: String): Path = shardDir(backendId, ref.stripPrefix("sha256:"))
 
-  private[cas] def inspectVerifiedEntry(
-      backendId: String,
-      blockId: String,
-      definitionHash: => String,
-      definition: Option[BlockDef] = None
-  ): Inspection[(GeneratedArtifact, ujson.Value)] =
+  private def readPin(backendId: String, blockId: String): Inspection[Pin] =
     import Inspection.*
     try
       val path = lock(backendId)
-      if Files.notExists(path) then return Missing("No cache lock")
-      val pin = ujson.read(Files.readString(path)).obj.get(blockId) match
-        case None        => return Missing("No pinned artifact")
-        case Some(value) => value
-      if pin.strOpt.isDefined then return Missing("Legacy implementation has no proof record")
-      val ref = pin("ref").str
-      if !ref.matches("sha256:[0-9a-f]{64}") then return Corrupt("Invalid artifact reference")
-      if !pin.obj.contains("proof") then
-        return Missing("Cached implementation has no proof record")
-      val id = pin("proof").str
-      if !id.matches("[0-9a-f]{64}") then return Corrupt("Invalid proof reference")
-      if pin("defHash").str != definitionHash then return Stale("Block definition or signature changed")
-      val dir = shardDir(backendId, ref.stripPrefix("sha256:"))
-      val proofPath = dir.resolve("proofs").resolve(s"$id.json")
-      if Files.notExists(proofPath) then return Missing("Pinned proof record is missing")
-      val bytes = Files.readAllBytes(proofPath)
-      if sha256Hex(bytes) != id then return Corrupt("Proof digest mismatch")
-      val record = ujson.read(bytes)
-      if record("artifact").str != ref then return Corrupt("Proof references a different artifact")
-      val artifact = readArtifact(dir)
-      if definition.exists(b => sha256Hex(Block(b, artifact)) != ref.stripPrefix("sha256:")) then
-        Corrupt("Artifact digest mismatch")
-      else Matching(artifact -> record("evidence"))
-    catch
-      case _: java.nio.file.NoSuchFileException => Missing("Pinned artifact or proof file is missing")
-      case NonFatal(_) => Corrupt("Could not read or decode the cache lock, proof or artifact")
+      if Files.notExists(path) then Missing("No cache lock")
+      else ujson.read(Files.readString(path)).obj.get(blockId) match
+        case None => Missing("No pinned artifact")
+        case Some(value) =>
+          val pin = Pin(value("ref").str, value("defHash").str, value.obj.get("proof").map(_.str))
+          if !pin.ref.matches("sha256:[0-9a-f]{64}") || !pin.definition.matches("[0-9a-f]{64}") then
+            Corrupt("Invalid cache pin")
+          else Matching(pin)
+    catch case NonFatal(_) => Corrupt("Could not read cache pin")
+
+  def references(backendId: String, blockId: String): (Option[String], Option[String]) =
+    val pin = readPin(backendId, blockId).toOption
+    (pin.map(_.ref), pin.flatMap(_.proof))
+
+  /** All consumers use the same definition, backend and file integrity checks. */
+  private def inspectPinned(
+      backendId: String, definition: BlockDef, hash: => String
+  ): Inspection[(Pin, GeneratedArtifact)] =
+    import Inspection.*
+    readPin(backendId, definition.name).flatMap { pin =>
+      if pin.definition != hash then Stale("Block definition or generation inputs changed")
+      else
+        try
+          val artifact = readArtifact(pin.directory(backendId))
+          if artifact.backendId.value != backendId || !artifact.files.exists(_.path == artifact.primaryPath) ||
+              "sha256:" + sha256Hex(Block(definition, artifact)) != pin.ref then
+            Corrupt("Artifact digest mismatch")
+          else Matching(pin -> artifact)
+        catch
+          case _: java.nio.file.NoSuchFileException => Missing("Pinned artifact is missing")
+          case NonFatal(_) => Corrupt("Could not read pinned artifact")
+    }
+
+  private[cas] def inspectArtifact(
+      backendId: String, definition: BlockDef, hash: => String
+  ): Inspection[GeneratedArtifact] =
+    inspectPinned(backendId, definition, hash).flatMap((_, artifact) => Inspection.Matching(artifact))
+
+  private[cas] def inspectVerifiedEntry(
+      backendId: String, definition: BlockDef, hash: => String
+  ): Inspection[(GeneratedArtifact, ujson.Value)] =
+    import Inspection.*
+    inspectPinned(backendId, definition, hash).flatMap { (pin, artifact) =>
+      pin.proof match
+        case None => Missing("Cached implementation has no proof record")
+        case Some(id) if !id.matches("[0-9a-f]{64}") => Corrupt("Invalid proof reference")
+        case Some(id) =>
+          try
+            val bytes = Files.readAllBytes(pin.directory(backendId).resolve("proofs").resolve(s"$id.json"))
+            if sha256Hex(bytes) != id then Corrupt("Proof digest mismatch")
+            else
+              val record = ujson.read(bytes)
+              if record("artifact").str != pin.ref || record("evidence")("definition").str != pin.definition then
+                Corrupt("Proof differs from the pinned implementation")
+              else Matching(artifact -> record("evidence"))
+          catch
+            case _: java.nio.file.NoSuchFileException => Missing("Pinned proof record is missing")
+            case NonFatal(_) => Corrupt("Could not read proof record")
+    }
 
   private def appendHistory(backendId: String, blockId: String, ref: String, s: Snapshot): Unit =
     val artifactBytes = s.block.artifact.files.map(_.content.getBytes("UTF-8").length).sum
@@ -144,7 +165,7 @@ class CasRepository(private val root: Path):
   /** Hashes the full crystallized snapshot, including both the normalized definition and emitted Go source. */
   private def sha256Hex(block: Block): String =
     val md = MessageDigest.getInstance("SHA-256")
-    md.update(normalizeBlock(block.definition).getBytes("UTF-8"))
+    md.update(BlockDigests.normalizeBlock(block.definition).render().getBytes("UTF-8"))
     block.artifact.files.sortBy(_.path).foreach { file =>
       md.update(file.path.getBytes("UTF-8"))
       md.update(file.content.getBytes("UTF-8"))
@@ -153,14 +174,6 @@ class CasRepository(private val root: Path):
 
   private def bytesToHex(bs: Array[Byte]): String =
     bs.map(b => f"$b%02x").mkString
-
-  /** Normalizes the parsed block definition into the stable JSON payload used for digesting.
-    *
-    * Description text is taken directly from the parsed [[model.BlockDef]], so parser changes that affect which instruction
-    * lines are captured also affect cache invalidation behavior.
-    */
-  private def normalizeBlock(b: BlockDef): String =
-    BlockDigests.normalizeBlock(b)
 
   def versions(backendId: String, blockId: String): List[(String, String)] =
     Using(Source.fromFile(history(backendId).resolve(s"$blockId.log").toUri)) { file =>
@@ -172,39 +185,6 @@ class CasRepository(private val root: Path):
         }
         .toList
     }.getOrElse(List.empty)
-
-  def pinned(backendId: String, blockId: String): Option[String] =
-    pinnedEntry(backendId, blockId).map(_._1)
-
-  /** Returns `(ref, defHash)` for the pinned version, if any. Handles old lock entries that stored only a ref string
-    * (defHash will be empty).
-    */
-  def pinnedEntry(backendId: String, blockId: String): Option[(String, String)] =
-    val lockPath = lock(backendId)
-    if !Files.exists(lockPath) then None
-    else
-      ujson
-        .read(Files.readString(lockPath))
-        .obj
-        .get(blockId)
-        .map:
-          case v if v.isInstanceOf[ujson.Str] => (v.str, "")
-          case v                              => (v("ref").str, v("defHash").str)
-
-  /** Computes the digest used for cache invalidation from the parsed block definition and dependent structs. */
-  def defDigest(blockDef: BlockDef, structs: List[StructDef] = Nil, backend: lang.backend.LanguageBackend): String =
-    BlockDigests.defDigest(blockDef, structs, backend)
-
-  def loadArtifact(ref: String): GeneratedArtifact =
-    val digest = ref.stripPrefix("sha256:")
-    val candidates = Files
-      .walk(root.resolve("backends"))
-      .iterator()
-      .asScala
-      .toList
-      .filter(path => Files.isDirectory(path) && path.getFileName.toString == digest)
-    val dir = candidates.headOption.getOrElse(throw RuntimeException(s"Missing CAS artifact: $ref"))
-    readArtifact(dir)
 
   private def readArtifact(dir: Path): GeneratedArtifact =
     val manifest = ujson.read(Files.readString(dir.resolve("artifact.json")), false)

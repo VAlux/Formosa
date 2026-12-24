@@ -86,6 +86,18 @@ flow Main(n: int) -> value: int
   `value = if atZero(n) then 0 else countdown(previous(n))` in a flow named `countdown`.
   Nested loop proofs, combined recursion and loop proofs, and mutual recursion are unsupported.
 
+## Compare against a snapshot
+
+Capture a valid baseline before editing with `formosa snapshot main.fz --output baseline.json`.
+Use `formosa impact main.fz --baseline baseline.json --json` from the same project-relative root.
+Omit both file options for the per-entry baseline under `.formosa/snapshots/`. Check `complete` first.
+For partial results, fix the source diagnostic and repeat the comparison against the same snapshot.
+
+Review individual tests and follow paths to affected callers. Check `definitionChanged` separately from
+the local cache decision. A verified build can need fresh evidence while a normal build can reuse code.
+Only `--recheck` runs verification. It covers reachable guarantees or all contracted flows in a library.
+Use `--timeout` and `--proofs` with that flag. Neither command runs tests, generates code or calls a model.
+
 ## Interpret the evidence
 
 Run `formosa report main.fz --json` to inspect the program reachable from `Main`. It excludes unused
@@ -110,7 +122,7 @@ for reachable contracted blocks. Each needs scalar inputs and output and at leas
 The implementation language allows immutable bindings, arithmetic and choices, without calls or loops.
 Continue to supply tests. Uncontracted blocks still use ordinary generation.
 
-Run `verify` separately with the same timeout. Matching cached proofs are replayed. A changed contract,
+Run `verify` separately with the same timeout. Matching cached proofs are replayed. A changed block contract,
 solver or timeout can leave a block assumed. The proof covers the checked implementation representation.
 Go lowering, compilation and execution remain trusted.
 

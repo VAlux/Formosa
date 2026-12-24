@@ -61,7 +61,7 @@ object ReportRenderer:
 
   private def string(value: Option[String]): Value = value.fold[Value](ujson.Null)(Str(_))
 
-  private def source(location: Option[SourceRef]): Value = location match
+  private[entrypoint] def source(location: Option[SourceRef]): Value = location match
     case None => ujson.Null
     case Some(s) =>
       Obj("path" -> s.path, "line" -> s.line, "column" -> s.column.fold[Value](ujson.Null)(n => ujson.Num(n)))
@@ -110,7 +110,9 @@ object ReportRenderer:
     )
   )
 
-  def json(report: GuaranteeReport): String =
+  def json(report: GuaranteeReport): String = value(report).render()
+
+  private[entrypoint] def value(report: GuaranteeReport): Obj =
     val counts = Obj("reachable" -> report.callables.size)
     GuaranteeStatus.values.foreach(status => counts(id(status)) = report.summary(status))
     Obj(
@@ -131,4 +133,4 @@ object ReportRenderer:
         Obj("name" -> r.name, "satisfied" -> r.satisfied, "reason" -> string(r.reason))
       }),
       "success" -> report.success
-    ).render()
+    )

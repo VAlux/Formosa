@@ -276,6 +276,48 @@ formosa verify examples/verified-explicit.fz --proofs examples/verified-explicit
 
 For a source build use `sbt "run verify examples/verified-explicit.fz --proofs examples/verified-explicit.proof"`. See the [proof guide](modules/verifier-antt/README.md) for available terms, platform differences and the trust boundary.
 
+## Preview the impact of an edit
+
+Before editing, save the current program from the project root. Run the comparison from the same root
+after editing. A snapshot covers imports and file-backed assets.
+
+```sh
+formosa snapshot examples/flight-control-system/main.fz
+# Edit the flight policy or UI.
+formosa impact examples/flight-control-system/main.fz
+formosa impact examples/flight-control-system/main.fz --recheck
+```
+
+Adding `Boarding` to `FlightStatus` expands the input space from 36 to 49 pairs. Even before the
+match has a Boarding case, the preview can trace the edit to `canTransition`, its callers and API
+tests. Changing the text of `appHeader` reaches shared response code through `renderIndexBody`.
+See the [flight demonstration](examples/flight-control-system/verification.md#preview-changes).
+
+- **Review** follows dependencies from a change to its consumers. **Tests** lists named examples to
+  inspect or rerun. The preview never executes them.
+- **Artifacts** distinguishes a changed definition from a missing local implementation. It predicts the
+  ordinary build and, for contracted blocks, the verified build. Relinking reflects changes to reachable
+  runtime inputs. An empty local cache can require generation even with unchanged sources.
+- **Proofs** identifies affected obligations conservatively. Add `--recheck` for actual results on all
+  reachable guarantees. A library without `Main` checks its contracted flows and has no executable
+  prediction. Use `--timeout 30` or `--proofs FILE` with `--recheck` as for `report`.
+
+The cache uses one definition digest and proof format. Older application pins will miss on the next
+build. Snapshot and impact commands leave them on disk.
+
+The default baseline is per entry under `.formosa/snapshots/`. Running `snapshot` again replaces it
+atomically after successful analysis. For CI, use `formosa snapshot main.fz --output baseline.json`
+and `formosa impact main.fz --baseline baseline.json --json` with matching project-relative paths.
+Keep the snapshot as a comparison artifact. It contains names, relative locations, fingerprints and
+dependency metadata. It cannot restore source or supply proof evidence.
+
+Neither command contacts a model or runs Go. The default preview needs no solver. It reads local
+cache records without changing them. JSON schema version 1 exposes `changes`, `review`, `tests`,
+`proofs`, `artifacts`, `relink`, `verification`, `diagnostics` and `summary`. Follow each finding's
+`path` from cause to consumer. A null `verification` means no recheck ran. Check `complete` before
+using predictions. Invalid input, missing or incompatible baselines and failed or inconclusive checks
+exit with status 1. An edit that needs review can still exit successfully.
+
 ## Inspect guarantees and enforce them in CI
 
 Run `formosa report` to see which guarantees hold for the program reachable from `Main`.
@@ -363,7 +405,7 @@ Formosa checks the types, asks Z3 to prove every postcondition under the precond
 
 Each contracted block needs at least one `@ensures` and a pure signature using only `int`, `long` and `bool`. An inconclusive proof or exhausted retries stop that block from being built. Use `--verified --timeout 30` to allow 30 seconds per solver query and use the same `--timeout 30` when verifying the flow. Blocks without contracts, assets and effects keep their usual generation paths. Omitting `--verified` preserves ordinary generation and cache behavior.
 
-With matching evidence, the second command reports `Reverified block IR: clamp.` and zero block assumptions. A missing or stale record leaves the assumption visible. Edits to any resolved contract, a different Z3 executable or a different solver timeout can invalidate evidence. **The proof covers the IR.** Go lowering, compilation and the runtime remain trusted. The report makes no claim about a previously built binary.
+With matching evidence, the second command reports `Reverified block IR: clamp.` and zero block assumptions. A missing or stale record leaves the assumption visible. Edits to the block’s own contract, a different Z3 executable or a different solver timeout can invalidate evidence. **The proof covers the IR.** Go lowering, compilation and the runtime remain trusted. The report makes no claim about a previously built binary.
 
 ## Language at a glance
 

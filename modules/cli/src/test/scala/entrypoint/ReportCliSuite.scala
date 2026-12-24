@@ -1,6 +1,5 @@
 package entrypoint
 
-import lang.Block
 import lang.parser.Parser
 import testsupport.TestSupport.*
 
@@ -55,7 +54,7 @@ class ReportCliSuite extends munit.FunSuite:
       assert(text.contains("ASSUMED") && text.contains("2 tests declared, execution unconfirmed"), text)
       assertEquals(snapshot(root).size, 0)
       val program = unwrap(Parser.parseProgramDef(Path.of(clamp)))
-      storage(root).storeBlock(Block(program.blocks.head, "ordinary artifact"))
+      storage(root).storeBlock(fixture(program.blocks.head, "ordinary artifact"))
       val result = json(root, 1, clamp, "--require-proven", "Main", "--require-proven", "clamp")
       assertEquals(result("requirements").arr.map(_("satisfied").bool).toList, List(false, false))
       val block = result("callables")(1)

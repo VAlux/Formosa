@@ -23,7 +23,7 @@ object Crystalliser:
       core.crystallizationMiddlewares.onRunStarted(reachableBlocks)
 
       try
-        val proofContext = core.verifier.map(new ProofContext(programDef, _))
+        val proofContext = core.verifier.map(new ProofContext(_))
         val blockResults = reachableBlocks.map { block =>
           val proof = proofContext.filter(_ => block.contract.clauses.nonEmpty)
           crystallizeBlock(structs, block, programDef.sources, proof)(core)
@@ -92,6 +92,7 @@ object Crystalliser:
     val bundled = if proof.isDefined then None else core.stdlib.tryLoadBlock(blockDef, structs)
     bundled match
       case Some(block) =>
+        Logger.info("stdlib", s"using bundled ${core.backend.id.value} artifact for '${blockDef.name}'")
         core.crystallizationMiddlewares.onBlockFinished(blockDef, CrystallizationBlockOrigin.Bundled)
         Right(block)
       case None =>

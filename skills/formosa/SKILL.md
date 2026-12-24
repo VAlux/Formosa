@@ -42,6 +42,13 @@ one `flow Main` with scalar CLI inputs. Assign the named output in each value-pr
 Use `-> unit` for actions. Write calls in parameter order. Arithmetic and comparisons in flow expressions
 use functions like `add(a, b)` and `gt(a, b)`. Infix comparisons work in assertions and contracts.
 
+## Preview changes
+
+When a comparison is useful, save a baseline with `formosa snapshot main.fz` before editing. Keep an
+existing review baseline until the change is accepted. After editing, run `formosa impact main.fz`.
+Use `--json` for dependency paths and `--recheck` for current proof results. Inspect the
+[verification guide](references/verification.md) for cache and library behavior.
+
 ## Check the result
 
 Run commands from the project directory. Substitute the actual entry path for `main.fz`.

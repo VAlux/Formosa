@@ -1,36 +1,30 @@
 package backend.go
 
 import _root_.lang.backend.*
-import _root_.lang.compiler.{CrystallizationMiddlewareChain, LLMCompiler, Linker}
+import _root_.lang.compiler.{AssetPrompts, CrystallizationMiddlewareChain, LLMCompiler, Linker}
 import _root_.lang.model.flow.Flow.StructDef
 import _root_.lang.model.{AssetPaths, BlockDef, BlockKind, FormosaType}
 import _root_.backend.go.FormosaGoTypeMapping.sanitizeName
 import _root_.backend.go.source.GoSourceTemplateEngine
 import http.CompletionClient
 import prompt.GoGenerationPrompt
-import ujson.{Arr, Obj}
+import ujson.Obj
 
 object GoBackend extends LanguageBackend:
   override val id: BackendId = GeneratedArtifact.GoBackendId
 
+  override def generationStructs(block: BlockDef, structs: List[StructDef]): List[StructDef] =
+    _root_.lang.TypeDependencies.forBlock(block, structs)
+
   override def blockSignaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String =
-    val systemPrompt =
-      if blockDef.output.tpe == FormosaType.Unit then GoGenerationPrompt.renderSystemForEffect
-      else GoGenerationPrompt.renderSystem
-    val structsJson = Arr
-      .from(structs.map { s =>
-        Obj(
-          "name" -> s.name,
-          "fields" -> Arr.from(s.fields.map(f => Obj("n" -> f.name, "t" -> f.tpe.render)))
-        )
-      })
-    Obj(
-      "backend" -> id.value,
-      "abi" -> GoStdlibBundle.CurrentAbiVersion,
-      "system" -> systemPrompt,
-      "user" -> GoGenerationPrompt.renderUser(blockDef, structs),
-      "structs" -> structsJson
-    ).render()
+    val (systemPrompt, userPrompt) = blockDef.kind match
+      case BlockKind.Asset(contentType, _) =>
+        AssetPrompts.renderSystem(contentType) -> AssetPrompts.renderUser(blockDef, contentType, structs)
+      case _ =>
+        val system = if blockDef.output.tpe == FormosaType.Unit then GoGenerationPrompt.renderSystemForEffect
+          else GoGenerationPrompt.renderSystem
+        system -> GoGenerationPrompt.renderUser(blockDef, structs)
+    Obj("abi" -> GoStdlibBundle.CurrentAbiVersion, "system" -> systemPrompt, "user" -> userPrompt).render()
 
   override def compiler(client: CompletionClient, middlewares: CrystallizationMiddlewareChain): BlockCompiler =
     LLMCompiler(client, middlewares)

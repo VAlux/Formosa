@@ -22,7 +22,7 @@ class StdlibStringBlockSuite extends munit.FunSuite:
 
       val program = unwrap(ImportResolver.load(main))
       val blockDef = program.blocks.find(_.name == "concatString").getOrElse(fail("expected stdlib concatString block"))
-      GoStdlibBundle.tryLoadBlock(blockDef, program.structs).map(_.goSource).getOrElse(fail("expected bundled concatString"))
+      GoStdlibBundle.tryLoadBlock(blockDef, program.structs).map(_.source).getOrElse(fail("expected bundled concatString"))
     finally
       Files.deleteIfExists(main)
       Files.deleteIfExists(tempDir)

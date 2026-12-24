@@ -15,6 +15,8 @@ case class CliContext(
     bundleStdlib: BundleStdlibCliContext,
     verify: VerifyCliContext,
     report: ReportCliContext,
+    snapshot: (Path, Option[Path]) => Result[Unit],
+    impact: ImpactOptions => Result[Unit],
     installSkill: InstallSkillCliContext
 )
 
@@ -23,6 +25,9 @@ object CliContext:
   case class CrystallizeCliContext(run: (Path, Option[Int]) => Result[Unit])
   case class ParseCliContext(path: Path => Result[Unit])
   case class VerifyCliContext(run: (Path, Option[String], Int, Option[Path]) => Result[Unit])
+  case class ImpactOptions(
+      path: Path, baseline: Option[Path], json: Boolean, recheck: Boolean, timeout: Option[Int], proofs: Option[Path]
+  )
   case class ReportOptions(path: Path, timeout: Int, proofs: Option[Path], json: Boolean, required: List[String])
   case class ReportCliContext(run: ReportOptions => Result[Unit])
   case class TestCliContext(path: Path => Result[Unit])
@@ -42,6 +47,19 @@ class CLI(val context: CliContext):
     Opts.option[Int]("timeout", help = "Seconds per solver query (default 10)").withDefault(10)
 
   private val proofs = Opts.option[Path]("proofs", help = "Check named @proof terms with experimental AnTT").orNone
+
+  private val snapshotCommand = Command("snapshot", "Save a dependency baseline before editing") {
+    val output = Opts.option[Path]("output", help = "Write a portable JSON snapshot to this file").orNone
+    (file, output).mapN(context.snapshot)
+  }
+
+  private val impactCommand = Command("impact", "Preview changes since a saved snapshot offline") {
+    val baseline = Opts.option[Path]("baseline", help = "Read a specific snapshot file").orNone
+    val json = Opts.flag("json", help = "Print a versioned JSON report").orFalse
+    val recheck = Opts.flag("recheck", help = "Check current guarantees with the local verifier").orFalse
+    val timeout = Opts.option[Int]("timeout", help = "Seconds per solver query with --recheck (default 10)").orNone
+    (file, baseline, json, recheck, timeout, proofs).mapN(ImpactOptions.apply).map(context.impact)
+  }
 
   private val reportCommand: Command[Result[Unit]] =
     Command("report", "Show guarantees, assumptions and evidence for callables reachable from Main") {
@@ -89,6 +107,8 @@ class CLI(val context: CliContext):
     Opts.subcommand(parseCommand) orElse
       Opts.subcommand(verifyCommand) orElse
       Opts.subcommand(reportCommand) orElse
+      Opts.subcommand(snapshotCommand) orElse
+      Opts.subcommand(impactCommand) orElse
       Opts.subcommand(runCmd) orElse
       Opts.subcommand(crystallizeCmd) orElse
       Opts.subcommand(testCmd) orElse

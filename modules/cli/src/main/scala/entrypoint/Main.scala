@@ -7,6 +7,7 @@ import lang.backend.LanguageBackend
 import lang.*
 import lang.compiler.Crystalliser
 import lang.parser.Parser
+import lang.impact.ImpactReport
 import lang.verification.{GuaranteeReport, GuaranteeReporter, ProgramVerifier, VerificationCondition, Verifier}
 import _root_.verification.antt.AnttVerifier
 import _root_.verification.smt.Z3Verifier
@@ -44,7 +45,9 @@ object Main:
     var exit = ExitCode.SUCCESS
     var reportPath = ""
     def failure(errors: DiagnosticReport): ExitCode =
-      if args.headOption.contains("report") && args.contains("--json") then
+      if args.headOption.contains("impact") && args.contains("--json") then
+        println(ImpactRenderer.json(ImpactReport(reportPath, "", false, false, diagnostics = errors.diagnostics.toList)))
+      else if args.headOption.contains("report") && args.contains("--json") then
         val report = GuaranteeReport(reportPath, Nil, Nil, errors.diagnostics.toList, Nil)
         println(ReportRenderer.json(report))
       else Console.err.println(DiagnosticRenderer.render(errors))
@@ -75,6 +78,13 @@ object Main:
           parse(path)
         },
         verify = VerifyCliContext(verify(baseDir)),
+        snapshot = ImpactCommands.snapshot(baseDir),
+        impact = options =>
+          reportPath = options.path.toString
+          ImpactCommands.impact(baseDir, options).map { result =>
+            println(if options.json then ImpactRenderer.json(result) else ImpactRenderer.text(result))
+            if !result.success then exit = ExitCode.ERROR
+          },
         report = ReportCliContext { options =>
           reportPath = options.path.toString
           report(baseDir, options).map { result =>
@@ -109,32 +119,41 @@ object Main:
           program <- Parser.parseProgramDef(file)
           verifier <- proofFile match
             case None => Right(automatic)
-            case Some(file) if reporting =>
-              // A missing checker or unreadable proof file affects only the goals that request it.
-              val explicit = new Verifier:
-                private lazy val checker = AnttVerifier.load(file, timeoutSeconds)
-                def verify(condition: VerificationCondition) = checker.flatMap(_.verify(condition))
-              Right(Verifier.route(automatic, explicit))
+            case Some(file) if reporting => Right(reportVerifier(automatic, Some(file), timeoutSeconds))
             case Some(file) => AnttVerifier.load(file, timeoutSeconds).map(Verifier.route(automatic, _))
-          result <- run(program, verifier, storage, new ProofContext(program, automatic))
+          result <- run(program, verifier, storage, new ProofContext(automatic))
         yield result
+
+  private[entrypoint] def reportVerifier(
+      automatic: Verifier, proofs: Option[Path], timeout: Int
+  ): Verifier = proofs match
+    case None => automatic
+    case Some(file) =>
+      // A missing checker or unreadable proof file affects only the goals that request it.
+      val explicit = new Verifier:
+        private lazy val checker = AnttVerifier.load(file, timeout)
+        def verify(condition: VerificationCondition) = checker.flatMap(_.verify(condition))
+      Verifier.route(automatic, explicit)
+
+  private[entrypoint] def guarantees(
+      program: ProgramDef, options: ReportOptions, verifier: Verifier, storage: BlockStorage,
+      context: ProofContext, library: Boolean
+  ): Result[GuaranteeReport] =
+    GuaranteeReporter.collect(
+      program, options.path.toString, verifier, options.required,
+      trustedInfrastructure = List("IR lowering", "Go compiler", "runtime"),
+      inspect = block => storage.inspectEvidence(block, program.structs, context),
+      library = library
+    ).map { result =>
+      if options.proofs.isDefined && !result.callables.exists(_.properties.exists(_.explicitProof.isDefined)) then
+        val error = Diagnostic(DiagnosticDomain.verification, "No selected flow requires an explicit @proof")
+        result.copy(diagnostics = result.diagnostics :+ error)
+      else result
+    }
 
   private def report(baseDir: Path, options: ReportOptions): Result[GuaranteeReport] =
     offlineVerification(baseDir, options.path, options.timeout, options.proofs, reporting = true) {
-      (program, verifier, storage, context) =>
-        GuaranteeReporter.collect(
-          program,
-          options.path.toString,
-          verifier,
-          options.required,
-          trustedInfrastructure = List("IR lowering", "Go compiler", "runtime"),
-          inspect = block => storage.inspectEvidence(block, program.structs, context)
-        ).map { result =>
-          if options.proofs.isDefined && !result.callables.exists(_.properties.exists(_.explicitProof.isDefined)) then
-            val error = Diagnostic(DiagnosticDomain.verification, "No selected flow requires an explicit @proof")
-            result.copy(diagnostics = result.diagnostics :+ error)
-          else result
-        }
+      (program, verifier, storage, context) => guarantees(program, options, verifier, storage, context, library = false)
     }
 
   private def verify(baseDir: Path)(

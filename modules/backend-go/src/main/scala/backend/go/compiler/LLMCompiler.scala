@@ -36,6 +36,12 @@ final class LLMCompiler(
       structs: List[StructDef] = Nil,
       buildDir: Option[Path] = None
   )(using ExecutionContext): Future[Result[GeneratedArtifact]] =
+    val selected = _root_.backend.go.GoBackend.generationStructs(block, structs)
+    generateSelected(block, selected, buildDir)
+
+  private def generateSelected(block: BlockDef, structs: List[StructDef], buildDir: Option[Path])(using
+      ExecutionContext
+  ): Future[Result[GeneratedArtifact]] =
     Future {
       try
         block.kind match

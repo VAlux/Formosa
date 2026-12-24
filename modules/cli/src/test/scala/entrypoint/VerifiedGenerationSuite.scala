@@ -80,7 +80,7 @@ class VerifiedGenerationSuite extends munit.FunSuite:
       val core = Core(client, 60, false, GoBackend, Some(engine), root)
       val storage = core.blockStorage
       // An ordinary artifact must never bypass the verified generator.
-      storage.storeBlock(lang.Block(block, "unverified"))
+      storage.storeBlock(ReportFixtures.fixture(block, "unverified"))
       val report = unwrap(Crystalliser.crystallize(core)(program))
       assertEquals(report.blocks.head.attempts, 4)
       val prompts = client.requests.map(_.last.content)
@@ -95,7 +95,7 @@ class VerifiedGenerationSuite extends munit.FunSuite:
       assertEquals(client.requests.size, 4)
 
       def cached(p: ProgramDef, verifier: ConfiguredVerifier = engine) =
-        storage.tryLoadVerified(p.blocks.head, p.structs, new ProofContext(p, verifier))
+        storage.tryLoadVerified(p.blocks.head, p.structs, new ProofContext(verifier))
       def verify(p: ProgramDef) =
         unwrap(ProgramVerifier.verify(p, engine, Some("Main"), _ => cached(p).flatMap(_.artifact.implementation)))
       val proof = verify(program)
@@ -119,7 +119,7 @@ class VerifiedGenerationSuite extends munit.FunSuite:
       assert(cached(parse(spec.replace("result >= 0", " ( result  >=  0 )"))).nonEmpty)
       assert(cached(parse(spec.replace("minimum of zero", "minimum of 0"))).isEmpty)
       assert(cached(parse(spec.replace("4) == 4", "4) == 5"))).isEmpty)
-      assert(cached(parse(spec.replace("y = adjust", "@ensures result < 100\n  y = adjust"))).isEmpty)
+      assert(cached(parse(spec.replace("y = adjust", "@ensures result < 100\n  y = adjust"))).nonEmpty)
       assert(cached(program, new Z3Verifier(11)).isEmpty)
       val loaded = cached(program).get
       val ir = loaded.artifact.implementation.get
