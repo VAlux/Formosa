@@ -13,7 +13,7 @@ For `.fz` syntax highlighting, see [Zed and Neovim setup](editors/README.md).
 
 ## Install on Apple Silicon
 
-The macOS arm64 package includes the native compiler, a private Go SDK and Z3. You can run the quickstart and verify flows without installing additional tools or setting up a model.
+The macOS arm64 package requires macOS 13.3 or later. It includes the native compiler, a private Go SDK and Z3. You can run the quickstart and verify flows without installing additional tools or setting up a model.
 
 ```sh
 curl -fsSL https://github.com/VAlux/Formosa/releases/latest/download/install.sh | sh

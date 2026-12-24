@@ -19,6 +19,19 @@ grep -q 'SHA-256 verification failed' "$work/z3.log"
 test ! -e "$work/z3/bin/z3"
 cd "$work/project"
 
+# Older systems must be rejected before anything is installed.
+mkdir "$work/old-macos"
+printf '#!/bin/sh\necho "$FAKE_MACOS"\n' > "$work/old-macos/sw_vers"
+chmod +x "$work/old-macos/sw_vers"
+for version in 12.7.6 13.2.1; do
+  if FAKE_MACOS=$version PATH="$work/old-macos:$PATH" sh "$dist/install.sh" "file://${dist// /%20}" > "$work/old.log" 2>&1; then
+    echo "Installed on unsupported macOS $version" >&2
+    exit 1
+  fi
+  grep -Fq "requires macOS 13.3 or later. This Mac runs macOS $version." "$work/old.log"
+done
+test ! -e "$HOME/.local"
+
 # A bad download must never become the active compiler.
 cp "$dist"/*.sha256 "$work/bad/"
 for checksum in "$work/bad/"*.sha256; do
@@ -33,6 +46,12 @@ test ! -L "$HOME/.local/bin/formosa"
 
 sh "$dist/install.sh" "file://${dist// /%20}"
 compiler=$(readlink "$HOME/.local/bin/formosa")
+# Every bundled executable must run on the oldest macOS the installer accepts.
+for binary in "$compiler" "${compiler%/bin/formosa}"/toolchains/{z3/bin/z3,go/bin/go,go/bin/gofmt}; do
+  otool -l "$binary" | awk -v file="$binary" '
+    $1 == "minos" { found = 1; split($2, v, "."); if (v[1] > 13 || (v[1] == 13 && v[2] > 3)) bad = $2 }
+    END { if (!found || bad) { print file " needs macOS " (bad ? bad : "unknown") > "/dev/stderr"; exit 1 } }'
+done
 sh "$dist/install.sh" "file://${dist// /%20}"
 test "$(readlink "$HOME/.local/bin/formosa")" = "$compiler"
 

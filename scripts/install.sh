@@ -13,6 +13,13 @@ install_formosa() {
     *) echo "Formosa currently ships for Apple Silicon Macs only. Use a native arm64 shell." >&2; exit 1 ;;
   esac
 
+  # Keep in sync with the deployment target in build.sbt.
+  macos=$(sw_vers -productVersion)
+  if ! printf '%s\n' "$macos" | awk -F. '{ exit !($1 > 13 || ($1 == 13 && $2 >= 3)) }'; then
+    echo "Formosa requires macOS 13.3 or later. This Mac runs macOS $macos." >&2
+    exit 1
+  fi
+
   base=${1:-https://github.com/VAlux/Formosa/releases/latest/download}
   archive=formosa-$target.tar.gz
   root="$HOME/.local/share/formosa"

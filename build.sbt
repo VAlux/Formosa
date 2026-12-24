@@ -49,7 +49,7 @@ lazy val cli = project
   .settings(commonSettings)
   .settings(
     name := "Formosa",
-    version := "0.0.1.0",
+    version := "0.0.1.1",
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value,
     Compile / unmanagedResourceDirectories += (ThisBuild / baseDirectory).value / "skills",
     libraryDependencies += "com.monovore" %% "decline" % "2.6.2",
@@ -63,6 +63,8 @@ lazy val cli = project
     nativeImageOutput := baseDirectory.value / "target" / "formosa",
     nativeImageOptions ++= Seq(
       "--no-fallback",
+      // Match the oldest macOS supported by the bundled Z3. Otherwise the linker targets the build host's version.
+      "-H:NativeLinkerOption=-mmacosx-version-min=13.3",
       "-H:+ReportExceptionStackTraces",
       "--enable-url-protocols=http,https",
       "-H:+UnlockExperimentalVMOptions",

@@ -17,6 +17,8 @@ sbt test
 
 The solver preparation script downloads the [Z3 5.5.0 Apple Silicon release](https://github.com/Z3Prover/z3/releases/tag/z3-5.5.0), checks its pinned SHA-256 digest and caches the archive in `target/`. Packaging repeats the digest check and extracts only `bin/z3` and `LICENSE.txt` into `toolchains/z3/`. For offline packaging set `FORMOSA_Z3_ARCHIVE` to the absolute path of the same release ZIP. The runtime override `FORMOSA_Z3_PATH` cannot change which solver gets packaged.
 
+The package supports macOS 13.3 and later, the minimum for the pinned Z3 build. The deployment target is set in `build.sbt` and checked by `install.sh` and `test-native.sh`. Update all three together.
+
 To update Z3, set the version, asset name and upstream digest in [prepare-z3.sh](prepare-z3.sh). Confirm that the executable needs only system libraries and run the native smoke test on the target architecture.
 
 The native build produces `modules/cli/target/formosa`. To refresh the committed GraalVM metadata after changing resource loading or reflection, omit `--skip-agent`. Review the generated changes under `modules/cli/src/main/resources/META-INF/native-image/`.

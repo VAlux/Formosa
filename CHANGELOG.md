@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.0.1.1 — 2026-12-24
+
+- Support macOS 13.3 and later. The `v0.0.1.0` compiler targeted macOS 15
+- Stop the installer with a clear message on older macOS versions
+
 ## v0.0.1.0 — 2026-12-24
 
 The first published package. Versions use four numeric parts.
