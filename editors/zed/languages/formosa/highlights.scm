@@ -1,6 +1,6 @@
 (identifier) @variable
 ["const" "enum" "struct" "block" "effect" "builtin" "flow" "static" "asset" "as"
- "var" "while" "if" "then" "else" "match" "case" "default" "loop"
+ "var" "while" "for" "if" "then" "else" "match" "case" "default" "loop"
  "do" "yield" "recur" "with" "expect" (test_keyword)] @keyword
 
 ["@import" "@asset" "@derives" "@effects" "@content-type" "@path"
@@ -34,4 +34,4 @@
 "unit" @constant.builtin
 (comment) @comment
 ["->" "=" ":=" "==" "!=" "<" "<=" ">" ">=" "+" "-" "*" "/" "%"
- "in" "and" "or" "not" "implies"] @operator
+ ".." "in" "and" "or" "not" "implies"] @operator
