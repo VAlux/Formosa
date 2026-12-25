@@ -1,5 +1,5 @@
 (identifier) @variable
-["enum" "struct" "block" "effect" "builtin" "flow" "static" "asset" "as"
+["const" "enum" "struct" "block" "effect" "builtin" "flow" "static" "asset" "as"
  "var" "while" "if" "then" "else" "match" "case" "default" "loop"
  "do" "yield" "recur" "with" "expect" (test_keyword)] @keyword
 
@@ -16,6 +16,7 @@
 (field_value (identifier) @property)
 (access property: (identifier) @property)
 (enum_declaration name: (identifier) @type)
+(constant_declaration name: (identifier) @constant)
 (variant (identifier) @constant)
 (case_clause (identifier) @constant)
 (struct_declaration (identifier) @type)

@@ -47,3 +47,9 @@ flow ready(state: State) -> ok: bool
   ok = state in {Ready}
   //         ^ operator
   //             ^ constant
+
+const Limit = 40
+// <- keyword
+//    ^ constant
+//          ^ operator
+//            ^ number

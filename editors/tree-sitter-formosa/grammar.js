@@ -18,13 +18,15 @@ module.exports = grammar({
   rules: {
     source_file: $ => repeat(choice(
       $._newline, $._comment_line, $.import_statement, $.asset_import,
-      $.enum_declaration, $.struct_declaration, $.block_declaration, $.flow_declaration, $.static_asset,
+      $.constant_declaration, $.enum_declaration, $.struct_declaration, $.block_declaration, $.flow_declaration, $.static_asset,
     )),
     comment: _ => /\/\/[^\r\n]*/,
     _comment_line: $ => line($, $.comment),
     import_statement: $ => line($, seq('@import', $.path)),
     asset_import: $ => line($, seq('@asset', $.path, 'as', field('name', $.identifier), optional($.parameters))),
     path: _ => /[^ \t\r\n]+/,
+    constant_declaration: $ => line($, seq('const', field('name', $.identifier), '=',
+      choice(seq(optional('-'), $.number), $.string, $.boolean))),
     enum_declaration: $ => seq('enum', field('name', $.identifier), $._newline,
       suite($, choice($._comment_line, line($, $.variant)))),
     variant: $ => $.identifier,

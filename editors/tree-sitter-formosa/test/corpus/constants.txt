@@ -1,0 +1,38 @@
+==================
+Constant declarations
+==================
+
+const Limit = 28000
+const Low = -2.5
+// A label
+const Name = "pong"
+const Debug = false
+
+flow Main() -> const: int
+  const = Limit
+
+---
+
+(source_file
+  (constant_declaration
+    (identifier)
+    (number))
+  (constant_declaration
+    (identifier)
+    (number))
+  (comment)
+  (constant_declaration
+    (identifier)
+    (string))
+  (constant_declaration
+    (identifier)
+    (boolean))
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters)
+      (identifier)
+      (primitive_type))
+    (assignment
+      (identifier)
+      (identifier))))
