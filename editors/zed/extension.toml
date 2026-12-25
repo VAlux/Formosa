@@ -9,5 +9,5 @@ repository = "https://github.com/VAlux/Formosa"
 
 [grammars.formosa]
 repository = "https://github.com/VAlux/Formosa"
-rev = "782f8f2502fc46d31cee76ec78174350e77a1c2b"
+rev = "9f1e0b1a8309f12af1170972647c163851719e15"
 path = "editors/tree-sitter-formosa"
