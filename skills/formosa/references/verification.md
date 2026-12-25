@@ -116,6 +116,9 @@ Save the complete directory with the report. To restore on a clean machine, use
 `formosa export rules.fz --from saved-policy --out service/policy` and repeat the report.
 These commands require no model access.
 
+You can also write the scalar IR yourself. `formosa implement main.fz clamp=clamp.ir --verified` proves the contract, runs
+the tests and stores the block. A wrong file reports a counterexample. Go stored without `--verified` stays an assumption.
+
 ## Interpret the evidence
 
 Run `formosa report main.fz --json` to inspect the program reachable from `Main`. It excludes unused

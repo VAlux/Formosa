@@ -11,6 +11,7 @@ case class CliContext(
     runFile: RunFileCliContext,
     crystallize: CrystallizeCliContext,
     build: Path => Result[Unit],
+    implement: ImplementOptions => Result[Unit],
     parse: ParseCliContext,
     test: TestCliContext,
     bundleStdlib: BundleStdlibCliContext,
@@ -25,6 +26,7 @@ case class CliContext(
 object CliContext:
   case class RunFileCliContext(run: (path: Path, flowArgs: List[String]) => Result[Unit])
   case class CrystallizeCliContext(run: (Path, Option[Int]) => Result[Unit])
+  case class ImplementOptions(path: Path, sources: List[String], verified: Boolean, timeout: Int, json: Boolean)
   case class ParseCliContext(path: Path => Result[Unit])
   case class VerifyCliContext(run: (Path, Option[String], Int, Option[Path]) => Result[Unit])
   case class ImpactOptions(
@@ -112,6 +114,14 @@ class CLI(val context: CliContext):
       file.map(context.build)
     }
 
+  private val implementCmd: Command[Result[Unit]] =
+    Command("implement", "List blocks that need code, or check and store code you wrote. Never calls a model") {
+      val sources = Opts.arguments[String](metavar = "NAME=FILE").orEmpty
+      val verified = Opts.flag("verified", help = "Read files as scalar IR and prove their contracts with Z3").orFalse
+      val json = Opts.flag("json", help = "Print a versioned JSON result").orFalse
+      (file, sources, verified, solverTimeout, json).mapN(ImplementOptions.apply).map(context.implement)
+    }
+
   private val testCmd: Command[Result[Unit]] = Command("test", "Run callable Tests suites for the given program") {
     file.map(context.test.path)
   }
@@ -142,6 +152,7 @@ class CLI(val context: CliContext):
       Opts.subcommand(runCmd) orElse
       Opts.subcommand(crystallizeCmd) orElse
       Opts.subcommand(buildCmd) orElse
+      Opts.subcommand(implementCmd) orElse
       Opts.subcommand(testCmd) orElse
       Opts.subcommand(installSkillCmd) orElse
       Opts.subcommand(bundleStdlibCmd)

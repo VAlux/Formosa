@@ -2,7 +2,7 @@ package lang.backend
 
 import lang.*
 import versioning.Fingerprint.{digest, hash}
-import versioning.cas.{BlockDigests, CasRepository, PortablePins}
+import versioning.cas.{BlockOrigin, BlockDigests, CasRepository, PortablePins}
 import ujson.{Arr, Obj, Value}
 
 import java.nio.file.{Files, LinkOption, Path, StandardCopyOption}
@@ -92,7 +92,7 @@ object PolicyExports:
         "replacement" -> replacement.fold[Value](ujson.Null) { (owner, input) =>
           Obj("owner" -> owner, "file" -> input.path)
         },
-        "declarations" -> declarations(selection),
+        "declarations" -> declarations(selection, pinned.origins),
         "release" -> ref, "files" -> release, "evidence" -> inventory(metadata),
         "receipt" -> Obj("release" -> ref, "tests" -> digest(inventory(sources.tests).render()),
           "examples" -> Arr.from(examples))
@@ -100,12 +100,12 @@ object PolicyExports:
       new PolicyBundle(request, identity, exporter, pinned, sources, metadata, lock)
   }
 
-  private def declarations(selection: PolicySelection): Obj =
+  private def declarations(selection: PolicySelection, origins: Map[String, BlockOrigin]): Obj =
     val p = selection.withTests
     val items = p.flows.map { f =>
       (f.name, "flow", f.inputs, f.output, f.contract, hash(f.statements), f.tests)
     } ++ p.blocks.map { b =>
-      (b.name, "pin", b.inputs, b.output, b.contract, hash(b.effectivePromptTemplate.canonical), b.tests)
+      (b.name, if origins.get(b.name).contains(BlockOrigin.Supplied) then BlockOrigin.Supplied.id else "pin", b.inputs, b.output, b.contract, hash(b.effectivePromptTemplate.canonical), b.tests)
     }
     val calls = items.sortBy(_._1).map { (name, origin, in, out, contract, body, tests) =>
       name -> Obj(

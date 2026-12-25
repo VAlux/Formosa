@@ -10,17 +10,31 @@ import _root_.backend.go.source.GoSourceTemplateEngine
 import lang.PromptInterpolation
 
 object GoGenerationPrompt extends FormosaPrompt:
+  /** Packages offered to models and accepted in supplied code. Changing the list makes stored blocks stale. */
+  val Imports: List[String] =
+    List("bytes", "encoding/json", "fmt", "html", "math", "os", "strconv", "strings", "time", "unicode/utf8")
+
+  private def result(block: BlockDef): String =
+    if block.output.tpe == FormosaType.Unit then "" else s" ${mapType(block.output.tpe)}"
+
+  def signature(block: BlockDef): String =
+    val params = block.inputs.map(p => s"${sanitizeName(p.name)} ${mapType(p.tpe)}").mkString(", ")
+    s"func ${sanitizeName(block.name)}($params)${result(block)}"
+
+  def functionType(block: BlockDef): String =
+    s"func(${block.inputs.map(p => mapType(p.tpe)).mkString(", ")})${result(block)}"
+
   def sanitizeName(name: String): String = FormosaGoTypeMapping.sanitizeName(name)
 
   /** System prompt for pure blocks that return a value. */
   override def renderSystem: String =
-    """|You are a compiler that translates natural-language Formosa block specifications into a single Go function.
+    s"""|You are a compiler that translates natural-language Formosa block specifications into a single Go function.
        |
        |Output contract:
        |- Return ONLY the Go function implementation. No package declaration. No import block. No main function. No markdown fences. No prose.
        |- The function signature will be provided; use it exactly as given.
        |- Target Go 1.26 and use only the Go standard library.
-       |- You may call standard-library functions from packages that are already imported by the validation harness: bytes, encoding/json, fmt, html, math, os, strconv, strings, time, unicode/utf8.
+       |- You may call standard-library functions from packages that are already imported by the validation harness: ${Imports.mkString(", ")}.
        |- Struct and fixed-size array types are pre-defined when needed. Do not emit type declarations.
        |- Formosa string maps to Go string, bytes maps to []byte, int maps to int32, long maps to int64, float maps to float32, and double maps to float64.
        |- The function must be deterministic and self-contained: no global mutable state, no I/O, and no external process/network calls.
@@ -30,13 +44,13 @@ object GoGenerationPrompt extends FormosaPrompt:
 
   /** System prompt for effect blocks whose result is expressed only through side effects. */
   def renderSystemForEffect: String =
-    """|You are a compiler that translates natural-language Formosa effect block specifications into a single Go function.
+    s"""|You are a compiler that translates natural-language Formosa effect block specifications into a single Go function.
        |
        |Output contract:
        |- Return ONLY the Go function implementation. No package declaration. No import block. No main function. No markdown fences. No prose.
        |- The function signature will be provided; use it exactly as given. The function has no return value.
        |- Target Go 1.26 and use only the Go standard library.
-       |- You may call standard-library functions from packages that are already imported by the validation harness: bytes, encoding/json, fmt, html, math, os, strconv, strings, time, unicode/utf8.
+       |- You may call standard-library functions from packages that are already imported by the validation harness: ${Imports.mkString(", ")}.
        |- Struct and fixed-size array types are pre-defined when needed. Do not emit type declarations.
        |- I/O is allowed for effect blocks through the Go standard library.
        |- Prefer simple, readable, correct Go over clever tricks.
@@ -45,11 +59,7 @@ object GoGenerationPrompt extends FormosaPrompt:
 
   /** User prompt containing the block signature, type context, description, and tests. */
   override def renderUser(block: BlockDef, structs: List[StructDef] = Nil): String =
-    val params = block.inputs.map(p => s"${sanitizeName(p.name)} ${mapType(p.tpe)}").mkString(", ")
-    val retType = mapType(block.output.tpe)
-    val sig =
-      if block.output.tpe == FormosaType.Unit then s"func ${sanitizeName(block.name)}($params)"
-      else s"func ${sanitizeName(block.name)}($params) $retType"
+    val sig = signature(block)
     val typesSection = GoSourceTemplateEngine.renderTypeDefinitions(structs, block.inputs.map(_.tpe) :+ block.output.tpe)
     val renderedDescription = PromptInterpolation.renderBlockDescription(block, structs)
 

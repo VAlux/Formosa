@@ -6,6 +6,8 @@ import lang.verification.{BlockEvidence, BlockImplementation, ConfiguredVerifier
 import logging.Logger
 import ujson.Obj
 
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption.{CREATE, WRITE}
 import java.nio.file.{FileAlreadyExistsException, Files, Path, StandardCopyOption}
 import java.security.MessageDigest
 import java.time.Instant
@@ -14,14 +16,29 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import scala.util.control.NonFatal
 
+/** Who wrote a stored implementation. This is a label for reports and never affects selection. */
+enum BlockOrigin(val id: String) derives CanEqual:
+  case Generated extends BlockOrigin("generated")
+  case Supplied extends BlockOrigin("supplied")
+
+object BlockOrigin:
+  def parse(id: String): BlockOrigin = values.find(_.id == id).getOrElse(sys.error(s"Unknown block origin '$id'"))
+
 final case class VersionRef(digest: String)
-final case class Snapshot(block: Block, metadata: BlockVersionMetadata, defHash: String, proof: Option[Obj] = None)
+final case class Snapshot(
+    block: Block,
+    metadata: BlockVersionMetadata,
+    defHash: String,
+    proof: Option[Obj] = None,
+    origin: BlockOrigin = BlockOrigin.Generated
+)
 
 /** Replay uses the exact IR checked against the export, even if cache files change after inspection. */
 final case class PortablePins(
     artifacts: Map[String, GeneratedArtifact],
     files: List[GeneratedFile],
-    proofs: Map[String, (String, BlockImplementation)]
+    proofs: Map[String, (String, BlockImplementation)],
+    origins: Map[String, BlockOrigin] = Map.empty
 ):
   def inspect(block: BlockDef, verifier: ConfiguredVerifier): BlockEvidence =
     val record = proofs.get(block.name) match
@@ -29,7 +46,7 @@ final case class PortablePins(
       case Some((id, _)) if id != ProofContext.portableId(verifier.configuration) =>
         Inspection.Stale("Verifier configuration changed")
       case Some((_, ir)) => Inspection.Matching(ir)
-    BlockEvidence(record)
+    BlockEvidence(record, origin = origins.get(block.name))
 
 /** Content-addressed storage for crystallized blocks and their definition digests.
   *
@@ -44,6 +61,17 @@ class CasRepository(private val root: Path):
   private def lock(backendId: String): Path = backendRoot(backendId).resolve("lock.json")
 
   def commit(backendId: String, blockId: String, snapshot: Snapshot): VersionRef =
+    exclusively(commitLocked(backendId, blockId, snapshot))
+
+  /** Commands and threads share one store. File locks only exclude other processes, so threads need the monitor too. */
+  private def exclusively[A](action: => A): A = CasRepository.synchronized {
+    Files.createDirectories(root)
+    Using.resource(FileChannel.open(root.resolve("store.lock"), CREATE, WRITE)) { channel =>
+      Using.resource(channel.lock())(_ => action)
+    }
+  }
+
+  private def commitLocked(backendId: String, blockId: String, snapshot: Snapshot): VersionRef =
     Files.createDirectories(cas(backendId))
     Files.createDirectories(history(backendId))
     val digest = sha256Hex(snapshot.block)
@@ -72,45 +100,80 @@ class CasRepository(private val root: Path):
       id
     }
     appendHistory(backendId, blockId, ref, snapshot)
-    pin(backendId, blockId, ref, snapshot.defHash, proofId)
+    pin(backendId, blockId, ref, snapshot.defHash, proofId, snapshot.origin)
     VersionRef(ref)
 
-  private def pin(backendId: String, blockId: String, ref: String, defHash: String, proofId: Option[String]): Unit =
+  /** Keep replaced entries by definition, so undoing an edit or switching programs finds the earlier code. */
+  private def pin(
+      backendId: String, blockId: String, ref: String, defHash: String, proofId: Option[String], origin: BlockOrigin
+  ): Unit =
     val lockPath = lock(backendId)
     Files.createDirectories(lockPath.getParent)
     val json = if Files.exists(lockPath) then ujson.read(Files.readString(lockPath)) else Obj()
-    json(blockId) = Obj("ref" -> ref, "defHash" -> defHash)
-    proofId.foreach(id => json(blockId)("proof") = id)
-    Files.writeString(lockPath, json.render(2))
+    val entry = Obj("ref" -> ref, "defHash" -> defHash, "origin" -> origin.id)
+    proofId.foreach(id => entry("proof") = id)
+    val previous = Obj()
+    json.obj.get(blockId).foreach { old =>
+      old.obj.get("previous").foreach(_.obj.foreach((hash, value) => previous(hash) = value))
+      val replaced = ujson.copy(old).obj
+      replaced.remove("previous")
+      previous(old("defHash").str) = replaced
+    }
+    previous.obj.remove(defHash)
+    if previous.obj.nonEmpty then entry("previous") = previous
+    json(blockId) = entry
+    val temp = Files.createTempFile(root, "lock-", ".tmp")
+    try
+      Files.writeString(temp, json.render(2))
+      Files.move(temp, lockPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    finally Files.deleteIfExists(temp)
 
-  private final case class Pin(ref: String, definition: String, proof: Option[String]):
+  private final case class Pin(ref: String, definition: String, proof: Option[String], origin: BlockOrigin):
     def directory(backendId: String): Path = shardDir(backendId, ref.stripPrefix("sha256:"))
 
-  private def readPin(backendId: String, blockId: String): Inspection[Pin] =
+  /** Select the entry for a definition. Without a match, return the latest entry so callers can explain it. */
+  private def readPin(backendId: String, blockId: String, hash: => Option[String] = None): Inspection[Pin] =
     import Inspection.*
     try
       val path = lock(backendId)
       if Files.notExists(path) then Missing("No cache lock")
       else ujson.read(Files.readString(path)).obj.get(blockId) match
         case None => Missing("No pinned artifact")
-        case Some(value) =>
-          val pin = Pin(value("ref").str, value("defHash").str, value.obj.get("proof").map(_.str))
+        case Some(latest) =>
+          val value = latest.obj.get("previous").fold(latest) { previous =>
+            hash.filter(_ != latest("defHash").str).flatMap(previous.obj.get).getOrElse(latest)
+          }
+          val origin = value.obj.get("origin").fold(BlockOrigin.Generated)(o => BlockOrigin.parse(o.str))
+          val pin = Pin(value("ref").str, value("defHash").str, value.obj.get("proof").map(_.str), origin)
           if !pin.ref.matches("sha256:[0-9a-f]{64}") || !pin.definition.matches("[0-9a-f]{64}") then
             Corrupt("Invalid cache pin")
           else Matching(pin)
     catch case NonFatal(_) => Corrupt("Could not read cache pin")
 
-  def references(backendId: String, blockId: String): (Option[String], Option[String]) =
-    val pin = readPin(backendId, blockId).toOption
+  def references(
+      backendId: String, blockId: String, hash: => Option[String] = None
+  ): (Option[String], Option[String]) =
+    val pin = readPin(backendId, blockId, hash).toOption
     (pin.map(_.ref), pin.flatMap(_.proof))
+
+  def origin(backendId: String, blockId: String, hash: => String): Option[BlockOrigin] =
+    lazy val expected = hash
+    readPin(backendId, blockId, Some(expected)).toOption.filter(_.definition == expected).map(_.origin)
+
+  /** The last stored source, even if its definition has changed. It is a starting point, never an implementation. */
+  def latestSource(backendId: String, blockId: String): Option[String] =
+    readPin(backendId, blockId).toOption.flatMap { pin =>
+      scala.util.Try(readArtifact(pin.directory(backendId)).primaryContent).toOption
+    }
 
   /** All consumers use the same definition, backend and file integrity checks. */
   private def inspectPinned(
       backendId: String, definition: BlockDef, hash: => String
   ): Inspection[(Pin, GeneratedArtifact)] =
     import Inspection.*
-    readPin(backendId, definition.name).flatMap { pin =>
-      if pin.definition != hash then Stale("Block definition or generation inputs changed")
+    lazy val expected = hash
+    readPin(backendId, definition.name, Some(expected)).flatMap { pin =>
+      if pin.definition != expected then Stale("Block definition or generation inputs changed")
       else
         try
           val artifact = readArtifact(pin.directory(backendId))
@@ -140,16 +203,20 @@ class CasRepository(private val root: Path):
     val prefix = s"backends/$backendId"
     val sources = List.newBuilder[GeneratedFile]
     val proofs = Map.newBuilder[String, (String, BlockImplementation)]
+    val origins = Map.newBuilder[String, BlockOrigin]
     val entries = definitions.sortBy(_._1.name).map { (block, hash) =>
       val local = inspectPinned(backendId, block, hash)
       // A corrupt pin is an integrity failure. Never hide it behind the compiler's copy.
       val supplied = Option.when(Set(EvidenceState.Missing, EvidenceState.Stale)(local.state))(block).flatMap(bundled)
       val selected = supplied.fold(local) { artifact =>
-        Inspection.Matching(Pin("sha256:" + sha256Hex(Block(block, artifact)), hash, None) -> artifact)
+        Inspection.Matching(Pin("sha256:" + sha256Hex(Block(block, artifact)), hash, None, BlockOrigin.Generated) -> artifact)
       }
       val entry = selected.flatMap { (pin, artifact) =>
         val path = root.relativize(pin.directory(backendId)).iterator.asScala.mkString("/")
         val value = Obj("ref" -> pin.ref, "defHash" -> hash)
+        // Generated pins keep the format that existing exports were saved with.
+        if pin.origin != BlockOrigin.Generated then value("origin") = pin.origin.id
+        origins += block.name -> pin.origin
         pins(block.name) = value
         sources += GeneratedFile(s"$path/artifact.json", manifest(artifact).render(2))
         artifact.files.foreach(f => sources += f.copy(path = s"$path/files/${f.path}"))
@@ -177,7 +244,7 @@ class CasRepository(private val root: Path):
     }
     lang.Result.sequence(entries).map { artifacts =>
       if artifacts.nonEmpty then sources += GeneratedFile(s"$prefix/lock.json", pins.render(2))
-      PortablePins(artifacts.toMap, sources.result(), proofs.result())
+      PortablePins(artifacts.toMap, sources.result(), proofs.result(), origins.result())
     }
 
   private[cas] def inspectVerifiedEntry(
@@ -287,3 +354,5 @@ class CasRepository(private val root: Path):
       "primaryPath" -> artifact.primaryPath,
       "files" -> ujson.Arr.from(artifact.files.map(file => Obj("path" -> file.path)))
     )
+
+object CasRepository

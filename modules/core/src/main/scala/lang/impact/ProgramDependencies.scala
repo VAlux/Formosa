@@ -159,7 +159,7 @@ object ProgramDependencies:
           case BlockKind.Function =>
             (if b.isEffect then "effect" else "block", Nil, b.effectivePromptTemplate.canonical)
         val generated = kind != "staticAsset"
-        val (artifact, proof) = if generated then storage.references(b.name) else (None, None)
+        val (artifact, proof) = if generated then storage.references(b, p.structs) else (None, None)
         val selected = if generated then backend.generationStructs(b, p.structs) else Nil
         val configuration = Option.when(proof.isDefined && b.contract.clauses.nonEmpty)(
           "verifier" -> hash(verifier.configuration)

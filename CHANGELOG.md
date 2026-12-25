@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `formosa implement`, which lists blocks that need code, then checks and stores code you or an agent wrote. It never
+  calls a model
+- Keep earlier implementations of a block, so undoing an edit doesn't need a new one
+- Keep every stored block when several Formosa commands run at the same time
+- Reject a block with the wrong Go signature even if it has no tests, and stop block tests after 60 seconds
 - Write arithmetic and comparisons in flows with `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>` and `>=`. The verifier
   understands all of them except `/` and `%`, so proofs no longer need helper blocks for arithmetic
 - Use `if condition:` with optional `else if` and `else:` as a statement. Updates with `:=` reach the code after it

@@ -15,7 +15,7 @@ Keep that file as the canonical shared context and update it when language or ru
 
 - Do not run any `crystallize` command unless the user explicitly asks for that exact command in the current turn.
   Crystallization may call configured model providers. Parsing is acceptable for verification, and so is
-  `formosa build`, which never calls a model.
+  `formosa build` and `formosa implement`, which never call a model.
 - All Scala code and tests that invoke Go tools must go through
   `modules/backend-go/src/main/scala/backend/go/compiler/GoToolchain.scala`. This covers `go build`, flow tests, block
   validation, linking, `gofmt`, and future Go tool calls. Do not spawn `go` or `gofmt` directly elsewhere.
@@ -49,6 +49,7 @@ sbt "testOnly ParserSuite"               # one focused suite
 sbt "run parse examples/flow.fz"
 sbt "run crystallize examples/flow.fz"   # only on explicit request, see Hard Rules
 sbt "run build examples/first.fz"         # links cached and bundled blocks, never calls a model
+sbt "run implement examples/flow.fz"       # lists blocks that need code, never calls a model
 sbt "run run examples/flow.fz 10 20"     # runs the already-built .formosa/build/go/main
 sbt assembly                             # fat JAR
 ./scripts/build-native.sh --skip-agent   # native binary using committed GraalVM config

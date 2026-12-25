@@ -52,7 +52,7 @@ object TestRunner extends BackendTestRunner:
                   .orElse(core.stdlib.tryLoadBlock(blockDef, program.structs))
                   .getOrElse(
                     sys.error(
-                      s"Flow test '${rootFlow.name}' reached fluid block '$blockName'. Crystallize or re-crystallize '$blockName' before running tests."
+                      s"Flow test '${rootFlow.name}' reached fluid block '$blockName'. Implement or crystallize '$blockName' before running tests."
                     )
                   )
               crystallizedBlocks += blockName -> block

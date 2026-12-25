@@ -139,43 +139,20 @@ final class LLMCompiler(
     Logger.debug("llm", s"received ${source.linesIterator.length} lines for '${block.name}':\n$source\n")
     Logger.debug("validate", s"building and running Go harness for '${block.name}'")
 
-    val harness = buildValidationHarness(block, structs)
-    val result = GoToolchain.compileAndRun(
-      List(
-        "types.go" -> GoSourceTemplateEngine.renderTypesFile(structs),
-        "block.go" -> source,
-        "harness.go" -> harness
-      ),
-      GoToolchain.DefaultGoPath
-    )
-
-    if result.success then
+    GoBlockValidator.validate(block, structs, source).left.map(_.report).map { _ =>
       if block.tests.nonEmpty then
         buildDir.foreach { dir =>
           val diagnosticsDir = dir.resolve(".diagnostics").resolve("harnesses")
           Files.createDirectories(diagnosticsDir)
           val artifact = diagnosticsDir.resolve(s"${sanitizeName(block.name)}_harness.go")
-          Files.writeString(artifact, harness)
+          Files.writeString(artifact, GoBlockValidator.harness(block, structs))
           Logger.debug("validate", s"harness written -> $artifact")
         }
-      Logger.info("validate", s"✓ all ${block.tests.size} test(s) passed for '${block.name}'")
-      Right(())
-    else Result.failure(DiagnosticDomain.compiling, LLMCompiler.renderValidationFailure(result))
-
-  private def buildValidationHarness(block: BlockDef, structs: List[StructDef]): String =
-    TestHarnessGenerator.renderCallableTests(
-      callableName = block.name,
-      tests = block.tests,
-      blockDefs = Map(block.name -> block),
-      builtinDefs = Map.empty,
-      generatedDefs = Map.empty,
-      allFlows = Map.empty,
-      structs = structs
-    )
+    }
 
   private def blockSource(functionCode: String): String =
     GoSourceTemplateEngine.renderGoFile(
-      List("bytes", "encoding/json", "fmt", "html", "math", "os", "strconv", "strings", "time", "unicode/utf8"),
+      GoGenerationPrompt.Imports,
       s"""|var (
           |  _ = bytes.Equal
           |  _ = json.Marshal

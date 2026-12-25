@@ -4,7 +4,7 @@ Today a new block needs a configured model provider, even when the person or age
 Go themselves. `formosa implement` lets the caller supply the code. Formosa checks it, records where it came from and
 uses it in every later build.
 
-**Status.** Proposed. Nothing here is implemented.
+**Status.** Implemented.
 
 **Outcome.** With no provider settings, an agent writes a program with a new block, implements the block, fixes a
 failing test from the reported values and runs the program. A clean checkout then builds the same program without
@@ -83,7 +83,9 @@ if it is unchanged. Formosa can't tell whether old code still fits a new descrip
   "results": [
     { "name": "twice", "status": "stored", "testsPassed": 2, "proof": null, "ref": "sha256:…", "warnings": [] },
     { "name": "slug", "status": "rejected", "stage": "tests",
-      "diagnostics": [{ "message": "expect slug(\"A b\") == \"a-b\"", "actual": "\"a b\"", "expected": "\"a-b\"" }] }
+      "diagnostics": [{ "message": "…", "source": { "path": "main.fz", "line": 5, "column": null } }],
+      "failedTests": [{ "test": "spaces", "expect": "expect slug(\"A b\") == \"a-b\"", "actual": "\"a b\"", "expected": "\"a-b\"" }],
+      "counterexample": null }
   ]
 }
 ```
