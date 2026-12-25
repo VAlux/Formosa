@@ -24,9 +24,10 @@
 (primitive_type) @type
 
 (test_name) @title
-[(prompt_text) (asset_text) (string) (path) (metadata_value)] @string
+[(prompt_text) (asset_text) (string) (format_string) (path) (metadata_value)] @string
 (field_value . (string) @property)
 (interpolation ["${" "}"] @punctuation.special)
+(format_value ["{" "}"] @punctuation.special)
 (asset_reference [(reference_start) "}"] @punctuation.special)
 (number) @number
 (boolean) @constant.builtin
