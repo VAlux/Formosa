@@ -105,6 +105,58 @@ class TestRunnerSuite extends munit.FunSuite:
     )
     unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
 
+  test("runs struct updates without changing the original"):
+    val file = writeTempProgram(
+      """enum Phase
+        |  Focus
+        |  Break
+        |
+        |struct Clock
+        |  left: long
+        |  phase: Phase
+        |
+        |struct Twin
+        |  left: long
+        |  phase: Phase
+        |
+        |struct Timer
+        |  clock: Clock
+        |  paused: bool
+        |
+        |flow start(left: long) -> t: Timer
+        |  t = {clock: {left: left, phase: Phase.Focus}, paused: false}
+        |
+        |flow tick(t: Timer) -> next: Timer
+        |  next = {t with clock: {t.clock with left: t.clock.left - 1, phase: Phase.Break}}
+        |
+        |  test changes nested fields only
+        |    before = start(10)
+        |    after = tick({before with paused: true})
+        |    expect after.clock.left == 9 and after.clock.phase == Phase.Break
+        |    expect after.paused
+        |    expect before == {clock: {left: 10, phase: Phase.Focus}, paused: false}
+        |
+        |flow left(t: Timer) -> out: long
+        |  clock = {t.clock with left: 7}
+        |  other = {start(4) with paused: true}
+        |  out = clock.left + other.clock.left
+        |
+        |  test finds the type without a destination
+        |    expect left(start(1)) == 11
+        |
+        |flow drain(t: Timer) -> out: Timer
+        |  var now = t
+        |  while now.clock.left > 0:
+        |    now := tick(now)
+        |    now := {now with paused: not now.paused}
+        |  out = now
+        |
+        |  test updates mutable values
+        |    expect drain(start(3)) == {clock: {left: 0, phase: Phase.Break}, paused: true}
+        |""".stripMargin
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
   test("fails when a flow test reaches a fluid block dependency"):
     val program = unwrap(Parser.parseProgramDef(
       """block add1(x: int) -> result: int

@@ -1,7 +1,7 @@
 (identifier) @variable
 ["enum" "struct" "block" "effect" "builtin" "flow" "static" "asset" "as"
  "var" "while" "if" "then" "else" "match" "case" "default" "loop"
- "do" "yield" "recur" "expect" (test_keyword)] @keyword
+ "do" "yield" "recur" "with" "expect" (test_keyword)] @keyword
 
 ["@import" "@asset" "@derives" "@effects" "@content-type" "@path"
  "@requires" "@ensures" "@invariant" "@decreases" "@proof"] @attribute

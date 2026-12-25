@@ -21,6 +21,9 @@ private[lang] object RawFlowExpr:
       extends RawFlowExpr
   final case class StructLiteral(fields: List[(String, RawFlowExpr)]) extends RawFlowExpr
 
+  /** Copy of a struct value with some fields replaced: `{timer with paused: true}`. */
+  final case class StructUpdate(base: RawFlowExpr, fields: List[(String, RawFlowExpr)]) extends RawFlowExpr
+
   /** Source array literal before contextual type inference has assigned a concrete fixed-size array type. */
   final case class ArrayLiteral(items: List[RawFlowExpr]) extends RawFlowExpr
 

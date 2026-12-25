@@ -144,6 +144,27 @@ private[parser] final class EnumResolver(
         name -> expr(v, env, definition.flatMap(_.fields.find(_.name == name)).map(_.tpe))._1
       }
       StructLiteral(resolved) -> definition.map(d => Named(d.name))
+    case StructUpdate(base, fields, source, _) =>
+      def invalid(message: String): Nothing = throw FlowTypeError(message, source)
+      val (target, tpe) = expr(base, env)
+      val definition = tpe.map {
+        case Named(id) if structs.contains(id) => structs(id)
+        case other => invalid(s"'with' updates a struct, found ${other.render}")
+      }
+      val names = fields.map(_._1)
+      names.diff(names.distinct).headOption.foreach(n => invalid(s"Field '$n' is updated more than once"))
+      val resolved = fields.map { (name, v) =>
+        val field = definition.map { d =>
+          d.fields.find(_.name == name).getOrElse(invalid(s"Struct '${d.name}' has no field '$name'"))
+        }
+        val (updated, actual) = adapt(expr(v, env, field.map(_.tpe)), field.map(_.tpe))
+        for f <- field; found <- actual if found != f.tpe do
+          invalid(s"Field '$name' has type ${f.tpe.render}, found ${found.render}${conversion(found, f.tpe)}")
+        name -> updated
+      }
+      for d <- definition; e <- expected if e != Named(d.name) do
+        invalid(s"Expected ${e.render}, but this update gives ${d.name}")
+      StructUpdate(target, resolved, source, definition) -> tpe
     case ArrayLiteral(items) =>
       val element = expected.collect { case Array(t, _) => t }
       val values = items.map(expr(_, env, element))
@@ -248,9 +269,13 @@ private[parser] final class EnumResolver(
     catch
       case error: FlowTypeError => throw error.copy(message = s"Test '${c.name}': ${error.message}")
 
-  def validateBlockTest(c: CallableTest): Unit =
-    // Enum names are the only thing this pass rewrites once literals keep their written type.
-    if new EnumResolver(domains, structs, signatures, widenLiterals = false).test(c) != c then sys.error("Enums are unsupported in generated block tests")
+  /** Literals keep their written type, so only struct updates change and existing block digests stay the same. */
+  def blockTest(c: CallableTest): CallableTest =
+    val resolved = new EnumResolver(domains, structs, signatures, widenLiterals = false).test(c)
+    lang.TypeDependencies.visit(resolved) { case _: FlowLiteral.Variant =>
+      sys.error("Enums are unsupported in generated block tests")
+    }
+    resolved
 
   def apply(flow: Flow): Flow =
     val env = flow.inputs.map(p => p.name -> p.tpe).toMap

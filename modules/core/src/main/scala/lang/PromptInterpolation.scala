@@ -131,6 +131,8 @@ object PromptInterpolation:
       fields.iterator.map { case (_, value) => findInvocationArgs(name, value) }.collectFirst { case Some(found) =>
         found
       }
+    case FlowExpr.StructUpdate(base, fields, _, _) =>
+      (base :: fields.map(_._2)).iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
     case FlowExpr.ArrayLiteral(items) =>
       items.iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
     case FlowExpr.Index(target, index) =>
@@ -185,6 +187,11 @@ object PromptInterpolation:
     case FlowExpr.StructLiteral(fields) =>
       val resolved = fields.map { case (name, value) => materializeConcreteExpr(value, env).map(name -> _) }
       Option.when(resolved.forall(_.nonEmpty))(FlowExpr.StructLiteral(resolved.flatten))
+    case FlowExpr.StructUpdate(base, updates, _, _) =>
+      for
+        case FlowExpr.StructLiteral(fields) <- materializeConcreteExpr(base, env)
+        case FlowExpr.StructLiteral(changed) <- materializeConcreteExpr(FlowExpr.StructLiteral(updates), env)
+      yield FlowExpr.StructLiteral(fields.map((name, value) => name -> changed.toMap.getOrElse(name, value)))
     case FlowExpr.ArrayLiteral(items) =>
       val resolved = items.map(materializeConcreteExpr(_, env))
       Option.when(resolved.forall(_.nonEmpty))(FlowExpr.ArrayLiteral(resolved.flatten))

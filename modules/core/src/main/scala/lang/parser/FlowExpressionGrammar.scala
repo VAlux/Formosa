@@ -97,6 +97,14 @@ private[parser] object FlowExpressionGrammar:
         ws.rep ~ "}"
     ).map(RawFlowExpr.StructLiteral.apply)
 
+  /** `with` is a keyword only here, after the updated value. */
+  private def structUpdateExpr[$: P]: P[RawFlowExpr] =
+    P(
+      "{" ~ ws.rep ~ postfixExpr ~ ws.rep(1) ~ flowKeyword("with") ~ ws.rep ~
+        structLiteralField.rep(1, sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~
+        ws.rep ~ "}"
+    ).map(RawFlowExpr.StructUpdate(_, _))
+
   /** Parses a source array literal. The concrete array type is inferred later from context or element values. */
   private def arrayLiteralExpr[$: P]: P[RawFlowExpr] =
     P(
@@ -118,6 +126,7 @@ private[parser] object FlowExpressionGrammar:
         numberLiteral.map(RawFlowExpr.Literal.apply) |
         stringLiteral.map(s => RawFlowExpr.Literal(FlowLiteral.Str(s))) |
         structLiteralExpr |
+        structUpdateExpr |
         arrayLiteralExpr |
         parenExpr |
         varExpr

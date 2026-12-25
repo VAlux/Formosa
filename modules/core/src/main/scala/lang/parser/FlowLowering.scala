@@ -21,7 +21,7 @@ private[parser] object FlowLowering:
   /** Encapsulates the per-flow lowering state (the running call-site index). */
   private final class Lowering(raw: RawFlow):
     private var nextCallIdx = 0
-    private var operatorSource = Option.empty[lang.SourceRef]
+    private var inlineSource = Option.empty[lang.SourceRef]
 
     val statements: List[FlowStmt] =
       if raw.surfaceStatements.exists(isSugared) then lowerSugaredBody()
@@ -58,16 +58,22 @@ private[parser] object FlowLowering:
         )
       case RawFlowExpr.StructLiteral(fields) =>
         FlowExpr.StructLiteral(fields.map((name, value) => name -> lowerExpr(value)))
+      case RawFlowExpr.StructUpdate(base, fields) =>
+        FlowExpr.StructUpdate(
+          lowerExpr(base),
+          fields.map((name, value) => name -> lowerExpr(value)),
+          inlineSource
+        )
       case RawFlowExpr.ArrayLiteral(items)  => FlowExpr.ArrayLiteral(items.map(lowerExpr))
       case RawFlowExpr.Field(target, name)  => FlowExpr.Field(lowerExpr(target), name)
       case RawFlowExpr.Index(target, index) => FlowExpr.Index(lowerExpr(target), lowerExpr(index))
       case RawFlowExpr.Binary(op, left, right) =>
-        FlowExpr.Binary(op, lowerExpr(left), lowerExpr(right), operatorSource)
-      case RawFlowExpr.Negate(arg) => FlowExpr.Negate(lowerExpr(arg), operatorSource)
+        FlowExpr.Binary(op, lowerExpr(left), lowerExpr(right), inlineSource)
+      case RawFlowExpr.Negate(arg) => FlowExpr.Negate(lowerExpr(arg), inlineSource)
       case RawFlowExpr.Located(inner, source) =>
-        operatorSource = Some(source)
+        inlineSource = Some(source)
         val lowered = lowerExpr(inner)
-        operatorSource = None
+        inlineSource = None
         lowered
       case RawFlowExpr.Call(callee, args) =>
         nextCallIdx += 1

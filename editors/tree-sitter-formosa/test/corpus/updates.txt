@@ -1,0 +1,57 @@
+==================
+struct updates
+==================
+flow f(t: Timer) -> out: Timer
+  a = {t with paused: true, left = 3}
+  with = {with: 1}
+  out = {
+    next(a) with
+    inner: {t.inner with x: 1}
+  }
+
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (identifier))))
+      (identifier)
+      (named_type
+        (identifier)))
+    (assignment
+      (identifier)
+      (record_update
+        (identifier)
+        (field_value
+          (identifier)
+          (boolean))
+        (field_value
+          (identifier)
+          (number))))
+    (assignment
+      (identifier)
+      (record
+        (field_value
+          (identifier)
+          (number))))
+    (assignment
+      (identifier)
+      (record_update
+        (call
+          (identifier)
+          (arguments
+            (identifier)))
+        (field_value
+          (identifier)
+          (record_update
+            (access
+              (identifier)
+              (identifier))
+            (field_value
+              (identifier)
+              (number))))))))

@@ -4,6 +4,7 @@
 
 - Write arithmetic and comparisons in flows with `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>` and `>=`. The verifier
   understands all of them except `/` and `%`, so proofs no longer need helper blocks for arithmetic
+- Copy a struct with some fields changed, as in `{timer with paused: true}`
 - Compare enums with `==` and `!=` in flows. Operand type errors point to the source line
 - In a test, `expect a == b and c` now means `(a == b) and c`. Before, it compared `a` with `b and c`
 - Add `formosa build`, which links a program from cached and bundled blocks and never calls a model

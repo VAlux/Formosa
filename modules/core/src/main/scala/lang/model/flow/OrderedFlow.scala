@@ -27,7 +27,7 @@ object OrderedFlow:
       case OrderedAtom.Equal(left, right)              => atomCallees(left) ++ atomCallees(right)
       case OrderedAtom.Binary(_, left, right)          => atomCallees(left) ++ atomCallees(right)
       case OrderedAtom.Negate(arg)                     => atomCallees(arg)
-      case OrderedAtom.Struct(fields)                  => fields.flatMap { case (_, value) => atomCallees(value) }.toSet
+      case OrderedAtom.Struct(fields, _)               => fields.flatMap { case (_, value) => atomCallees(value) }.toSet
       case OrderedAtom.Field(target, _)                => atomCallees(target)
       case OrderedAtom.Array(items)                    => items.flatMap(atomCallees).toSet
       case OrderedAtom.Index(target, index)            => atomCallees(target) ++ atomCallees(index)
@@ -72,7 +72,7 @@ object OrderedFlow:
     case OrderedAtom.Binary(op, left, right) =>
       s"(${renderAtom(left)} ${op.token} ${renderAtom(right)})"
     case OrderedAtom.Negate(arg) => s"(-${renderAtom(arg)})"
-    case OrderedAtom.Struct(fields) =>
+    case OrderedAtom.Struct(fields, _) =>
       fields.map { case (name, value) => s"$name = ${renderAtom(value)}" }.mkString("{ ", ", ", " }")
     case OrderedAtom.Field(target, name) =>
       s"${renderAtom(target)}.$name"

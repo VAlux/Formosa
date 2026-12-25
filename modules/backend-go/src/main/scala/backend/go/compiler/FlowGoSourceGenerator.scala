@@ -198,8 +198,8 @@ object FlowGoSourceGenerator:
       val tpe = inferAtomType(arg, None, env)
       if !isNumeric(tpe) then sys.error(s"Operator '-' supports numbers, found ${tpe.render}")
       tpe
-    case OrderedAtom.Struct(fields) =>
-      inferStructLiteralType(fields, expectedType, env)
+    case OrderedAtom.Struct(fields, tpe) =>
+      inferStructLiteralType(fields, tpe.orElse(expectedType), env)
     case OrderedAtom.Field(target, name) =>
       lookupStructFieldType(inferAtomType(target, None, env), name, env)
     case OrderedAtom.Array(items) =>
@@ -365,8 +365,8 @@ object FlowGoSourceGenerator:
           case commonType => s"(${renderAtom(left, Some(commonType), env)} == ${renderAtom(right, Some(commonType), env)})"
       case OrderedAtom.Binary(op, left, right) => renderBinary(op, left, right, env)
       case OrderedAtom.Negate(arg)             => s"(-${renderAtom(arg, None, env)})"
-      case OrderedAtom.Struct(fields) =>
-        val structType = inferStructLiteralType(fields, expectedType, env)
+      case OrderedAtom.Struct(fields, tpe) =>
+        val structType = inferStructLiteralType(fields, tpe.orElse(expectedType), env)
         val fieldValues = fields.toMap
         val structName = structType match
           case FormosaType.Named(name) => name

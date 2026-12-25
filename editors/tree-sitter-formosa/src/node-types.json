@@ -67,6 +67,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -138,6 +142,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -206,6 +214,10 @@
         },
         {
           "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
           "named": true
         },
         {
@@ -391,6 +403,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -459,6 +475,10 @@
         },
         {
           "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
           "named": true
         },
         {
@@ -608,6 +628,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -703,6 +727,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -771,6 +799,10 @@
         },
         {
           "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
           "named": true
         },
         {
@@ -896,6 +928,10 @@
         },
         {
           "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
           "named": true
         },
         {
@@ -1031,6 +1067,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -1130,6 +1170,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "signature",
           "named": true
         },
@@ -1206,6 +1250,10 @@
         },
         {
           "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
           "named": true
         },
         {
@@ -1291,6 +1339,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -1355,6 +1407,10 @@
         },
         {
           "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
           "named": true
         },
         {
@@ -1449,6 +1505,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -1528,6 +1588,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -1596,6 +1660,10 @@
         },
         {
           "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
           "named": true
         },
         {
@@ -1694,6 +1762,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -1780,6 +1852,85 @@
         },
         {
           "type": "field_value",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "record_update",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "access",
+          "named": true
+        },
+        {
+          "type": "arguments",
+          "named": true
+        },
+        {
+          "type": "array",
+          "named": true
+        },
+        {
+          "type": "binary",
+          "named": true
+        },
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "call",
+          "named": true
+        },
+        {
+          "type": "comment",
+          "named": true
+        },
+        {
+          "type": "field_value",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "index",
+          "named": true
+        },
+        {
+          "type": "membership",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "unary",
           "named": true
         }
       ]
@@ -2017,6 +2168,10 @@
           "named": true
         },
         {
+          "type": "record_update",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -2093,6 +2248,10 @@
         },
         {
           "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
           "named": true
         },
         {
@@ -2199,6 +2358,10 @@
         },
         {
           "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
           "named": true
         },
         {
@@ -2494,11 +2657,11 @@
   },
   {
     "type": "string",
-    "named": true
+    "named": false
   },
   {
     "type": "string",
-    "named": false
+    "named": true
   },
   {
     "type": "struct",
@@ -2526,6 +2689,10 @@
   },
   {
     "type": "while",
+    "named": false
+  },
+  {
+    "type": "with",
     "named": false
   },
   {

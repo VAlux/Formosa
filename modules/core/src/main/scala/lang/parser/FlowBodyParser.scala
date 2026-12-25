@@ -58,9 +58,11 @@ private[parser] final class FlowBodyParser(
       case failure: Parsed.Failure  => sys.error(failure.trace().longAggregateMsg)
 
   private def located(expr: RawFlowExpr, lineIdx: Int): RawFlowExpr =
-    var operators = false
-    lang.TypeDependencies.visit(expr) { case _: RawFlowExpr.Binary | _: RawFlowExpr.Negate => operators = true }
-    if operators then sourceAt(lineIdx).fold(expr)(RawFlowExpr.Located(expr, _)) else expr
+    var checked = false
+    lang.TypeDependencies.visit(expr) {
+      case _: RawFlowExpr.Binary | _: RawFlowExpr.Negate | _: RawFlowExpr.StructUpdate => checked = true
+    }
+    if checked then sourceAt(lineIdx).fold(expr)(RawFlowExpr.Located(expr, _)) else expr
 
   /** `name = value`, as opposed to an expression that contains `=` in a comparison, label or string. */
   private def isAssignment(text: String): Boolean = text.matches("(?s)[A-Za-z0-9_]+[ \\t]*=(?!=).*")

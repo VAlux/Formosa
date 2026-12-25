@@ -14,7 +14,9 @@ object OrderedAtom:
   final case class Equal(left: OrderedAtom, right: OrderedAtom) extends OrderedAtom
   final case class Binary(op: FlowOperator, left: OrderedAtom, right: OrderedAtom) extends OrderedAtom
   final case class Negate(arg: OrderedAtom) extends OrderedAtom
-  final case class Struct(fields: List[(String, OrderedAtom)]) extends OrderedAtom
+
+  /** Struct value. `tpe` is set when the struct is already known, otherwise context and field names decide. */
+  final case class Struct(fields: List[(String, OrderedAtom)], tpe: Option[FormosaType] = None) extends OrderedAtom
   final case class Field(target: OrderedAtom, name: String) extends OrderedAtom
 
   /** Fixed-size array literal after normalization has hoisted every item to an atomic value. */

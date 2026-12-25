@@ -85,6 +85,8 @@ object Flow:
       s"${renderExpr(target)}.$name"
     case FlowExpr.StructLiteral(fields) =>
       fields.map { case (name, value) => s"$name = ${renderExpr(value)}" }.mkString("{ ", ", ", " }")
+    case FlowExpr.StructUpdate(base, fields, _, _) =>
+      fields.map { case (name, value) => s"$name = ${renderExpr(value)}" }.mkString(s"{ ${renderExpr(base)} with ", ", ", " }")
     case FlowExpr.ArrayLiteral(items) =>
       items.map(renderExpr).mkString("[", ", ", "]")
     case FlowExpr.Index(target, index) =>

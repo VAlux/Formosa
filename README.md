@@ -497,6 +497,8 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 
 **Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
 
+**Struct updates.** Write `{timer with paused: true}` to copy a struct and replace the named fields. The original value stays the same.
+
 **Multiline literals.** In flows and tests, indent each level of a JSON-style struct or array by two spaces. Align the closing brace or bracket with the line that opened it. Keep commas between fields and elements. You can also use `items = [...]` for a struct field.
 
 ```fz

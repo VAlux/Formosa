@@ -71,7 +71,7 @@ module.exports = grammar({
     conditional: $ => seq('if', $._expression, 'then', $._value, 'else', $._value),
 
     _expression: $ => choice($.identifier, $.number, $.string, $.boolean, 'unit',
-      $.array, $.record, $.call, $.access, $.index, $.binary, $.membership, $.unary, $.if_expression,
+      $.array, $.record, $.record_update, $.call, $.access, $.index, $.binary, $.membership, $.unary, $.if_expression,
       prec.right(seq('yield', $._expression)), seq('recur', $.arguments), seq('(', $._expression, ')')),
     if_expression: $ => prec.right(seq('if', $._expression, 'then', $._expression, 'else', $._expression)),
     binary: $ => choice(...[
@@ -89,6 +89,8 @@ module.exports = grammar({
     _continuation: _ => /\r?\n( *\r?\n)*  /,
     array: $ => seq('[', literalList($, $._expression), ']'),
     record: $ => seq('{', literalList($, $.field_value), '}'),
+    record_update: $ => seq('{', optional($._literal_break), $._expression, optional($._literal_break), 'with',
+      literalList($, $.field_value), '}'),
     field_value: $ => seq(choice($.identifier, $.string), choice(':', '='), optional($._literal_break), $._expression),
     boolean: _ => choice('true', 'false'),
     number: _ => /[0-9]+(\.[0-9]+)?/,

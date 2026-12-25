@@ -41,6 +41,8 @@ flow canEdit(role: Access) -> allowed: bool
 - Declare a `struct` with one typed field per line. Supply all fields in a literal. When shapes overlap, pass
   the literal directly to a typed parameter to disambiguate it. Arrays are fixed-size and homogeneous.
   Index from zero with an `int`. Guard dynamic indices before reading.
+- Copy a struct with some fields replaced using `{timer with paused: true}`. Nest updates for inner structs, as in
+  `{timer with clock: {timer.clock with left: 0}}`. The original value stays the same.
 
 ```fz
 struct Order

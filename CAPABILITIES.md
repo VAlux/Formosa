@@ -107,6 +107,10 @@ dividing or taking a remainder by zero gives zero for every numeric type. `%` ne
 equality also accepts `bool`, `string` and enums. `FlowNormalizer` folds constant arithmetic with the same rules. The
 verifier maps operators to contract terms and reports `/`, `%` and strings as unsupported.
 
+`{value with field: x}` copies a struct and replaces the named fields. The value before `with` is evaluated once and doesn't
+change. `EnumResolver` checks field names and types and records the struct. `FlowNormalizer` lowers the update to a full
+struct value. Block tests can use updates too.
+
 Use enums in ordinary flow ports, locals, tests and struct fields. Keep them out of `Main` ports,
 blocks, builtins, assets and derived codecs, including through aggregates. Decode external values
 explicitly and check validity before calling the typed policy. See the [flight example](examples/flight-control-system/domain.fz)

@@ -100,7 +100,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     validateFlowExprs(flows, blockMap, builtinMap, generatedMap)
     val flowsWithEffects = inferFlowEffects(flows, blockMap, builtinMap)
 
-    validateBlockTests(blocksWithEffects, allStructMap, resolver)
+    val checkedBlocks = checkBlockTests(blocksWithEffects, allStructMap, resolver)
     validateFlowTests(flowsWithEffects)
 
     val orderedFlows = normalizeFlows(flowsWithEffects)
@@ -109,7 +109,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     Result.fromDiagnostics(
       diagnostics.toList,
       ProgramDef(
-        allStructs, blocksWithEffects, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources, raw.enums
+        allStructs, checkedBlocks, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources, raw.enums
       )
     )
 
@@ -368,21 +368,24 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       }
       ._1
 
-  private def validateBlockTests(
+  /** Validates block tests and resolves the struct updates in them. */
+  private def checkBlockTests(
       blocksWithEffects: List[BlockDef],
       allStructMap: Map[String, StructDef],
       resolver: EnumResolver
-  ): Unit =
-    blocksWithEffects.foreach { block =>
+  ): List[BlockDef] =
+    blocksWithEffects.map { block =>
       if block.tests.nonEmpty && block.effectiveEffects.nonEmpty then
         add(s"Block '${block.name}' is effectful and cannot define tests", blockSource(block.name))
       if block.tests.nonEmpty && hasBytesInSignature(block, allStructMap) then
         add(s"Block '${block.name}' tests do not support 'bytes' in V1", blockSource(block.name))
-      block.tests.foreach { test =>
-        try resolver.validateBlockTest(test)
-        catch
-          case NonFatal(error) =>
-            add(error.getMessage, sources.tests.get(block.name -> test.name).orElse(blockSource(block.name)))
+      val tests = block.tests.map { test =>
+        val resolved =
+          try resolver.blockTest(test)
+          catch
+            case NonFatal(error) =>
+              add(error.getMessage, sources.tests.get(block.name -> test.name).orElse(blockSource(block.name)))
+              test
         val callees = CalleeCollector.collectTestCallees(test)
         val invalid = callees.filter(_ != block.name)
         if invalid.nonEmpty then
@@ -391,7 +394,9 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
               s"found: ${invalid.toList.sorted.mkString(", ")}",
             sources.tests.get(block.name -> test.name).orElse(blockSource(block.name))
           )
+        resolved
       }
+      block.copy(tests = tests)
     }
 
   private def hasBytesInSignature(block: BlockDef, allStructMap: Map[String, StructDef]): Boolean =

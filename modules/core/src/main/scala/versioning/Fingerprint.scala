@@ -22,6 +22,7 @@ object Fingerprint:
     case t: FormosaType                           => Str(t.render)
     case FlowExpr.Call(_, name, args)             => Arr("Call", name, canonical(args))
     case FlowExpr.Binary(op, left, right, _)      => Arr("Binary", op.token, canonical(left), canonical(right))
+    case FlowExpr.StructUpdate(base, fields, _, _) => Arr("StructUpdate", canonical(base), canonical(fields))
     case FlowExpr.Negate(arg, _)                  => Arr("Negate", canonical(arg))
     case TestStmt.Expect(assertion, _)            => Arr("Expect", canonical(assertion))
     case FlowLiteral.Pattern(name, membership, _) => Arr("Pattern", name, membership)

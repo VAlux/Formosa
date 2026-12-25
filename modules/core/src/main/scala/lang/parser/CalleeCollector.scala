@@ -14,6 +14,8 @@ private[lang] object CalleeCollector:
   private def collectExprCallees(expr: FlowExpr): Set[String] = expr match
     case FlowExpr.Var(_) | FlowExpr.Literal(_) => Set.empty
     case FlowExpr.StructLiteral(fields)        => fields.flatMap((_, value) => collectExprCallees(value)).toSet
+    case FlowExpr.StructUpdate(base, fields, _, _) =>
+      collectExprCallees(base) ++ fields.flatMap((_, value) => collectExprCallees(value))
     case FlowExpr.ArrayLiteral(items)          => items.flatMap(collectExprCallees).toSet
     case FlowExpr.Field(target, _)             => collectExprCallees(target)
     case FlowExpr.Index(target, index)         => collectExprCallees(target) ++ collectExprCallees(index)

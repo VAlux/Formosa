@@ -24,6 +24,8 @@ private[parser] final class EffectInferencer(
     case FlowExpr.Var(_) | FlowExpr.Literal(_) => EffectSet.empty
     case FlowExpr.StructLiteral(fields) =>
       fields.foldLeft(EffectSet.empty)((acc, kv) => acc ++ inferExpr(kv._2))
+    case FlowExpr.StructUpdate(base, fields, _, _) =>
+      fields.foldLeft(inferExpr(base))((acc, kv) => acc ++ inferExpr(kv._2))
     case FlowExpr.ArrayLiteral(items) =>
       items.foldLeft(EffectSet.empty)((acc, item) => acc ++ inferExpr(item))
     case FlowExpr.Field(target, _)     => inferExpr(target)

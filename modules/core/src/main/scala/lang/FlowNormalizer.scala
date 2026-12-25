@@ -2,7 +2,7 @@ package lang
 
 import lang.model.flow.Flow.{FlowBinding, FlowRegion, MatchArm, OrderedBinding, OrderedLoopBinding, OrderedRegion, LoopBinding}
 import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowOperator, FlowStmt, OrderedFlow}
-import lang.model.{OrderedAtom, OrderedStmt, OrderedValue}
+import lang.model.{FormosaType, OrderedAtom, OrderedStmt, OrderedValue}
 
 import scala.collection.mutable
 
@@ -80,6 +80,35 @@ object FlowNormalizer:
               (stmts ++ valueStmts, acc :+ (name -> atom))
           }
         (prefix, OrderedAtom.Struct(normalizedFields))
+      case FlowExpr.StructUpdate(base, updates, _, struct) =>
+        val definition = struct.getOrElse(sys.error("Cannot determine the struct type of the value before 'with'"))
+        val (basePrefix, baseAtom) = normalizeAtom(base, env)
+        def reusable(atom: OrderedAtom): Boolean = atom match
+          case OrderedAtom.Var(_)           => true
+          case OrderedAtom.Field(target, _) => reusable(target)
+          case _                            => false
+        // Copied fields read the original several times, so evaluate anything else only once.
+        val (original, copyPrefix) =
+          if reusable(baseAtom) then (baseAtom, Nil)
+          else
+            val temp = freshTemp()
+            (OrderedAtom.Var(temp), List(OrderedStmt.Let(OrderedBinding(temp, OrderedValue.Atom(baseAtom)))))
+        val (updatePrefix, changed) =
+          updates.foldLeft((List.empty[OrderedStmt], Map.empty[String, OrderedAtom])) {
+            case ((stmts, acc), (name, value)) =>
+              val (valueStmts, atom) = normalizeAtom(value, env)
+              (stmts ++ valueStmts, acc.updated(name, atom))
+          }
+        val fields = definition.fields.map { field =>
+          val value = changed.get(field.name) match
+            // Block tests keep literals as written.
+            case Some(OrderedAtom.Literal(v)) => OrderedAtom.Literal(FlowOperator.widen(v, field.tpe).getOrElse(v))
+            case Some(atom)                   => atom
+            case None                         => OrderedAtom.Field(original, field.name)
+          field.name -> value
+        }
+        val tpe = FormosaType.Named(definition.name)
+        (basePrefix ++ copyPrefix ++ updatePrefix, OrderedAtom.Struct(fields, Some(tpe)))
       case FlowExpr.Field(target, name) =>
         val (prefix, normalizedTarget) = normalizeAtom(target, env)
         (prefix, OrderedAtom.Field(normalizedTarget, name))
@@ -177,7 +206,7 @@ object FlowNormalizer:
         val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
         val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
         (targetPrefix ++ indexPrefix, OrderedValue.Atom(OrderedAtom.Index(normalizedTarget, normalizedIndex)))
-      case _: FlowExpr.Binary | _: FlowExpr.Negate =>
+      case _: FlowExpr.Binary | _: FlowExpr.Negate | _: FlowExpr.StructUpdate =>
         val (prefix, atom) = normalizeAtom(expr, env)
         (prefix, OrderedValue.Atom(atom))
       case FlowExpr.Call(callId, callee, args) =>

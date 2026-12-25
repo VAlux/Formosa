@@ -26,6 +26,14 @@ object FlowExpr:
   /** Untyped struct literal whose concrete struct type is inferred from context or field shape. */
   final case class StructLiteral(fields: List[(String, FlowExpr)]) extends FlowExpr
 
+  /** Copy of a struct value with some fields replaced. The typing pass checks the fields and sets `struct`. */
+  final case class StructUpdate(
+      base: FlowExpr,
+      fields: List[(String, FlowExpr)],
+      source: Option[SourceRef] = None,
+      struct: Option[StructDef] = None
+  ) extends FlowExpr
+
   /** Homogeneous array literal whose concrete fixed-size type is inferred from context or element values. */
   final case class ArrayLiteral(items: List[FlowExpr]) extends FlowExpr
 

@@ -27,6 +27,7 @@ object TypeDependencies:
     val result = mutable.Set.empty[String]
     visit(tree) {
       case FlowLiteral.Variant(domain, _) => result += domain.id
+      case FlowExpr.StructUpdate(_, _, _, struct) => result ++= struct.fold(structs)(List(_)).map(_.name)
       case FlowExpr.StructLiteral(fields) =>
         val keys = fields.map(_._1).toSet
         val candidates = structs.filter(_.fields.map(_.name).toSet == keys)
