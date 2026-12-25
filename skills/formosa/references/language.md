@@ -133,6 +133,11 @@ flow Main(op: string, a: int, b: int) -> value: int
     expect Main("other", 3, 5) == 0
 ```
 
+Use `if condition:` with optional `else if condition:` and `else:` to run statements. Declare a variable with `var`
+before the block and update it with `:=` inside. A plain `name = value` binding ends with its block, so
+an output assigned in a branch needs `var`. For a value, prefer `if ... then ... else ...`. Put a long expression in
+parentheses to continue it on the next line, indented by two spaces.
+
 Use `var` and `:=` for mutable locals in a flow. Put `while condition:` at statement level. Keep the
 termination condition explicit and update the carried values on each iteration.
 
@@ -142,7 +147,7 @@ termination condition explicit and update the carried values on each iteration.
 flow Main(n: int) -> total: int
   var remaining = n
   var acc = 0
-  while gt(remaining, 0):
+  while remaining > 0:
     acc := add(acc, remaining)
     remaining := dec(remaining)
   total = acc

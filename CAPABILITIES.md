@@ -111,6 +111,12 @@ verifier maps operators to contract terms and reports `/`, `%` and strings as un
 change. `EnumResolver` checks field names and types and records the struct. `FlowNormalizer` lowers the update to a full
 struct value. Block tests can use updates too.
 
+`if condition:` with optional `else if` and `else:` is a statement, and so is `while`. Flow lowering turns them into `Branch`
+and `Repeat` statements that list the outer `var` names they update, so nested updates reach the code after the block. Plain
+bindings end with their block. Variables keep the type of their first value, except that a literal takes the output type when
+the variable is the output. Branches can be verified. `while` can't, so use an annotated `loop` for proofs. `do:` and
+`loop` bodies accept statement `if` without variable updates. Expressions continue across lines inside any brackets.
+
 Use enums in ordinary flow ports, locals, tests and struct fields. Keep them out of `Main` ports,
 blocks, builtins, assets and derived codecs, including through aggregates. Decode external values
 explicitly and check validity before calling the typed policy. See the [flight example](examples/flight-control-system/domain.fz)

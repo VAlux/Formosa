@@ -301,6 +301,28 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val output = Process(Seq(outputDir.resolve("main").toString)).!!
     assertEquals(output, "")
 
+  test("links and runs effects in statement branches and unused bindings"):
+    val (outputDir, result) = linkImportedProgram(
+      """@import std/runtime/terminal.fz
+        |
+        |flow Main() -> unit
+        |  @effects terminal.write
+        |  unused = 1 + 2
+        |  var i = 0
+        |  while i < 3:
+        |    if i == 1:
+        |      printLine("one")
+        |    else:
+        |      terminalWrite("-")
+        |    i := i + 1
+        |  printLine("end")
+        |""".stripMargin
+    )
+
+    assert(result.success, clues(result.stderr, result.stdout))
+    val output = Process(Seq(outputDir.resolve("main").toString)).!!
+    assertEquals(output, "-one\n-end\n")
+
   test("links and runs expanded terminal stdout helpers"):
     val (outputDir, result) = linkImportedProgram(
       """@import std/runtime/terminal.fz

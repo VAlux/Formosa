@@ -30,7 +30,8 @@ class StructUpdateSuite extends munit.FunSuite:
 
   test("copies the other fields from the original"):
     val (count, result) = atom("{t with paused: true}")
-    assertEquals(count, 2)
+    // The unused binding is read once, and the update needs no temporary.
+    assertEquals(count, 3)
     result match
       case OrderedAtom.Struct(fields, _) =>
         assertEquals(

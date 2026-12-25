@@ -1,0 +1,94 @@
+==================
+statement if and continued expressions
+==================
+flow f(a: int, b: int) -> out: int
+  var x = (a
+    + b
+    * 2)
+  if x > 1 and (a == b
+    or b > 2):
+    x := 1
+  else if a > 2:
+    x := g(
+      a,
+      b
+    )
+  else:
+    y = if a > 1 then 1 else 2
+  out = x
+
+block twice(n: int) -> int
+  - Doubles n.
+  - and more
+
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type))
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (identifier)
+      (primitive_type))
+    (assignment
+      (identifier)
+      (binary
+        (identifier)
+        (binary
+          (identifier)
+          (number))))
+    (if_statement
+      (binary
+        (binary
+          (identifier)
+          (number))
+        (binary
+          (binary
+            (identifier)
+            (identifier))
+          (binary
+            (identifier)
+            (number))))
+      (assignment
+        (identifier)
+        (number))
+      (if_statement
+        (binary
+          (identifier)
+          (number))
+        (assignment
+          (identifier)
+          (call
+            (identifier)
+            (arguments
+              (identifier)
+              (identifier))))
+        (assignment
+          (identifier)
+          (if_expression
+            (binary
+              (identifier)
+              (number))
+            (number)
+            (number)))))
+    (assignment
+      (identifier)
+      (identifier)))
+  (block_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (primitive_type))
+    (description
+      (prompt_text))
+    (description
+      (prompt_text))))

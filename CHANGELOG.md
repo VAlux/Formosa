@@ -4,6 +4,11 @@
 
 - Write arithmetic and comparisons in flows with `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>` and `>=`. The verifier
   understands all of them except `/` and `%`, so proofs no longer need helper blocks for arithmetic
+- Use `if condition:` with optional `else if` and `else:` as a statement. Updates with `:=` reach the code after it
+- Nest `while` loops, and update variables from inside nested blocks
+- Continue an expression on the next line inside parentheses. Errors point to the line that contains the problem
+- Allow bindings that are never used. They used to fail in the Go build
+- Report a `:=` that changes the type of a variable
 - Copy a struct with some fields changed, as in `{timer with paused: true}`
 - Compare enums with `==` and `!=` in flows. Operand type errors point to the source line
 - In a test, `expect a == b and c` now means `(a == b) and c`. Before, it compared `a` with `b and c`

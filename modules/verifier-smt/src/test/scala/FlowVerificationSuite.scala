@@ -69,6 +69,21 @@ class FlowVerificationSuite extends munit.FunSuite:
         |      if i < n then recur(i + 1) else yield i"""
     assertEquals(unwrap(verify(src)).flows.size, 3)
 
+  test("proves mutable updates in statement branches"):
+    val src =
+      """flow clampTo(x: int, limit: int) -> out: int
+        |  @requires limit >= 0
+        |  @ensures result >= 0 and result <= limit
+        |  @ensures x >= 0 and x <= limit implies result == x
+        |  var out = x
+        |  if out > limit:
+        |    out := limit
+        |  else if x < 0:
+        |    out := 0"""
+    assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+    val message = failure(src.replace("x < 0:", "x < -1:"))
+    assert(message.contains("x = -1"), message)
+
   test("reports division as unsupported in proofs"):
     val message = failure(
       """flow half(a: int) -> out: int

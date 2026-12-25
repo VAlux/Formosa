@@ -423,7 +423,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
   private def normalizeFlows(flowsWithEffects: List[Flow]): List[OrderedFlow] =
     flowsWithEffects.flatMap { flow =>
-      FlowNormalizer.normalize(flow, flowSource(flow.name)) match
+      FlowNormalizer.normalize(flow, flowSource(flow.name)).map(FlowNormalizer.readUnusedBindings) match
         case Right(orderedFlow) => Some(orderedFlow)
         case Left(report) =>
           diagnostics ++= report.diagnostics

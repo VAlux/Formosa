@@ -1,6 +1,6 @@
 package lang.parser
 
-import lang.model.flow.Flow.{CallableTest, FlowBinding}
+import lang.model.flow.Flow.CallableTest
 import lang.model.flow.{FlowExpr, FlowStmt}
 import lang.model.test.{TestAssertion, TestStmt}
 
@@ -37,9 +37,7 @@ private[lang] object CalleeCollector:
         body.statements.flatMap(collectStmtCallees).toSet ++
         collectExprCallees(body.result)
 
-  def collectStmtCallees(stmt: FlowStmt): Set[String] = stmt match
-    case FlowStmt.Let(FlowBinding(_, expr)) => collectExprCallees(expr)
-    case FlowStmt.Discard(expr)             => collectExprCallees(expr)
+  def collectStmtCallees(stmt: FlowStmt): Set[String] = FlowStmt.expressions(stmt).flatMap(collectExprCallees).toSet
 
   def collectTestCallees(test: CallableTest): Set[String] =
     test.statements.flatMap {

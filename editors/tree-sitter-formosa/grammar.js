@@ -7,10 +7,13 @@ const line = ($, rule) => seq(rule, $._newline);
 module.exports = grammar({
   name: 'formosa',
   word: $ => $.identifier,
-  extras: _ => [/[ \t]/],
+  extras: $ => [/[ \t]/, $._operator_break],
   externals: $ => [
     $._newline, $._indent, $._dedent, $.test_keyword, $.prompt_text,
     $.asset_text, $.reference_start, $._literal_newline, $._asset_directive, $._suite_newline, $._recovery,
+    // A line that starts with an operator continues the expression above it. The second token is never produced.
+    // It tells the scanner that an expression ends here.
+    $._operator_break, $._expression_end,
   ],
   rules: {
     source_file: $ => repeat(choice(
@@ -55,10 +58,12 @@ module.exports = grammar({
     test_section: $ => seq($.test_keyword, $.test_name, $._newline, suite($, $._statement)),
     test_name: _ => /[^ \t\r\n][^\r\n]*/,
 
-    _statement: $ => choice($._comment_line, $.assignment, $.while_statement,
+    _statement: $ => choice($._comment_line, $.assignment, $.while_statement, $.if_statement,
       seq('expect', $._value), $._inline_value),
     assignment: $ => seq(optional('var'), $.identifier, choice('=', ':='), $._value),
     while_statement: $ => seq('while', $._expression, ':', $._suite),
+    if_statement: $ => seq('if', $._expression, ':', $._suite,
+      optional(seq('else', choice(seq(':', $._suite), $.if_statement)))),
     _suite: $ => seq($._suite_newline, suite($, $._statement)),
     _value: $ => choice($._suite, $._inline_value),
     _inline_value: $ => choice(line($, $._expression), $._compound,
@@ -72,17 +77,18 @@ module.exports = grammar({
 
     _expression: $ => choice($.identifier, $.number, $.string, $.boolean, 'unit',
       $.array, $.record, $.record_update, $.call, $.access, $.index, $.binary, $.membership, $.unary, $.if_expression,
-      prec.right(seq('yield', $._expression)), seq('recur', $.arguments), seq('(', $._expression, ')')),
+      prec.right(seq('yield', $._expression)), seq('recur', $.arguments), seq('(', optional($._literal_break), $._expression, optional($._literal_break), ')')),
     if_expression: $ => prec.right(seq('if', $._expression, 'then', $._expression, 'else', $._expression)),
     binary: $ => choice(...[
       ['implies'], ['or'], ['and'], ['==', '!=', '<', '<=', '>', '>='], ['+', '-'], ['*', '/', '%'],
-    ].map((ops, i) => prec.left(i + 1, seq($._expression, ops.length === 1 ? ops[0] : choice(...ops), $._expression)))),
+    ].map((ops, i) => prec.left(i + 1, seq($._expression, ops.length === 1 ? ops[0] : choice(...ops), optional($._literal_break), $._expression))),
+      prec(-1, seq($._expression, $._expression_end))),
     membership: $ => prec.left(5, seq($._expression, 'in', '{', literalList($, $.variant), '}')),
     unary: $ => choice(prec.right(4, seq('not', $._expression)), prec(7, seq('-', $._expression))),
     access: $ => prec(8, seq($._expression, '.', field('property', $.identifier))),
     index: $ => prec(8, seq($._expression, '[', $._expression, ']')),
     call: $ => seq($.identifier, $.arguments),
-    arguments: $ => seq('(', list(choice($._expression, $.named_argument)), ')'),
+    arguments: $ => seq('(', literalList($, choice($._expression, $.named_argument)), ')'),
     named_argument: $ => seq($.identifier, '=', $._expression),
     // Literal line breaks leave the enclosing statement's indentation stack untouched.
     _literal_break: $ => seq($._continuation, repeat(seq($.comment, $._continuation))),

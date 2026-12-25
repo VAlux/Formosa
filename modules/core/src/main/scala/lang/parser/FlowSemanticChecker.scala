@@ -1,7 +1,7 @@
 package lang.parser
 
 import lang.{Diagnostic, DiagnosticDomain, SourceRef}
-import lang.model.flow.Flow.{FlowBinding, FlowRegion}
+import lang.model.flow.Flow.FlowRegion
 import lang.model.flow.{Flow, FlowExpr, FlowStmt}
 
 /** Reports unknown callees, illegal recursive references and misuse of loop-control expressions (`yield`/`recur`)
@@ -19,10 +19,7 @@ private[parser] final class FlowSemanticChecker(
   def check(flow: Flow, visibleFlows: Set[String]): Vector[Diagnostic] =
     val recursive = flow.contract.decreases.isDefined && flow.contract.invariants.isEmpty
     val visible = if recursive then visibleFlows + flow.name else visibleFlows
-    flow.statements.toVector.flatMap {
-      case FlowStmt.Let(FlowBinding(_, expr)) => validateExpr(expr, flow.name, visible)
-      case FlowStmt.Discard(expr)             => validateExpr(expr, flow.name, visible)
-    }
+    flow.statements.toVector.flatMap(FlowStmt.expressions).flatMap(validateExpr(_, flow.name, visible))
 
   private def diag(flowName: String, message: String): Diagnostic =
     Diagnostic(DiagnosticDomain.parsing, message, flowSource(flowName))
@@ -91,10 +88,7 @@ private[parser] final class FlowSemanticChecker(
       visibleFlows: Set[String],
       insideLoop: Boolean
   ): Vector[Diagnostic] =
-    region.statements.toVector.flatMap {
-      case FlowStmt.Let(FlowBinding(_, value)) => validateExpr(value, flowName, visibleFlows, insideLoop)
-      case FlowStmt.Discard(value)             => validateExpr(value, flowName, visibleFlows, insideLoop)
-    } ++ validateExpr(region.result, flowName, visibleFlows, insideLoop)
+    region.statements.toVector.flatMap(FlowStmt.expressions).flatMap(validateExpr(_, flowName, visibleFlows, insideLoop)) ++ validateExpr(region.result, flowName, visibleFlows, insideLoop)
 
   /** Loop bodies must terminate with `yield` or `recur` (possibly nested in `if`/`do`). This walker enforces that
     * tail-shape requirement while also recurring into nested expressions to flag misuses elsewhere in the body.
@@ -123,10 +117,7 @@ private[parser] final class FlowSemanticChecker(
         validateExpr(cond, flowName, visibleFlows, insideLoop = true) ++
           validateTail(thenBranch) ++ validateTail(elseBranch)
       case FlowExpr.Do(region) =>
-        region.statements.toVector.flatMap {
-          case FlowStmt.Let(FlowBinding(_, value)) => validateExpr(value, flowName, visibleFlows, insideLoop = true)
-          case FlowStmt.Discard(value)             => validateExpr(value, flowName, visibleFlows, insideLoop = true)
-        } ++ validateTail(region.result)
+        region.statements.toVector.flatMap(FlowStmt.expressions).flatMap(validateExpr(_, flowName, visibleFlows, insideLoop = true)) ++ validateTail(region.result)
       case other =>
         Vector(
           diag(
@@ -136,7 +127,4 @@ private[parser] final class FlowSemanticChecker(
         )
 
     loop.bindings.toVector.flatMap(b => validateExpr(b.initialValue, flowName, visibleFlows)) ++
-      loop.body.statements.toVector.flatMap {
-        case FlowStmt.Let(FlowBinding(_, value)) => validateExpr(value, flowName, visibleFlows, insideLoop = true)
-        case FlowStmt.Discard(value)             => validateExpr(value, flowName, visibleFlows, insideLoop = true)
-      } ++ validateTail(loop.body.result)
+      loop.body.statements.toVector.flatMap(FlowStmt.expressions).flatMap(validateExpr(_, flowName, visibleFlows, insideLoop = true)) ++ validateTail(loop.body.result)

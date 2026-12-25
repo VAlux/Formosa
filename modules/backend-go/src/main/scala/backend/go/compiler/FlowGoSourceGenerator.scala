@@ -60,6 +60,62 @@ object FlowGoSourceGenerator:
         (lines ++ stmtLines, emitEnv)
       case ((lines, currentEnv), OrderedStmt.Discard(value)) =>
         (lines ++ emitDiscard(value, currentEnv), currentEnv)
+      case ((lines, currentEnv), OrderedStmt.Branch(names, cond, yes, no)) =>
+        val types = branchTypes(yes, no, currentEnv)
+        val joined = declareNames(names, types, currentEnv)
+        val targets = names.map(joined.names)
+        val inner = currentEnv.copy(usedNames = joined.usedNames)
+        val declarations = targets.zip(types).map((target, tpe) => s"var $target ${mapType(tpe)}")
+        val condition = renderAtom(cond, Some(FormosaType.Bool), currentEnv)
+        val thenLines = emitBlock(yes, targets, types, inner)
+        val elseLines = emitBlock(no, targets, types, inner)
+        val branch =
+          if elseLines.isEmpty then List(s"if $condition {") ++ indent(thenLines) ++ List("}")
+          else emitIfElse(condition, thenLines, elseLines)
+        (lines ++ declarations ++ branch ++ targets.map(target => s"_ = $target"), joined)
+      case ((lines, currentEnv), OrderedStmt.Repeat(bindings, test, cond, body)) =>
+        val types = bindings.map(b => inferAtomType(b.initialValue, None, currentEnv))
+        val loopEnv = declareNames(bindings.map(_.name), types, currentEnv)
+        val targets = bindings.map(b => loopEnv.names(b.name))
+        val declarations = bindings.zip(targets).zip(types).map { case ((binding, target), tpe) =>
+          s"var $target ${mapType(tpe)} = ${renderAtom(binding.initialValue, Some(tpe), currentEnv)}"
+        }
+        val (testLines, testEnv) = emitStatements(test, loopEnv)
+        val exit = List(s"if !(${renderAtom(cond, Some(FormosaType.Bool), testEnv)}) {", "  break", "}")
+        val (bodyLines, bodyEnv) = emitStatements(body.statements, loopEnv)
+        val next = body.values.zip(targets).zip(types).map { case ((value, target), tpe) =>
+          checkUpdate(value, tpe, bodyEnv)
+          (s"var ${target}__next ${mapType(tpe)} = ${renderAtom(value, Some(tpe), bodyEnv)}", s"$target = ${target}__next")
+        }
+        val iteration = testLines ++ exit ++ bodyLines ++ next.map(_._1) ++ next.map(_._2)
+        (lines ++ declarations ++ List("for {") ++ indent(iteration) ++ List("}") ++ targets.map(t => s"_ = $t"), loopEnv)
+    }
+
+  private def declareNames(names: List[String], types: List[FormosaType], env: Env): Env =
+    names.zip(types).foldLeft(env) { case (current, (name, tpe)) =>
+      val (goName, named) = freshName(name, current)
+      named.copy(names = named.names + (name -> goName), types = named.types + (name -> tpe))
+    }
+
+  private def branchTypes(yes: OrderedBlock, no: OrderedBlock, env: Env): List[FormosaType] =
+    def types(block: OrderedBlock): List[FormosaType] =
+      val (_, scope) = inferStatements(block.statements, env)
+      block.values.map(inferAtomType(_, None, scope))
+    types(yes).zip(types(no)).map { (left, right) =>
+      if left != right then
+        sys.error(s"A variable has type '${left.render}' after one branch and '${right.render}' after the other")
+      left
+    }
+
+  private def checkUpdate(value: OrderedAtom, expected: FormosaType, env: Env): Unit =
+    val actual = inferAtomType(value, Some(expected), env)
+    if actual != expected then
+      sys.error(s"Loop variable type mismatch: expected '${expected.render}', got '${actual.render}'")
+
+  private def emitBlock(block: OrderedBlock, targets: List[String], types: List[FormosaType], env: Env): List[String] =
+    val (lines, scope) = emitStatements(block.statements, env)
+    lines ++ block.values.zip(targets).zip(types).map { case ((value, target), tpe) =>
+      s"$target = ${renderAtom(value, Some(tpe), scope)}"
     }
 
   private def callableOutputType(name: String, env: Env): FormosaType =
@@ -351,6 +407,11 @@ object FlowGoSourceGenerator:
         (types :+ valueType, currentEnv.copy(types = currentEnv.types + (name -> valueType)))
       case ((types, currentEnv), OrderedStmt.Discard(_)) =>
         (types, currentEnv)
+      case ((types, currentEnv), OrderedStmt.Branch(names, _, yes, no)) =>
+        (types, currentEnv.copy(types = currentEnv.types ++ names.zip(branchTypes(yes, no, currentEnv))))
+      case ((types, currentEnv), OrderedStmt.Repeat(bindings, _, _, _)) =>
+        val updated = bindings.map(b => b.name -> inferAtomType(b.initialValue, None, currentEnv))
+        (types, currentEnv.copy(types = currentEnv.types ++ updated))
     }
 
   private def renderAtom(atom: OrderedAtom, expectedType: Option[FormosaType], env: Env): String =

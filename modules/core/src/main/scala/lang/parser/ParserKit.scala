@@ -17,8 +17,15 @@ private[lang] object ParserKit:
 
   // ───── primitives ──────────────────────────────────────────────────────────
 
-  /** Horizontal whitespace: one space or tab. */
-  def ws[$: P]: P[Unit] = P(CharIn(" \t"))
+  /** Stands for a line break inside brackets. [[FlowLine.joinLiterals]] puts it into the joined line, so positions still
+    * lead to the physical source line.
+    */
+  val lineBreak: Char = '\u000b'
+
+  def lineBreaks(text: String): Int = text.count(_ == lineBreak)
+
+  /** Horizontal whitespace, including a line break inside brackets. */
+  def ws[$: P]: P[Unit] = P(CharIn(" \t\u000b"))
 
   /** Alphanumeric identifier including underscore, min 1 char. */
   def ident[$: P]: P[String] =

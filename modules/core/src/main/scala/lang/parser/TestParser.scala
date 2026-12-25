@@ -36,8 +36,8 @@ private[parser] object TestParser:
     statements.toList
 
   private def parseExpect(ownerName: String, testName: String, line: String): TestStmt.Expect =
-    val source = line.trim
-    val exprText = source.stripPrefix("expect").trim
+    val source = line.trim.replaceAll(s"${ParserKit.lineBreak}+", " ")
+    val exprText = line.trim.stripPrefix("expect").trim
     if exprText.isEmpty then sys.error(s"$ownerName test '$testName' has an empty expect statement")
 
     val comparison = if ExpectSplitter.isLogical(exprText) then None else ExpectSplitter.split(exprText)

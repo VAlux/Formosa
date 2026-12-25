@@ -212,7 +212,7 @@ private[parser] final class EnumResolver(
       (bodies ++ other).foreach(b => check(b._2, result))
       Match(target, resolved.zip(bodies).map((p, b) => MatchArm(p, b._1)), other.map(_._1), unit) -> result
     case Do(region) =>
-      val (stmts, scope) = statements(region.statements, env)
+      val (stmts, scope) = statements(startingLiteral(region, expected), env)
       val (result, tpe) = expr(region.result, scope, expected)
       Do(FlowRegion(stmts, result)) -> tpe
     case Loop(bindings, body) =>
@@ -226,11 +226,40 @@ private[parser] final class EnumResolver(
       Yield(result) -> tpe
     case Recur(args) => Recur(args.map(expr(_, env)._1)) -> None
 
+  /** `var total = 0` takes the type of the output it is returned as. */
+  private def startingLiteral(region: FlowRegion, expected: Option[FormosaType]): List[FlowStmt] =
+    (region.result, expected) match
+      case (Var(output), Some(target)) if widenLiterals =>
+        val first = region.statements.indexWhere {
+          case FlowStmt.Let(FlowBinding(name, _)) => name == output
+          case _                                  => false
+        }
+        region.statements.zipWithIndex.map {
+          case (FlowStmt.Let(FlowBinding(name, v)), i) if i == first && flexible(v) =>
+            FlowStmt.Let(FlowBinding(name, widen(v, target)))
+          case (other, _) => other
+        }
+      case _ => region.statements
+
   private def statement(stmt: FlowStmt, env: Env, output: Option[Port]): (FlowStmt, Env) = stmt match
     case FlowStmt.Discard(v) => FlowStmt.Discard(expr(v, env)._1) -> env
+    case FlowStmt.Assign(name, v, source) =>
+      val declared = env.get(name)
+      val (body, tpe) = expr(v, env, declared)
+      for d <- declared; t <- tpe if d != t do
+        throw FlowTypeError(s"Variable '$name' has type ${d.render}, found ${t.render}${conversion(t, d)}", source)
+      FlowStmt.Assign(name, body, source) -> tpe.fold(env)(t => env.updated(name, t))
+    case FlowStmt.Branch(names, cond, yes, no) =>
+      FlowStmt.Branch(names, expr(cond, env, Some(Bool))._1, block(yes, env), block(no, env)) -> env
+    case FlowStmt.Repeat(names, cond, body) =>
+      FlowStmt.Repeat(names, expr(cond, env, Some(Bool))._1, block(body, env)) -> env
     case FlowStmt.Let(FlowBinding(name, v)) =>
-      val (body, tpe) = expr(v, env, output.filter(_.name == name).map(_.tpe))
+      val target = output.filter(_.name == name).map(_.tpe)
+      val (body, tpe) = expr(v, env, target)
       FlowStmt.Let(FlowBinding(name, body)) -> tpe.fold(env - name)(t => env.updated(name, t))
+
+  private def block(value: FlowBlock, env: Env): FlowBlock =
+    FlowBlock(statements(value.statements, env)._1, value.values)
 
   private def statements(
       stmts: List[FlowStmt],

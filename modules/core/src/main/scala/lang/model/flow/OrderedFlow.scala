@@ -2,7 +2,7 @@ package lang.model.flow
 
 import lang.*
 import lang.model.flow.Flow.{OrderedBinding, OrderedRegion}
-import lang.model.{OrderedAtom, OrderedStmt, OrderedValue, Port}
+import lang.model.{OrderedAtom, OrderedBlock, OrderedStmt, OrderedValue, Port}
 import shared.Show
 
 import scala.annotation.tailrec
@@ -47,6 +47,13 @@ object OrderedFlow:
     def stmtCallees(stmt: OrderedStmt): Set[String] = stmt match
       case OrderedStmt.Let(OrderedBinding(_, value)) => valueCallees(value)
       case OrderedStmt.Discard(value)                => valueCallees(value)
+      case OrderedStmt.Branch(_, cond, yes, no)      => atomCallees(cond) ++ blockCallees(yes) ++ blockCallees(no)
+      case OrderedStmt.Repeat(bindings, test, cond, body) =>
+        bindings.flatMap(b => atomCallees(b.initialValue)).toSet ++ test.flatMap(stmtCallees) ++ atomCallees(cond) ++
+          blockCallees(body)
+
+    def blockCallees(block: OrderedBlock): Set[String] =
+      (block.statements.flatMap(stmtCallees) ++ block.values.flatMap(atomCallees)).toSet
 
     def regionCallees(region: OrderedRegion): Set[String] =
       region.statements.flatMap(stmtCallees).toSet ++ valueCallees(region.result)
@@ -107,6 +114,16 @@ object OrderedFlow:
   private def renderStmt(stmt: OrderedStmt, indent: String): String = stmt match
     case OrderedStmt.Let(OrderedBinding(name, value)) => s"$indent$name = ${renderValue(value)}"
     case OrderedStmt.Discard(value)                   => s"${indent}_ = ${renderValue(value)}"
+    case OrderedStmt.Branch(names, cond, yes, no) =>
+      s"${indent}if ${renderAtom(cond)}:${renderBlock(names, yes, indent)}\n${indent}else:${renderBlock(names, no, indent)}"
+    case OrderedStmt.Repeat(bindings, test, cond, body) =>
+      val start = bindings.map(b => s"$indent${b.name} = ${renderAtom(b.initialValue)}\n").mkString
+      val check = test.map(renderStmt(_, indent + "  ") + "\n").mkString
+      s"$start${indent}repeat:\n$check$indent  while ${renderAtom(cond)}:${renderBlock(bindings.map(_.name), body, indent + "  ")}"
+
+  private def renderBlock(names: List[String], block: OrderedBlock, indent: String): String =
+    val values = names.zip(block.values).map((name, value) => s"$indent  $name := ${renderAtom(value)}")
+    (block.statements.map(renderStmt(_, indent + "  ")) ++ values).map("\n" + _).mkString
 
   given Show[OrderedFlow] with
     extension (flow: OrderedFlow)

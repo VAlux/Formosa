@@ -15,7 +15,7 @@
       }
     },
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": false,
       "types": [
         {
@@ -40,6 +40,10 @@
         },
         {
           "type": "call",
+          "named": true
+        },
+        {
+          "type": "comment",
           "named": true
         },
         {
@@ -111,6 +115,10 @@
         },
         {
           "type": "call",
+          "named": true
+        },
+        {
+          "type": "comment",
           "named": true
         },
         {
@@ -379,6 +387,10 @@
           "named": true
         },
         {
+          "type": "if_statement",
+          "named": true
+        },
+        {
           "type": "index",
           "named": true
         },
@@ -451,6 +463,10 @@
         },
         {
           "type": "call",
+          "named": true
+        },
+        {
+          "type": "comment",
           "named": true
         },
         {
@@ -604,6 +620,10 @@
           "named": true
         },
         {
+          "type": "if_statement",
+          "named": true
+        },
+        {
           "type": "index",
           "named": true
         },
@@ -703,6 +723,10 @@
           "named": true
         },
         {
+          "type": "if_statement",
+          "named": true
+        },
+        {
           "type": "index",
           "named": true
         },
@@ -750,7 +774,7 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": false,
       "types": [
         {
@@ -775,6 +799,10 @@
         },
         {
           "type": "call",
+          "named": true
+        },
+        {
+          "type": "comment",
           "named": true
         },
         {
@@ -904,6 +932,10 @@
         },
         {
           "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "if_statement",
           "named": true
         },
         {
@@ -1142,6 +1174,10 @@
           "named": true
         },
         {
+          "type": "if_statement",
+          "named": true
+        },
+        {
           "type": "index",
           "named": true
         },
@@ -1229,6 +1265,10 @@
           "named": true
         },
         {
+          "type": "comment",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -1262,6 +1302,109 @@
         },
         {
           "type": "unary",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "if_statement",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "access",
+          "named": true
+        },
+        {
+          "type": "arguments",
+          "named": true
+        },
+        {
+          "type": "array",
+          "named": true
+        },
+        {
+          "type": "assignment",
+          "named": true
+        },
+        {
+          "type": "binary",
+          "named": true
+        },
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "call",
+          "named": true
+        },
+        {
+          "type": "comment",
+          "named": true
+        },
+        {
+          "type": "conditional",
+          "named": true
+        },
+        {
+          "type": "do_expression",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "if_statement",
+          "named": true
+        },
+        {
+          "type": "index",
+          "named": true
+        },
+        {
+          "type": "loop_expression",
+          "named": true
+        },
+        {
+          "type": "match_expression",
+          "named": true
+        },
+        {
+          "type": "membership",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "record",
+          "named": true
+        },
+        {
+          "type": "record_update",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "unary",
+          "named": true
+        },
+        {
+          "type": "while_statement",
           "named": true
         }
       ]
@@ -1315,6 +1458,10 @@
           "named": true
         },
         {
+          "type": "comment",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -1358,7 +1505,7 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": false,
       "types": [
         {
@@ -1383,6 +1530,10 @@
         },
         {
           "type": "call",
+          "named": true
+        },
+        {
+          "type": "comment",
           "named": true
         },
         {
@@ -1478,6 +1629,10 @@
         },
         {
           "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "if_statement",
           "named": true
         },
         {
@@ -1735,6 +1890,10 @@
         },
         {
           "type": "call",
+          "named": true
+        },
+        {
+          "type": "comment",
           "named": true
         },
         {
@@ -2144,6 +2303,10 @@
           "named": true
         },
         {
+          "type": "if_statement",
+          "named": true
+        },
+        {
           "type": "index",
           "named": true
         },
@@ -2199,7 +2362,7 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": false,
       "types": [
         {
@@ -2224,6 +2387,10 @@
         },
         {
           "type": "call",
+          "named": true
+        },
+        {
+          "type": "comment",
           "named": true
         },
         {
@@ -2334,6 +2501,10 @@
         },
         {
           "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "if_statement",
           "named": true
         },
         {
@@ -2657,11 +2828,11 @@
   },
   {
     "type": "string",
-    "named": false
+    "named": true
   },
   {
     "type": "string",
-    "named": true
+    "named": false
   },
   {
     "type": "struct",

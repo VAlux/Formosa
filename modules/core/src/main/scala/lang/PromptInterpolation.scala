@@ -156,11 +156,8 @@ object PromptInterpolation:
         })
         .orElse(defaultBranch.flatMap(findInvocationArgs(name, _)))
     case FlowExpr.Do(region) =>
-      region.statements.iterator
-        .map {
-          case FlowStmt.Let(FlowBinding(_, value)) => findInvocationArgs(name, value)
-          case FlowStmt.Discard(value)             => findInvocationArgs(name, value)
-        }
+      region.statements.iterator.flatMap(FlowStmt.expressions)
+        .map(findInvocationArgs(name, _))
         .collectFirst { case Some(found) => found }
         .orElse(findInvocationArgs(name, region.result))
     case FlowExpr.Loop(bindings, body) =>
@@ -168,11 +165,8 @@ object PromptInterpolation:
         .map(binding => findInvocationArgs(name, binding.initialValue))
         .collectFirst { case Some(found) => found }
         .orElse(
-          body.statements.iterator
-            .map {
-              case FlowStmt.Let(FlowBinding(_, value)) => findInvocationArgs(name, value)
-              case FlowStmt.Discard(value)             => findInvocationArgs(name, value)
-            }
+          body.statements.iterator.flatMap(FlowStmt.expressions)
+        .map(findInvocationArgs(name, _))
             .collectFirst { case Some(found) => found }
         )
         .orElse(findInvocationArgs(name, body.result))

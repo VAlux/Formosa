@@ -153,9 +153,7 @@ object GoGenerationPrompt extends FormosaPrompt:
       val renderedBody = body.statements.map(renderStmt(_, "    ")) :+ s"    ${renderExpr(body.result)}"
       (List(s"loop ($renderedBindings):") ++ renderedBody).mkString("\n")
 
-  private def renderStmt(stmt: FlowStmt, indent: String): String = stmt match
-    case FlowStmt.Let(FlowBinding(name, expr)) => s"$indent$name = ${renderExpr(expr)}"
-    case FlowStmt.Discard(expr)                => s"${indent}_ = ${renderExpr(expr)}"
+  private def renderStmt(stmt: FlowStmt, indent: String): String = FlowStmt.render(stmt, indent, renderExpr)
 
   private def renderAssertion(assertion: TestAssertion): String = assertion match
     case TestAssertion.Bool(expr) => renderExpr(expr)

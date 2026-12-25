@@ -499,6 +499,18 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 
 **Struct updates.** Write `{timer with paused: true}` to copy a struct and replace the named fields. The original value stays the same.
 
+**Conditional steps.** Declare a variable with `var`, then update it in an `if` statement.
+
+```fz
+var label = "low"
+if score > 90:
+  label := "top"
+else if score > 50:
+  label := "mid"
+```
+
+**Long expressions.** Put an expression in parentheses to continue it on the next line. Indent continued lines by two spaces.
+
 **Multiline literals.** In flows and tests, indent each level of a JSON-style struct or array by two spaces. Align the closing brace or bracket with the line that opened it. Keep commas between fields and elements. You can also use `items = [...]` for a struct field.
 
 ```fz

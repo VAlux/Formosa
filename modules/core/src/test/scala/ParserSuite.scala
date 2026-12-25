@@ -1105,8 +1105,8 @@ class ParserSuite extends munit.FunSuite:
     val flow = parse(src).flows.head
     flow.statements match
       case List(FlowStmt.Let(lang.FlowBinding("result", FlowExpr.Do(region)))) =>
-        region.result match
-          case FlowExpr.Loop(_, LoopBody(_, FlowExpr.IfThenElse(cond, _, _))) =>
+        region.statements(1) match
+          case FlowStmt.Repeat(_, cond, _) =>
             assertEquals(
               cond,
               FlowExpr.IfThenElse(
@@ -1124,7 +1124,7 @@ class ParserSuite extends munit.FunSuite:
               )
             )
           case other =>
-            fail(s"Expected while sugar to lower into loop control, got $other")
+            fail(s"Expected a while statement, got $other")
       case other =>
         fail(s"Expected sugared flow to lower into a single do region, got $other")
 
@@ -1415,7 +1415,7 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
-  test("mutable-looking while sugar lowers to the loop core"):
+  test("while names the variables it updates"):
     val src =
       """block lt(a: int, b: int) -> bool
         |  Returns true if a is less than b.
@@ -1437,11 +1437,11 @@ class ParserSuite extends munit.FunSuite:
     val flow = parse(src).flows.head
     flow.statements match
       case List(FlowStmt.Let(lang.FlowBinding("result", FlowExpr.Do(region)))) =>
-        region.result match
-          case FlowExpr.Loop(bindings, _) =>
-            assertEquals(bindings.map(_.name), List("i", "acc"))
+        region.statements(2) match
+          case FlowStmt.Repeat(names, _, _) =>
+            assertEquals(names, List("i", "acc"))
           case other =>
-            fail(s"Expected mutable sugar to lower into loop, got $other")
+            fail(s"Expected a while statement, got $other")
       case other =>
         fail(s"Expected sugared flow to lower into a single do region, got $other")
 

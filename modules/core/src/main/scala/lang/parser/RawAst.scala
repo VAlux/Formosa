@@ -22,7 +22,8 @@ private[lang] object RawFlowExpr:
   final case class StructLiteral(fields: List[(String, RawFlowExpr)]) extends RawFlowExpr
 
   /** Copy of a struct value with some fields replaced: `{timer with paused: true}`. */
-  final case class StructUpdate(base: RawFlowExpr, fields: List[(String, RawFlowExpr)]) extends RawFlowExpr
+  final case class StructUpdate(base: RawFlowExpr, fields: List[(String, RawFlowExpr)], at: SourceOffset)
+      extends RawFlowExpr
 
   /** Source array literal before contextual type inference has assigned a concrete fixed-size array type. */
   final case class ArrayLiteral(items: List[RawFlowExpr]) extends RawFlowExpr
@@ -31,11 +32,11 @@ private[lang] object RawFlowExpr:
   final case class Index(target: RawFlowExpr, index: RawFlowExpr) extends RawFlowExpr
   final case class Do(region: RawFlowRegion) extends RawFlowExpr
   final case class IfThenElse(cond: RawFlowExpr, thenBranch: RawFlowExpr, elseBranch: RawFlowExpr) extends RawFlowExpr
-  final case class Binary(op: FlowOperator, left: RawFlowExpr, right: RawFlowExpr) extends RawFlowExpr
-  final case class Negate(arg: RawFlowExpr) extends RawFlowExpr
+  final case class Binary(op: FlowOperator, left: RawFlowExpr, right: RawFlowExpr, at: SourceOffset) extends RawFlowExpr
+  final case class Negate(arg: RawFlowExpr, at: SourceOffset) extends RawFlowExpr
 
-  /** Records the source line for type errors in the operators of an inline expression. */
-  final case class Located(expr: RawFlowExpr, source: SourceRef) extends RawFlowExpr
+  /** Records the source lines of an inline expression for its type errors. */
+  final case class Located(expr: RawFlowExpr, lines: SourceLines) extends RawFlowExpr
   final case class Yield(expr: RawFlowExpr) extends RawFlowExpr
   final case class Recur(args: List[RawFlowExpr]) extends RawFlowExpr
   final case class Loop(bindings: List[(String, RawFlowExpr)], body: RawFlowRegion) extends RawFlowExpr
@@ -46,6 +47,7 @@ private[lang] sealed trait RawFlowStmt
 private[lang] object RawFlowStmt:
   final case class Let(result: String, expr: RawFlowExpr) extends RawFlowStmt
   final case class Discard(expr: RawFlowExpr) extends RawFlowStmt
+  final case class If(cond: RawFlowExpr, yes: List[RawFlowStmt], no: List[RawFlowStmt]) extends RawFlowStmt
 
 /** Sequence of [[RawFlowStmt]] terminated by a result expression. Mirrors `do:`/loop-body shapes. */
 private[lang] case class RawFlowRegion(statements: List[RawFlowStmt], result: RawFlowExpr)
@@ -58,7 +60,14 @@ private[lang] case class RawMatchArm(pattern: FlowLiteral, body: RawFlowExpr)
 private[lang] sealed trait RawFlowSurfaceStmt
 
 private[lang] object RawFlowSurfaceStmt:
-  final case class Bind(result: String, expr: RawFlowExpr, isMutableDecl: Boolean = false, isReassign: Boolean = false)
+  final case class Bind(
+      result: String,
+      expr: RawFlowExpr,
+      isMutableDecl: Boolean = false,
+      isReassign: Boolean = false,
+      source: Option[SourceRef] = None
+  ) extends RawFlowSurfaceStmt
+  final case class If(cond: RawFlowExpr, yes: List[RawFlowSurfaceStmt], no: List[RawFlowSurfaceStmt])
       extends RawFlowSurfaceStmt
   final case class While(cond: RawFlowExpr, body: List[RawFlowSurfaceStmt]) extends RawFlowSurfaceStmt
 

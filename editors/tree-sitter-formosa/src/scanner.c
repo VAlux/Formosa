@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum Token { NEWLINE, INDENT, DEDENT, TEST, PROMPT, ASSET, REFERENCE, LITERAL_NEWLINE, ASSET_DIRECTIVE, SUITE_NEWLINE, RECOVERY };
+enum Token { NEWLINE, INDENT, DEDENT, TEST, PROMPT, ASSET, REFERENCE, LITERAL_NEWLINE, ASSET_DIRECTIVE, SUITE_NEWLINE, RECOVERY, OPERATOR_BREAK, EXPRESSION_END };
 
 // Every level is exactly two spaces. A newline looks ahead to the next
 // nonblank line, then each subsequent scan emits at most one layout token.
@@ -88,6 +88,18 @@ static bool text(TSLexer *l, const bool *valid) {
     return consumed;
 }
 
+// No statement can start with one of these, so the line continues the expression above it.
+static bool continues(TSLexer *l) {
+    int c = l->lookahead;
+    if (c == '/') {
+        advance(l);
+        return l->lookahead != '/';
+    }
+    if (c && strchr("+-*%=!<>)]}", c)) return true;
+    if (c != 'a' && c != 'o') return false;
+    return consume(l, c == 'a' ? "and" : "or") && l->lookahead == ' ';
+}
+
 bool tree_sitter_formosa_external_scanner_scan(void *p, TSLexer *l, const bool *valid) {
     State *s = p;
     if (s->target < s->depth && valid[DEDENT]) {
@@ -102,7 +114,8 @@ bool tree_sitter_formosa_external_scanner_scan(void *p, TSLexer *l, const bool *
     }
     if (!valid[RECOVERY] && !eol(l) && (valid[PROMPT] || valid[ASSET] || valid[TEST]))
         return text(l, valid);
-    if (!valid[NEWLINE] && !valid[LITERAL_NEWLINE] && !valid[SUITE_NEWLINE]) return false;
+    if (!valid[NEWLINE] && !valid[LITERAL_NEWLINE] && !valid[SUITE_NEWLINE] && !valid[EXPRESSION_END])
+        return false;
     while (l->lookahead == ' ' || l->lookahead == '\t') l->advance(l, true);
     if (!eol(l) || s->ended) return false;
     bool literal = valid[LITERAL_NEWLINE] && !valid[RECOVERY];
@@ -120,6 +133,13 @@ bool tree_sitter_formosa_external_scanner_scan(void *p, TSLexer *l, const bool *
     if (!l->eof(l) &&
         (spaces % 2 || spaces > 2 * (s->depth + 1) || (!literal && l->lookahead == '\t')))
         return false;
+    if (valid[EXPRESSION_END] && !valid[RECOVERY] && !literal && !l->eof(l)) {
+        l->mark_end(l);
+        if (continues(l)) {
+            l->result_symbol = OPERATOR_BREAK;
+            return true;
+        }
+    }
     // An unfinished RHS must not consume the next declaration as a continuation.
     bool suite = valid[SUITE_NEWLINE] && !valid[RECOVERY] && !l->eof(l) && spaces > 2 * s->depth;
     if (!suite && !literal && !valid[NEWLINE]) return false;

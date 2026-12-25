@@ -1,7 +1,7 @@
 package lang.parser
 
 import lang.model.EffectSet
-import lang.model.flow.Flow.{FlowBinding, FlowRegion, LoopBody}
+import lang.model.flow.Flow.{FlowRegion, LoopBody}
 import lang.model.flow.{FlowExpr, FlowStmt}
 
 /** Computes the union of [[EffectSet]]s reachable from a flow expression or statement.
@@ -50,9 +50,8 @@ private[parser] final class EffectInferencer(
     case FlowExpr.Loop(bindings, body) =>
       bindings.foldLeft(inferLoopBody(body))((acc, binding) => acc ++ inferExpr(binding.initialValue))
 
-  def inferStmt(stmt: FlowStmt): EffectSet = stmt match
-    case FlowStmt.Let(FlowBinding(_, expr)) => inferExpr(expr)
-    case FlowStmt.Discard(expr)             => inferExpr(expr)
+  def inferStmt(stmt: FlowStmt): EffectSet =
+    FlowStmt.expressions(stmt).foldLeft(EffectSet.empty)((acc, expr) => acc ++ inferExpr(expr))
 
   private def inferRegion(region: FlowRegion): EffectSet =
     region.statements.foldLeft(inferExpr(region.result))((acc, stmt) => acc ++ inferStmt(stmt))

@@ -1,8 +1,8 @@
 package lang
 
 import lang.model.flow.Flow.{FlowBinding, FlowRegion, MatchArm, OrderedBinding, OrderedLoopBinding, OrderedRegion, LoopBinding}
-import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowOperator, FlowStmt, OrderedFlow}
-import lang.model.{FormosaType, OrderedAtom, OrderedStmt, OrderedValue}
+import lang.model.flow.{Flow, FlowBlock, FlowExpr, FlowLiteral, FlowOperator, FlowStmt, OrderedFlow}
+import lang.model.{FormosaType, OrderedAtom, OrderedBlock, OrderedStmt, OrderedValue}
 
 import scala.collection.mutable
 
@@ -28,11 +28,35 @@ object FlowNormalizer:
       case error: RuntimeException =>
         Left(DiagnosticReport.one(Diagnostic(DiagnosticDomain.normalizing, error.getMessage, source)))
 
+  /** Read every binding at least once, because Go rejects local variables that are never used. Bindings in a test body
+    * are left alone, since later assertions are normalized separately.
+    */
+  def readUnusedBindings(flow: OrderedFlow): OrderedFlow =
+    val used = mutable.Set(flow.output.name)
+    TypeDependencies.visit(flow.statements) { case OrderedAtom.Var(name) => used += name }
+
+    def region(r: OrderedRegion): OrderedRegion = OrderedRegion(statements(r.statements), value(r.result))
+    def block(b: OrderedBlock): OrderedBlock = b.copy(statements = statements(b.statements))
+    def value(v: OrderedValue): OrderedValue = v match
+      case OrderedValue.Condition(cond, yes, no, unit) => OrderedValue.Condition(cond, region(yes), region(no), unit)
+      case OrderedValue.Loop(bindings, body)           => OrderedValue.Loop(bindings, region(body))
+      case OrderedValue.Yield(inner)                   => OrderedValue.Yield(value(inner))
+      case other                                       => other
+    def statements(stmts: List[OrderedStmt]): List[OrderedStmt] = stmts.flatMap {
+      case OrderedStmt.Let(OrderedBinding(name, v)) =>
+        val let = OrderedStmt.Let(OrderedBinding(name, value(v)))
+        if used(name) then List(let) else List(let, OrderedStmt.Discard(OrderedValue.Atom(OrderedAtom.Var(name))))
+      case OrderedStmt.Discard(v)                      => List(OrderedStmt.Discard(value(v)))
+      case OrderedStmt.Branch(names, cond, yes, no)    => List(OrderedStmt.Branch(names, cond, block(yes), block(no)))
+      case OrderedStmt.Repeat(bindings, test, cond, b) => List(OrderedStmt.Repeat(bindings, statements(test), cond, block(b)))
+    }
+    flow.copy(statements = statements(flow.statements))
+
   private def normalizeUnsafe(flow: Flow): OrderedFlow =
     val reservedNames = mutable.Set.from(flow.inputs.map(_.name))
     flow.statements.foreach {
       case FlowStmt.Let(FlowBinding(name, _)) => reservedNames += name
-      case FlowStmt.Discard(_)                => ()
+      case _                                  => ()
     }
     reservedNames += flow.output.name
 
@@ -162,10 +186,38 @@ object FlowNormalizer:
             stmts ++ valueStmts :+ OrderedStmt.Let(OrderedBinding(normalizedName, value)),
             currentEnv + (name -> normalizedName)
           )
+        case ((stmts, currentEnv), FlowStmt.Assign(name, expr, _)) =>
+          val (valueStmts, value) = normalizeValue(expr, currentEnv)
+          val updatedName = reserveScopedName(name)
+          (
+            stmts ++ valueStmts :+ OrderedStmt.Let(OrderedBinding(updatedName, value)),
+            currentEnv + (name -> updatedName)
+          )
+        case ((stmts, currentEnv), FlowStmt.Branch(names, cond, yes, no)) =>
+          val (condStmts, condAtom) = normalizeAtom(cond, currentEnv)
+          val blocks = (normalizeBlock(yes, currentEnv), normalizeBlock(no, currentEnv))
+          val updated = names.map(reserveScopedName)
+          (
+            stmts ++ condStmts :+ OrderedStmt.Branch(updated, condAtom, blocks._1, blocks._2),
+            currentEnv ++ names.zip(updated)
+          )
+        case ((stmts, currentEnv), FlowStmt.Repeat(names, cond, body)) =>
+          val updated = names.map(reserveScopedName)
+          val bindings = names.zip(updated).map { (name, target) =>
+            OrderedLoopBinding(target, OrderedAtom.Var(currentEnv.getOrElse(name, name)))
+          }
+          val loopEnv = currentEnv ++ names.zip(updated)
+          val (test, condAtom) = normalizeAtom(cond, loopEnv)
+          (stmts :+ OrderedStmt.Repeat(bindings, test, condAtom, normalizeBlock(body, loopEnv)), loopEnv)
         case ((stmts, currentEnv), FlowStmt.Discard(expr)) =>
           val (valueStmts, value) = normalizeValue(expr, currentEnv)
           (stmts ++ valueStmts :+ OrderedStmt.Discard(value), currentEnv)
       }
+
+    def normalizeBlock(block: FlowBlock, env: Map[String, String]): OrderedBlock =
+      val (stmts, scope) = normalizeStatements(block.statements, env, renameBindings = true)
+      val values = block.values.map(normalizeAtom(_, scope))
+      OrderedBlock(stmts ++ values.flatMap(_._1), values.map(_._2))
 
     def normalizeRegion(region: FlowRegion, env: Map[String, String]): OrderedRegion =
       val (prefix, regionEnv) = normalizeStatements(region.statements, env, renameBindings = true)

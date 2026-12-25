@@ -100,10 +100,10 @@ private[parser] object FlowExpressionGrammar:
   /** `with` is a keyword only here, after the updated value. */
   private def structUpdateExpr[$: P]: P[RawFlowExpr] =
     P(
-      "{" ~ ws.rep ~ postfixExpr ~ ws.rep(1) ~ flowKeyword("with") ~ ws.rep ~
+      "{" ~ ws.rep ~ offset ~ postfixExpr ~ ws.rep(1) ~ flowKeyword("with") ~ ws.rep ~
         structLiteralField.rep(1, sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~
         ws.rep ~ "}"
-    ).map(RawFlowExpr.StructUpdate(_, _))
+    ).map((at, base, fields) => RawFlowExpr.StructUpdate(base, fields, at))
 
   /** Parses a source array literal. The concrete array type is inferred later from context or element values. */
   private def arrayLiteralExpr[$: P]: P[RawFlowExpr] =
@@ -165,30 +165,30 @@ private[parser] object FlowExpressionGrammar:
       }
     }
 
-  private def multiplicativeOp[$: P]: P[FlowOperator] =
-    P(CharIn("*/%").!).map {
-      case "*" => FlowOperator.Mul
-      case "/" => FlowOperator.Div
-      case _   => FlowOperator.Mod
-    }
+  private type Operator = (SourceOffset, FlowOperator)
 
-  private def additiveOp[$: P]: P[FlowOperator] =
-    P(CharIn("+\\-").!).map(token => if token == "+" then FlowOperator.Add else FlowOperator.Sub)
+  private def offset[$: P]: P[SourceOffset] = P(Index).map(SourceOffset(_))
 
-  private def comparisonOp[$: P]: P[FlowOperator] =
-    P(StringIn("==", "!=", "<=", ">=", "<", ">").!).map(token => FlowOperator.values.find(_.token == token).get)
+  private def operator(token: String): FlowOperator = FlowOperator.values.find(_.token == token).get
+
+  private def multiplicativeOp[$: P]: P[Operator] = P(offset ~ CharIn("*/%").!.map(operator))
+
+  private def additiveOp[$: P]: P[Operator] = P(offset ~ CharIn("+\\-").!.map(operator))
+
+  private def comparisonOp[$: P]: P[Operator] =
+    P(offset ~ StringIn("==", "!=", "<=", ">=", "<", ">").!.map(operator))
 
   private def negateExpr[$: P]: P[RawFlowExpr] =
-    P(postfixExpr | ("-" ~ ws.rep ~ negateExpr).map(RawFlowExpr.Negate.apply))
+    P(postfixExpr | (offset ~ "-" ~ ws.rep ~ negateExpr).map((at, arg) => RawFlowExpr.Negate(arg, at)))
 
-  private def infixChain(parsed: (RawFlowExpr, Seq[(FlowOperator, RawFlowExpr)])): RawFlowExpr =
-    parsed._2.foldLeft(parsed._1) { case (left, (op, right)) => RawFlowExpr.Binary(op, left, right) }
+  private def infixChain(first: RawFlowExpr, rest: Seq[(SourceOffset, FlowOperator, RawFlowExpr)]): RawFlowExpr =
+    rest.foldLeft(first) { case (left, (at, op, right)) => RawFlowExpr.Binary(op, left, right, at) }
 
   private def multiplicativeExpr[$: P]: P[RawFlowExpr] =
-    P(negateExpr ~ (ws.rep ~ multiplicativeOp ~ ws.rep ~ negateExpr).rep).map(infixChain)
+    P(negateExpr ~ (ws.rep ~ multiplicativeOp ~ ws.rep ~ negateExpr).rep).map(infixChain(_, _))
 
   private def additiveExpr[$: P]: P[RawFlowExpr] =
-    P(multiplicativeExpr ~ (ws.rep ~ additiveOp ~ ws.rep ~ multiplicativeExpr).rep).map(infixChain)
+    P(multiplicativeExpr ~ (ws.rep ~ additiveOp ~ ws.rep ~ multiplicativeExpr).rep).map(infixChain(_, _))
 
   private def comparisonExpr[$: P]: P[RawFlowExpr] =
     P(additiveExpr ~ (ws.rep ~ comparisonOp ~ ws.rep ~ additiveExpr).rep).map { (left, rest) =>

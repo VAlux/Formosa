@@ -157,6 +157,71 @@ class TestRunnerSuite extends munit.FunSuite:
     )
     unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
 
+  test("runs statement branches and nested loops"):
+    val file = writeTempProgram(
+      """flow grade(n: int) -> out: string
+        |  var out = "low"
+        |  if n > 90:
+        |    out := "top"
+        |  else if n > 50:
+        |    out := "mid"
+        |
+        |  test each branch
+        |    expect grade(95) == "top"
+        |    expect grade(60) == "mid"
+        |    expect grade(5) == "low"
+        |
+        |flow both(b: bool) -> out: long
+        |  var x = 0
+        |  var out = 0
+        |  if b:
+        |    x := 1
+        |    out := 10
+        |  else:
+        |    x := 2
+        |  if x == 2:
+        |    out := out + 5
+        |
+        |  test joins every variable
+        |    expect both(true) == 10
+        |    expect both(false) == 5
+        |
+        |flow primes(limit: int) -> count: int
+        |  var n = 2
+        |  var found = 0
+        |  while n <= limit:
+        |    var d = 2
+        |    var prime = true
+        |    while d * d <= n and prime:
+        |      if n % d == 0:
+        |        prime := false
+        |      d := d + 1
+        |    if prime:
+        |      found := found + 1
+        |    n := n + 1
+        |  count = found
+        |
+        |  test nested loops
+        |    expect primes(30) == 10
+        |    expect primes(1) == 0
+        |
+        |flow inside(n: int) -> out: int
+        |  out =
+        |    loop (i = 0, sum = 0):
+        |      if i > 2:
+        |        ignored = grade(i)
+        |      if i >= n then
+        |        yield sum
+        |      else
+        |        recur(i + 1, (sum
+        |          + i))
+        |
+        |  test statement in a loop expression
+        |    expect inside(5) == 10
+        |""".stripMargin
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
   test("fails when a flow test reaches a fluid block dependency"):
     val program = unwrap(Parser.parseProgramDef(
       """block add1(x: int) -> result: int

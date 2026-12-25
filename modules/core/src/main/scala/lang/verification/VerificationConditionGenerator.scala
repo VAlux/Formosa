@@ -1,7 +1,7 @@
 package lang.verification
 
 import lang.*
-import lang.model.{BlockKind, FormosaType, OrderedAtom, OrderedStmt, OrderedValue}
+import lang.model.{BlockKind, FormosaType, OrderedAtom, OrderedBlock, OrderedStmt, OrderedValue}
 import lang.model.FormosaType.{Bool, Int32, Int64}
 import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowOperator, FlowStmt}
 import lang.verification.Predicate.*
@@ -280,6 +280,46 @@ private[verification] final class VerificationConditionGenerator(
         Choose(Binary(Operator.Eq, index, Number(i, Int32)), item, rest)
       }
 
+    /** Run both reachable branches and join their results. */
+    private def fork(
+        test: Predicate,
+        yes: () => List[Predicate],
+        no: () => List[Predicate]
+    ): List[Predicate] =
+      val before = facts
+      def branch(guard: Predicate, run: () => List[Predicate]): Option[(List[Predicate], List[Predicate])] =
+        // Evaluate each side against the same prefix. Only new facts cross the join, guarded by this path.
+        val path = guard :: before
+        val query = VerificationCondition(
+          target.name,
+          "branch reachability",
+          program.sources.flows.get(target.name),
+          path,
+          Truth(false)
+        )
+        Option.when(satisfiable(query)) {
+          facts = path
+          val results = run()
+          val added = facts.take(facts.length - path.length)
+          results -> added.map(fact => Binary(Operator.Implies, guard, fact))
+        }
+      val positive = branch(test, yes)
+      val negative = branch(Not(test), no)
+      facts = positive.toList.flatMap(_._2) ++ negative.toList.flatMap(_._2) ++ before
+      (positive, negative) match
+        case (Some((as, _)), Some((bs, _))) =>
+          as.zip(bs).map { (a, b) =>
+            if !ContractTypeChecker.supported(a.tpe) then
+              if a == b then a else unsupported(target.name, "aggregate conditional result")
+            else
+              val result = fresh(a.tpe)
+              facts = Binary(Operator.Eq, result, Choose(test, a, expect(b, a.tpe, "if branches"))) :: facts
+              result
+          }
+        case (Some((as, _)), None) => as
+        case (None, Some((bs, _))) => bs
+        case _                     => unsupported(target.name, "inconsistent assumptions at conditional")
+
     private def statements(stmts: List[OrderedStmt], initial: Bindings, stack: Set[String]): Bindings =
       stmts.foldLeft(initial) {
         case (env, OrderedStmt.Let(OrderedBinding(name, rhs))) =>
@@ -291,6 +331,13 @@ private[verification] final class VerificationConditionGenerator(
               facts = Binary(Operator.Eq, result, term) :: facts
               env.updated(name, result)
             case _ => env.updated(name, term)
+        case (env, OrderedStmt.Branch(names, cond, yes, no)) =>
+          val test = expect(atom(cond, env), Bool, "if condition")
+          def results(block: OrderedBlock)(): List[Predicate] =
+            val local = statements(block.statements, env, stack)
+            block.values.map(atom(_, local))
+          env ++ names.zip(fork(test, results(yes), results(no)))
+        case (_, _: OrderedStmt.Repeat) => unsupported(target.name, "while loops, use an annotated loop")
         case (env, OrderedStmt.Discard(rhs)) =>
           value(rhs, env, stack)
           env
@@ -301,36 +348,10 @@ private[verification] final class VerificationConditionGenerator(
       case OrderedValue.Call(id, name, args) => call(id, name, args.map(atom(_, env)), stack)
       case OrderedValue.Condition(cond, yes, no, false) =>
         val test = expect(atom(cond, env), Bool, "if condition")
-        val before = facts
-        def branch(guard: Predicate, region: OrderedRegion): Option[(Predicate, List[Predicate])] =
-          // Evaluate each side against the same prefix. Only new facts cross the join, guarded by this path.
-          val path = guard :: before
-          val query = VerificationCondition(
-            target.name,
-            "branch reachability",
-            program.sources.flows.get(target.name),
-            path,
-            Truth(false)
-          )
-          Option.when(satisfiable(query)) {
-            facts = path
-            val local = statements(region.statements, env, stack)
-            val result = value(region.result, local, stack)
-            val added = facts.take(facts.length - path.length)
-            result -> added.map(fact => Binary(Operator.Implies, guard, fact))
-          }
-        val positive = branch(test, yes)
-        val negative = branch(Not(test), no)
-        facts = positive.toList.flatMap(_._2) ++ negative.toList.flatMap(_._2) ++ before
-        (positive, negative) match
-          case (Some((a, _)), Some((b, _))) =>
-            if !ContractTypeChecker.supported(a.tpe) then unsupported(target.name, "aggregate conditional result")
-            val result = fresh(a.tpe)
-            facts = Binary(Operator.Eq, result, Choose(test, a, expect(b, a.tpe, "if branches"))) :: facts
-            result
-          case (Some((a, _)), None) => a
-          case (None, Some((b, _))) => b
-          case _                    => unsupported(target.name, "inconsistent assumptions at conditional")
+        def result(region: OrderedRegion)(): List[Predicate] =
+          val local = statements(region.statements, env, stack)
+          List(value(region.result, local, stack))
+        fork(test, result(yes), result(no)).head
       case OrderedValue.Condition(_, _, _, true) => unsupported(target.name, "unit match")
       case _                                     => unsupported(target.name, "loops and loop control")
 

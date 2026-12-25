@@ -54,15 +54,36 @@ private[parser] final class FlowBodyParser(
 
   private def parseInlineFlowExpr(text: String, lineIdx: Int): RawFlowExpr =
     parse(text, inlineFlowExpr(using _)) match
-      case Parsed.Success(value, _) => located(value, lineIdx)
-      case failure: Parsed.Failure  => sys.error(failure.trace().longAggregateMsg)
+      case Parsed.Success(value, _) => located(value, text, lineIdx)
+      case failure: Parsed.Failure  => syntaxError(failure, text, lineIdx)
 
-  private def located(expr: RawFlowExpr, lineIdx: Int): RawFlowExpr =
+  /** Physical lines between the start of the joined line and the start of `text` in it. */
+  private def linesBefore(text: String, lineIdx: Int): Int =
+    val content = lines(lineIdx).content
+    ParserKit.lineBreaks(content.take(content.indexOf(text)))
+
+  private def syntaxError(failure: Parsed.Failure, text: String, lineIdx: Int): Nothing =
+    // Alternatives backtrack to an opening bracket, so locate the furthest position that any rule reached.
+    var furthest = failure.index
+    val reach = new fastparse.internal.Instrument:
+      def beforeParse(parser: String, index: Int): Unit = furthest = furthest.max(index)
+      def afterParse(parser: String, index: Int, success: Boolean): Unit = ()
+    parse(text, inlineFlowExpr(using _), instrument = reach)
+    val offset = linesBefore(text, lineIdx) + ParserKit.lineBreaks(text.take(furthest))
+    val message = failure.trace().longAggregateMsg.replace("\\u000b", " ").replace(ParserKit.lineBreak, ' ')
+    throw FlowSyntaxError(lines(lineIdx).number + offset, message)
+
+  private def located(expr: RawFlowExpr, text: String, lineIdx: Int): RawFlowExpr =
     var checked = false
     lang.TypeDependencies.visit(expr) {
       case _: RawFlowExpr.Binary | _: RawFlowExpr.Negate | _: RawFlowExpr.StructUpdate => checked = true
     }
-    if checked then sourceAt(lineIdx).fold(expr)(RawFlowExpr.Located(expr, _)) else expr
+    if !checked then expr
+    else
+      val first = lineIdx + linesBefore(text, lineIdx)
+      val starts = 0 :: text.indices.filter(text(_) == ParserKit.lineBreak).map(_ + 1).toList
+      val sources = starts.zipWithIndex.flatMap((start, i) => sourceAt(first + i).map(start -> _))
+      if sources.isEmpty then expr else RawFlowExpr.Located(expr, SourceLines(sources))
 
   /** `name = value`, as opposed to an expression that contains `=` in a comparison, label or string. */
   private def isAssignment(text: String): Boolean = text.matches("(?s)[A-Za-z0-9_]+[ \\t]*=(?!=).*")
@@ -74,8 +95,8 @@ private[parser] final class FlowBodyParser(
 
   private def parseLoopBindings(text: String, lineIdx: Int): List[(String, RawFlowExpr)] =
     parse(text, loopHeaderExpr(using _)) match
-      case Parsed.Success(value, _) => value.map((name, expr) => name -> located(expr, lineIdx))
-      case failure: Parsed.Failure  => sys.error(failure.trace().longAggregateMsg)
+      case Parsed.Success(value, _) => value.map((name, expr) => name -> located(expr, text, lineIdx))
+      case failure: Parsed.Failure  => syntaxError(failure, text, lineIdx)
 
   private def parseCaseLiteral(text: String): FlowLiteral =
     parse(text, inlineCaseLiteral(using _)) match
@@ -250,6 +271,10 @@ private[parser] final class FlowBodyParser(
         val (expr, after) = parseYield(line, idx + 1)
         resultExpr = Some(expr)
         idx = after
+      else if isIfStatement(line.content) then
+        val (stmt, after) = parseIfStatement(line, line.content, idx + 1)
+        statements = statements :+ regionStatement(line)(stmt)
+        idx = after
       else if parseBareCallExpr(line.content).nonEmpty || isMatchHeader(line.content) then
         val (expr, after) = parseStandaloneExpr(line, idx + 1)
         if hasFollowingSibling(after, bodyIndent) then
@@ -271,6 +296,49 @@ private[parser] final class FlowBodyParser(
     while idx < lines.length && lines(idx).content.isEmpty do idx += 1
     (RawFlowRegion(statements, result), idx)
 
+  /** `if condition:` starts a statement. An `if` expression has a `then` outside brackets. */
+  private def isIfStatement(text: String): Boolean =
+    text.startsWith("if ") && text.endsWith(":") && {
+      var depth = 0
+      val outside = "\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z0-9_]+|[()\\[\\]{}]".r.findAllIn(text).filter { token =>
+        if "([{".contains(token) then depth += 1
+        else if ")]}".contains(token) then depth -= 1
+        depth == 0
+      }
+      !outside.contains("then")
+    }
+
+  private def parseIfStatement(line: FlowLine, header: String, nextIdx: Int): (RawFlowSurfaceStmt.If, Int) =
+    val condText = header.stripPrefix("if ").dropRight(1).trim
+    if condText.isEmpty then syntaxError(line, "If condition is empty")
+    val cond = parseInlineFlowExpr(condText, nextIdx - 1)
+
+    def block(start: Int, name: String): (List[RawFlowSurfaceStmt], Int) =
+      val first = nextNonBlank(start, line.indent).getOrElse(syntaxError(line, s"Expected an indented $name branch"))
+      val (body, after) = parseSurfaceStatements(first, lines(first).indent)
+      nextNonBlank(after, line.indent).foreach { idx =>
+        syntaxError(lines(idx), "An 'if' statement cannot use 'yield'. Use 'if ... then ... else' for a value")
+      }
+      (body, after)
+
+    val (yes, afterYes) = block(nextIdx, "if")
+    nextNonBlank(afterYes, line.indent - 1).filter(lines(_).indent == line.indent) match
+      case Some(idx) if lines(idx).content == "else:" =>
+        val (no, after) = block(idx + 1, "else")
+        (RawFlowSurfaceStmt.If(cond, yes, no), after)
+      case Some(idx) if lines(idx).content.startsWith("else ") && isIfStatement(lines(idx).content.drop(5).trim) =>
+        val (nested, after) = parseIfStatement(lines(idx), lines(idx).content.drop(5).trim, idx + 1)
+        (RawFlowSurfaceStmt.If(cond, yes, List(nested)), after)
+      case _ => (RawFlowSurfaceStmt.If(cond, yes, Nil), afterYes)
+
+  /** Statements that are also valid inside `do:` and `loop`, which have no mutable variables. */
+  private def regionStatement(line: FlowLine)(stmt: RawFlowSurfaceStmt): RawFlowStmt = stmt match
+    case RawFlowSurfaceStmt.Bind("_", expr, false, false, _)  => RawFlowStmt.Discard(expr)
+    case RawFlowSurfaceStmt.Bind(name, expr, false, false, _) => RawFlowStmt.Let(name, expr)
+    case RawFlowSurfaceStmt.If(cond, yes, no) =>
+      RawFlowStmt.If(cond, yes.map(regionStatement(line)), no.map(regionStatement(line)))
+    case _ => syntaxError(line, "'var', ':=' and 'while' cannot be used inside do: or loop")
+
   private def parseWhile(line: FlowLine, nextIdx: Int): (RawFlowSurfaceStmt.While, Int) =
     val suffix = line.content.stripPrefix("while").trim
     if !suffix.endsWith(":") then syntaxError(line, s"Malformed while statement: '${line.content}'")
@@ -289,7 +357,7 @@ private[parser] final class FlowBodyParser(
   private def parseAssignment(line: FlowLine, nextIdx: Int): (RawFlowSurfaceStmt.Bind, Int) =
     val (target, rhs) = splitAssignment(line, '=', "Assignment")
     val (expr, after) = parseExpr(rhs, line.indent, nextIdx)
-    (RawFlowSurfaceStmt.Bind(target, expr), after)
+    (RawFlowSurfaceStmt.Bind(target, expr, source = sourceAt(nextIdx - 1)), after)
 
   private def parseMutableDecl(line: FlowLine, nextIdx: Int): (RawFlowSurfaceStmt.Bind, Int) =
     val rest = line.content.stripPrefix("var ")
@@ -306,7 +374,7 @@ private[parser] final class FlowBodyParser(
     val target = line.content.substring(0, idx).trim
     if target.isEmpty then syntaxError(line, "Reassignment target is empty")
     val (expr, after) = parseExpr(line.content.substring(idx + 2), line.indent, nextIdx)
-    (RawFlowSurfaceStmt.Bind(target, expr, isReassign = true), after)
+    (RawFlowSurfaceStmt.Bind(target, expr, isReassign = true, source = sourceAt(nextIdx - 1)), after)
 
   /** Statement inside a do/loop region: assignment or discard (`_ = expr`). */
   private def parseRegionStmt(line: FlowLine, nextIdx: Int): (RawFlowStmt, Int) =
@@ -346,6 +414,10 @@ private[parser] final class FlowBodyParser(
             else return (statements, idx)
           else if line.content.startsWith("while ") then
             val (stmt, after) = parseWhile(line, idx + 1)
+            statements = statements :+ stmt
+            idx = after
+          else if isIfStatement(line.content) then
+            val (stmt, after) = parseIfStatement(line, line.content, idx + 1)
             statements = statements :+ stmt
             idx = after
           else if parseBareCallExpr(line.content).nonEmpty || isMatchHeader(line.content) then
