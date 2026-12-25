@@ -69,7 +69,7 @@ class VerificationCliSuite extends munit.FunSuite:
     val (exit, text) = verify("examples/verification-overflow.fz")
     assertEquals(exit, 1)
     assert(text.contains("x = 2147483647") && text.contains("result = -2147483648"), text)
-    assert(text.contains("verification-overflow.fz:7:12"), text)
+    assert(text.contains("verification-overflow.fz:2:12"), text)
     assert(text.contains("signed 32-bit"), text)
     val (failed, report) = verify("examples/verification-precondition.fz")
     assertEquals(failed, 1)

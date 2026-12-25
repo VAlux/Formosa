@@ -11,7 +11,7 @@ class FlowContractsSuite extends munit.FunSuite:
       "@decreases n" -> "@decreases n > 0",
       "@decreases n" -> "@decreases n\n  @decreases n",
       "@decreases n" -> "@decreases result",
-      "countdown(previous(n))" -> "0",
+      "countdown(n - 1)" -> "0",
       "@decreases i" -> "",
       "@invariant i >= 0" -> "@invariant i + 1",
       "@invariant i <= n" -> "@invariant missing == n",

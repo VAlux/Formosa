@@ -23,7 +23,7 @@ flow Main(port: int) -> unit
   server = httpListen(port)
   printBanner(config.text, port)
 
-  while gte(server, 0):
+  while server >= 0:
     conn = httpAccept(server)
     method = httpMethod(conn)
     path = httpPath(conn)

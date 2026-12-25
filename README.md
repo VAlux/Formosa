@@ -85,16 +85,13 @@ and doesn't change agent settings.
 Save this as [`first.fz`](examples/first.fz) in a new directory and open a terminal there.
 
 ```fz
-@import std/foundation/int.fz
-
 flow Main(a: int, b: int) -> total: int
-  total = add(a, b)
+  total = a + b
 
   test adds two numbers
     expect Main(40, 2) == 42
 ```
 
-- `@import` brings in integer functions, including `add`.
 - `flow Main` is where the program starts. It takes two integers, `a` and `b`.
 - `-> total: int` names the output. Assigning to `total` sets the value the program prints.
 - `test` gives an example the compiler can check.
@@ -275,7 +272,7 @@ and [integer approval limits by role](examples/verified-approval-limits.fz).
 
 ### Prove termination and safe array reads
 
-In [verified-induction.fz](examples/verified-induction.fz), `countdown` calls itself with a smaller argument. Its `@decreases n` clause lets the verifier use the contract of a recursive call once it has checked the preconditions and proved that the new measure is nonnegative and strictly smaller. The proof covers every input allowed by the preconditions, subject to the two reported block assumptions. It gives no bound on the stack consumed by compiled code.
+In [verified-induction.fz](examples/verified-induction.fz), `countdown` calls itself with a smaller argument. Its `@decreases n` clause lets the verifier use the contract of a recursive call once it has checked the preconditions and proved that the new measure is nonnegative and strictly smaller. The proof covers every input allowed by the preconditions. It depends on no block assumptions. It gives no bound on the stack consumed by compiled code.
 
 The same example uses `@invariant i >= 0`, `@invariant i <= n` and `@decreases i` on a loop. Formosa checks the invariants on entry, assumes them for an arbitrary iteration, and checks their preservation and the decrease on every reachable `recur`. Each reachable `yield` must establish the flow's postconditions. This first version supports a final loop assigned to the flow output, with scalar bindings initialized from inputs or literals.
 
@@ -485,7 +482,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | To do this | Use | Example |
 | --- | --- | --- |
 | Describe a pure function | `block` with a signature, instructions and tests | [Reverse a string](examples/reverse-string.fz) |
-| Connect functions | `flow` with calls and local bindings | [Add and double](examples/flow.fz) |
+| Compute and connect functions | `flow` with operators, calls and local bindings | [Add and double](examples/flow.fz) |
 | Group related fields | `struct` with typed fields | [Vectors](examples/geometry.fz) |
 | Repeat work | `var`, `while` and `:=` | [Sum a sequence](examples/mutable-sum.fz) |
 | Read input or print text | Import terminal functions | [Interactive greeting](examples/terminal-prompt.fz) |

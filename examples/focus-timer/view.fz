@@ -1,73 +1,19 @@
 @import std/foundation.fz
+@import std/runtime/terminal.fz
 @import timer.fz
 
 // Drawing. Each frame is one string, so it reaches the terminal in a single write.
 
-struct Control
-  @derives json as controlToJson, controlFromJson
-  text: string
-
-struct Screen
-  @derives json as screenToJson, screenFromJson
-  rows: int
-  cols: int
-
-// String literals have no escape for control characters, so JSON decoding supplies them.
-flow esc(code: string) -> s: string
-  s = concatString(controlFromJson("{\"text\":\"\\u001b\"}").value.text, code)
-
-  test is one control character
-    expect esc("") != ""
-    expect controlToJson({text: esc("[K")}) == "{\"text\":\"\\u001b[K\"}"
-
-flow bell() -> s: string
-  s = controlFromJson("{\"text\":\"\\u0007\"}").value.text
-
-flow join3(a: string, b: string, c: string) -> s: string
-  s = concatString(concatString(a, b), c)
-
-flow repeat(text: string, count: int) -> s: string
-  var out = ""
-  var i = 0
-  while lt(i, count):
-    out := concatString(out, text)
-    i := inc(i)
-  s = out
-
-  test repeats
-    expect repeat("ab", 3) == "ababab"
-    expect repeat("x", -2) == ""
-
-flow digitText(n: int) -> s: string
-  s =
-    n match
-      case 0: "0"
-      case 1: "1"
-      case 2: "2"
-      case 3: "3"
-      case 4: "4"
-      case 5: "5"
-      case 6: "6"
-      case 7: "7"
-      case 8: "8"
-      default: "9"
+// Ends a line and clears what an earlier, wider frame left behind.
+flow lineEnd() -> s: string
+  s = "\u001b[K\n"
 
 flow numberWidth(n: int) -> width: int
-  width = if gte(n, 100) then 3 else if gte(n, 10) then 2 else 1
-
-flow numberText(n: int) -> s: string
-  low = digitText(mod(n, 10))
-  mid = digitText(mod(div(n, 10), 10))
-  s = if gte(n, 100) then join3(digitText(div(n, 100)), mid, low) else if gte(n, 10) then concatString(mid, low) else low
-
-  test numbers up to three digits
-    expect numberText(0) == "0"
-    expect numberText(40) == "40"
-    expect numberText(107) == "107"
+  width = if n >= 100 then 3 else if n >= 10 then 2 else 1
 
 flow clockText(seconds: int) -> s: string
-  rest = mod(seconds, 60)
-  s = join3(numberText(div(seconds, 60)), if lt(rest, 10) then ":0" else ":", numberText(rest))
+  rest = seconds % 60
+  s = joinThree(intToString(seconds / 60), if rest < 10 then ":0" else ":", intToString(rest))
 
   test zero and long times
     expect clockText(0) == "0:00"
@@ -97,11 +43,11 @@ flow glyphRow(n: int, row: int) -> s: string
       case 2: 64
       case 3: 8
       default: 1
-  bits = mod(div(glyph(n), shift), 8)
-  left = if gte(bits, 4) then "██" else "  "
-  middle = if gte(mod(bits, 4), 2) then "██" else "  "
-  right = if eq(mod(bits, 2), 1) then "██" else "  "
-  s = join3(left, middle, right)
+  bits = glyph(n) / shift % 8
+  left = if bits >= 4 then "██" else "  "
+  middle = if bits % 4 >= 2 then "██" else "  "
+  right = if bits % 2 == 1 then "██" else "  "
+  s = joinThree(left, middle, right)
 
   test draws a four
     expect glyphRow(4, 0) == "██  ██"
@@ -114,30 +60,30 @@ flow glyphRow(n: int, row: int) -> s: string
     expect glyphRow(1, 4) == "██████"
 
 flow clockRow(seconds: int, row: int) -> s: string
-  minutes = div(seconds, 60)
-  rest = mod(seconds, 60)
-  hundreds = if gte(minutes, 100) then concatString(glyphRow(div(minutes, 100), row), "  ") else ""
-  tens = concatString(glyphRow(mod(div(minutes, 10), 10), row), "  ")
-  ones = glyphRow(mod(minutes, 10), row)
-  colon = if eq(row, 1) or eq(row, 3) then "  ██  " else "      "
-  secs = join3(glyphRow(div(rest, 10), row), "  ", glyphRow(mod(rest, 10), row))
-  s = concatString(join3(hundreds, tens, ones), concatString(colon, secs))
+  minutes = seconds / 60
+  rest = seconds % 60
+  hundreds = if minutes >= 100 then concatString(glyphRow(minutes / 100, row), "  ") else ""
+  left = joinThree(glyphRow(minutes / 10 % 10, row), "  ", glyphRow(minutes % 10, row))
+  colon = if row == 1 or row == 3 then "  ██  " else "      "
+  right = joinThree(glyphRow(rest / 10, row), "  ", glyphRow(rest % 10, row))
+  s = concatString(hundreds, joinThree(left, colon, right))
 
   test top row of 24:59
     expect clockRow(1499, 0) == "██████  ██  ██      ██████  ██████"
 
 flow clockWidth(seconds: int) -> width: int
-  width = if gte(seconds, 6000) then 42 else 34
+  width = if seconds >= 6000 then 42 else 34
 
 flow paint(color: string, text: string) -> s: string
-  s = concatString(join3(esc("[38;5;"), color, "m"), concatString(text, esc("[0m")))
+  s = concatString(joinThree("\u001b[38;5;", color, "m"), concatString(text, "\u001b[0m"))
 
 flow phaseColor(t: Timer) -> color: string
-  color =
+  active =
     t.phase match
-      case Focus: if t.paused then "245" else "209"
-      case ShortBreak: if t.paused then "245" else "79"
-      case LongBreak: if t.paused then "245" else "111"
+      case Focus: "209"
+      case ShortBreak: "79"
+      case LongBreak: "111"
+  color = if t.paused then "245" else active
 
 flow phaseTitle(phase: Phase) -> title: string
   title =
@@ -155,11 +101,11 @@ flow phaseTitleWidth(phase: Phase) -> width: int
 
 // Text width is passed in because color codes and block characters take no fixed number of bytes.
 flow centered(cols: int, width: int, text: string) -> line: string
-  line = join3(repeat(" ", div(sub(cols, width), 2)), text, esc("[K\n"))
+  line = joinThree(repeatString(" ", (cols - width) / 2), text, lineEnd())
 
 flow barFill(total: int, left: int, width: int) -> filled: int
-  second = max(div(total, 1000), 1)
-  filled = clamp(div(mul(sub(second, div(left, 1000)), width), second), 0, width)
+  seconds = max(total / 1000, 1)
+  filled = clamp((seconds - left / 1000) * width / seconds, 0, width)
 
   test progress from empty to full
     expect barFill(1500000, 1500000, 42) == 0
@@ -167,63 +113,65 @@ flow barFill(total: int, left: int, width: int) -> filled: int
     expect barFill(1500000, 0, 42) == 42
 
 flow bar(color: string, filled: int, width: int) -> s: string
-  s = concatString(paint(color, repeat("━", filled)), paint("238", repeat("━", sub(width, filled))))
+  s = concatString(paint(color, repeatString("━", filled)), paint("238", repeatString("━", width - filled)))
 
 flow filledDots(t: Timer) -> count: int
-  count = if t.phase in {LongBreak} and gt(t.completed, 0) then 4 else mod(t.completed, 4)
+  count = if t.phase == Phase.LongBreak and t.completed > 0 then 4 else t.completed % 4
 
   test a long break shows the full set
-    expect filledDots({phase: Phase.LongBreak, completed: 4, remainingMs: 1, paused: false, running: true}) == 4
-    expect filledDots({phase: Phase.Focus, completed: 5, remainingMs: 1, paused: false, running: true}) == 1
+    start = startTimer(makePlan(25, 5, 15))
+    expect filledDots({start with phase: Phase.LongBreak, completed: 4}) == 4
+    expect filledDots({start with completed: 5}) == 1
 
 flow dots(color: string, filled: int) -> s: string
-  s = concatString(paint(color, repeat("●  ", filled)), paint("240", repeat("○  ", sub(4, filled))))
+  s = concatString(paint(color, repeatString("●  ", filled)), paint("240", repeatString("○  ", 4 - filled)))
 
 flow keyHint(key: string, label: string) -> s: string
-  s = join3(paint("252", key), " ", paint("243", label))
+  s = joinThree(paint("252", key), " ", paint("243", label))
 
 flow hints(paused: bool) -> s: string
-  first = keyHint("space", if paused then "resume" else "pause ")
-  second = join3(keyHint("s", "skip"), "   ", keyHint("r", "restart"))
-  s = concatString(join3(first, "   ", second), concatString("   ", keyHint("q", "quit")))
+  first = joinThree(keyHint("space", if paused then "resume" else "pause "), "   ", keyHint("s", "skip"))
+  second = joinThree(keyHint("r", "restart"), "   ", keyHint("q", "quit"))
+  s = joinThree(first, "   ", second)
 
 flow todayLine(today: int, saved: bool) -> s: string
-  s = if saved then concatString("sessions today  ", numberText(today)) else "could not write focus-log.txt"
+  s = if saved then concatString("sessions today  ", intToString(today)) else "could not write focus-log.txt"
 
-flow fullFrame(plan: Plan, t: Timer, screen: Screen, today: int, saved: bool) -> frame: string
-  cols = screen.cols
+flow fullFrame(plan: Plan, t: Timer, size: TerminalSize, today: int, saved: bool) -> frame: string
+  cols = size.cols
   color = phaseColor(t)
   seconds = secondsLeft(t.remainingMs)
-  blank = esc("[K\n")
-  var out = concatString(esc("[H"), repeat(blank, div(sub(screen.rows, 17), 2)))
-  out := concatString(out, centered(cols, phaseTitleWidth(t.phase), concatString(esc("[1m"), paint(color, phaseTitle(t.phase)))))
-  out := concatString(out, centered(cols, 6, if t.paused then paint("252", "paused") else "      "))
-  out := concatString(out, blank)
+  title = concatString("\u001b[1m", paint(color, phaseTitle(t.phase)))
+  var top = concatString("\u001b[H", repeatString(lineEnd(), (size.rows - 17) / 2))
+  top := concatString(top, centered(cols, phaseTitleWidth(t.phase), title))
+  top := concatString(top, centered(cols, 6, if t.paused then paint("252", "paused") else "      "))
+  var clock = ""
   var row = 0
-  while lt(row, 5):
-    out := concatString(out, centered(cols, clockWidth(seconds), paint(color, clockRow(seconds, row))))
-    row := inc(row)
-  out := concatString(out, blank)
-  out := concatString(out, centered(cols, 42, bar(color, barFill(phaseMs(plan, t.phase), t.remainingMs, 42), 42)))
-  out := concatString(out, blank)
-  out := concatString(out, centered(cols, 10, dots(color, filledDots(t))))
-  out := concatString(out, blank)
-  todayWidth = if saved then add(16, numberWidth(today)) else 29
-  out := concatString(out, centered(cols, todayWidth, paint("243", todayLine(today, saved))))
-  out := concatString(out, blank)
-  out := concatString(out, centered(cols, 42, hints(t.paused)))
-  frame = concatString(out, esc("[J"))
+  while row < 5:
+    clock := concatString(clock, centered(cols, clockWidth(seconds), paint(color, clockRow(seconds, row))))
+    row := row + 1
+  progress = centered(cols, 42, bar(color, barFill(phaseMs(plan, t.phase), t.remainingMs, 42), 42))
+  sessions = centered(cols, 10, dots(color, filledDots(t)))
+  todayWidth = if saved then 16 + numberWidth(today) else 29
+  todayText = centered(cols, todayWidth, paint("243", todayLine(today, saved)))
+  keys = concatString(centered(cols, 42, hints(t.paused)), "\u001b[J")
+  upper = joinThree(joinThree(top, lineEnd(), clock), lineEnd(), progress)
+  lower = joinThree(joinThree(sessions, lineEnd(), todayText), lineEnd(), keys)
+  frame = joinThree(upper, lineEnd(), lower)
 
 flow smallFrame(t: Timer) -> frame: string
-  label = join3(phaseTitle(t.phase), if t.paused then " paused " else " ", clockText(secondsLeft(t.remainingMs)))
-  frame = join3(esc("[H"), paint(phaseColor(t), label), esc("[K\n"))
+  state = if t.paused then " paused " else " "
+  label = joinThree(phaseTitle(t.phase), state, clockText(secondsLeft(t.remainingMs)))
+  frame = joinThree("\u001b[H", paint(phaseColor(t), label), "\u001b[K\n\u001b[J")
 
-flow render(plan: Plan, t: Timer, screen: Screen, today: int, saved: bool) -> frame: string
-  fits = gte(screen.cols, 46) and gte(screen.rows, 18)
-  frame = if fits then fullFrame(plan, t, screen, today, saved) else concatString(smallFrame(t), esc("[J"))
+flow render(plan: Plan, t: Timer, size: TerminalSize, today: int, saved: bool) -> frame: string
+  fits = size.cols >= 46 and size.rows >= 18
+  frame = if fits then fullFrame(plan, t, size, today, saved) else smallFrame(t)
 
   test a small window gets the one-line view
     plan = makePlan(25, 5, 15)
     t = startTimer(plan)
-    expect render(plan, t, {rows: 5, cols: 30}, 0, true) == concatString(smallFrame(t), esc("[J"))
-    expect render(plan, t, {rows: 24, cols: 80}, 0, true) == fullFrame(plan, t, {rows: 24, cols: 80}, 0, true)
+    small = {ok: true, rows: 5, cols: 30}
+    large = {ok: true, rows: 24, cols: 80}
+    expect render(plan, t, small, 0, true) == smallFrame(t)
+    expect render(plan, t, large, 0, true) == fullFrame(plan, t, large, 0, true)

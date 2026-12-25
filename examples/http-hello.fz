@@ -1,4 +1,3 @@
-@import std/foundation.fz
 @import std/runtime/http.fz
 
 // HTTP Hello
@@ -11,16 +10,19 @@
 // - non-`GET` requests return `405`
 
 flow routeStatus(method: string, path: string) -> status: int
-  isGet = eqString(method, "GET")
-  isRoot = eqString(path, "/")
-  getStatus = if isRoot then 200 else 404
-  status = if isGet then getStatus else 405
+  status = if method != "GET" then 405 else if path == "/" then 200 else 404
 
-flow routeBody(method: string, path: string) -> body: string
-  isGet = eqString(method, "GET")
-  isRoot = eqString(path, "/")
-  getBody = if isRoot then "Hello from Formosa HTTP.\n" else "Not Found\n"
-  body = if isGet then getBody else "Method Not Allowed\n"
+  test routes
+    expect routeStatus("GET", "/") == 200
+    expect routeStatus("GET", "/missing") == 404
+    expect routeStatus("POST", "/") == 405
+
+flow routeBody(status: int) -> body: string
+  body =
+    status match
+      case 200: "Hello from Formosa HTTP.\n"
+      case 404: "Not Found\n"
+      default: "Method Not Allowed\n"
 
 flow Main(port: int) -> unit
   @effects http.listen, http.accept, http.read, http.write, http.close
@@ -30,6 +32,6 @@ flow Main(port: int) -> unit
     method = httpMethod(conn)
     path = httpPath(conn)
     status = routeStatus(method, path)
-    body = routeBody(method, path)
+    body = routeBody(status)
     httpSend(conn, status, "text/plain; charset=utf-8", body)
     httpClose(conn)

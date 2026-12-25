@@ -10,18 +10,14 @@ compiler includes the sources. To inspect declarations for your installed versio
 
 | Module | Arguments in order | Functions | Return |
 | --- | --- | --- | --- |
-| `std/foundation/int.fz` | one int | `inc`, `dec`, `abs` | int |
-| | two ints | `add`, `sub`, `mul`, `div`, `mod`, `min`, `max` | int |
-| | two ints | `eq`, `neq`, `lt`, `lte`, `gt`, `gte` | bool |
+| `std/foundation/int.fz` | one int | `abs` | int |
+| | two ints | `min`, `max` | int |
 | | value, lower, upper as ints | `clamp` | int |
 | | value, lower, upper as ints | `between` | bool |
-| `std/foundation/long.fz` | two longs | `addLong`, `subLong`, `mulLong`, `divLong`, `modLong`, `minLong`, `maxLong` | long |
-| | two longs | `eqLong`, `neqLong`, `ltLong`, `lteLong`, `gtLong`, `gteLong` | bool |
+| `std/foundation/long.fz` | two longs | `minLong`, `maxLong` | long |
 | | value, lower, upper as longs | `clampLong` | long |
 | | one int, one long respectively | `intToLong`, `longToInt` | long, int |
-| `std/foundation/string.fz` | two strings | `eqString`, `neqString` | bool |
-| | one string | `isEmptyString` | bool |
-| | two strings | `concatString` | string |
+| `std/foundation/string.fz` | two strings | `concatString` | string |
 | | three strings | `joinThree` | string |
 | | one int, one long respectively | `intToString`, `longToString` | string |
 | | text, count or width as int | `repeatString`, `padLeft`, `padRight` | string |
@@ -29,10 +25,10 @@ compiler includes the sources. To inspect declarations for your installed versio
 | | text, part | `containsString` | bool |
 | | text, zero-based index | `lineAt` | string |
 
-`div` truncates toward zero. Both `div` and `mod` return zero for a zero divisor. `between` and
-`clamp` include the endpoints and normalize reversed bounds. String equality is exact. Whitespace is
-nonempty. `longToInt` returns the nearest int for values outside the range. Padding counts Unicode code points,
-which can differ from display width. `lineAt` returns an empty string when out of range, so loop up to `lineCount`.
+Use operators for arithmetic and comparisons, including string equality. `between`, `clamp` and `clampLong` include
+the endpoints and normalize reversed bounds. `longToInt` returns the nearest int for values outside the range.
+Padding counts Unicode code points, which can differ from display width. `lineAt` returns an empty string when out
+of range, so loop up to `lineCount`.
 
 ## Runtime
 

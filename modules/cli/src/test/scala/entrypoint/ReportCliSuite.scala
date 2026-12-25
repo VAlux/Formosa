@@ -115,10 +115,10 @@ class ReportCliSuite extends munit.FunSuite:
       val property = main("properties").arr.find(_("outcome").str == "failed").get
       assertEquals(property("counterexample")("x").str, "2147483647")
       assertEquals(property("counterexample")("result").str, "-2147483648")
-      assertEquals(property("source")("line").num, 7.0)
+      assertEquals(property("source")("line").num, 2.0)
       assertEquals(property("source")("column").num, 12.0)
       val text = invoke(root, path)._2
-      assert(text.contains("verification-overflow.fz:7:12") && text.contains("result = -2147483648"), text)
+      assert(text.contains("verification-overflow.fz:2:12") && text.contains("result = -2147483648"), text)
     }
 
   test("inconsistent contracts fail and explicit proof requests never fall back to Z3"):

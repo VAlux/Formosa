@@ -7,52 +7,14 @@
 
 // Weights used: homework 20%, midterm 30%, final exam 50%.
 
-// Arithmetic primitives (`sumThree`) come from `lib/math_utils.fz`.
+// `percentOf` comes from `lib/math_utils.fz`.
 // Grade conversion (`clampScore`, `letterGrade`) comes from `lib/grading.fz`.
 
-block hwWeighted(score: double) -> double
-  Returns 20% of score — the homework contribution to the final grade.
-
-  test example 1
-    expect hwWeighted(score=100.0) == 20.0
-
-  test example 2
-    expect hwWeighted(score=80.0) == 16.0
-
-  test example 3
-    expect hwWeighted(score=0.0) == 0.0
-
-block midWeighted(score: double) -> double
-  Returns 30% of score — the midterm contribution to the final grade.
-
-  test example 1
-    expect midWeighted(score=100.0) == 30.0
-
-  test example 2
-    expect midWeighted(score=70.0) == 21.0
-
-  test example 3
-    expect midWeighted(score=0.0) == 0.0
-
-block finWeighted(score: double) -> double
-  Returns 50% of score — the final exam contribution to the final grade.
-
-  test example 1
-    expect finWeighted(score=100.0) == 50.0
-
-  test example 2
-    expect finWeighted(score=90.0) == 45.0
-
-  test example 3
-    expect finWeighted(score=0.0) == 0.0
-
 flow Main(homework: double, midterm: double, final: double) -> grade: string
-  // Applies per-component weights, sums them into a total score (clamped to 0–100),
-  // and converts to a letter grade.
+  total = percentOf(homework, 20.0) + percentOf(midterm, 30.0) + percentOf(final, 50.0)
+  grade = letterGrade(clampScore(total))
 
-  hw_pts  = hwWeighted(homework)
-  mid_pts = midWeighted(midterm)
-  fin_pts = finWeighted(final)
-  total   = sumThree(hw_pts, mid_pts, fin_pts)
-  clamped = clampScore(total)
-  grade   = letterGrade(clamped)
+  test weights the final exam most
+    expect Main(100.0, 100.0, 50.0) == "C"
+    expect Main(50.0, 50.0, 100.0) == "C"
+    expect Main(80.0, 70.0, 100.0) == "B"

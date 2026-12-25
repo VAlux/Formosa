@@ -215,9 +215,9 @@ class ImportResolverSuite extends munit.FunSuite:
          |  r = between(n, 0, 10)
          |""".stripMargin)
     val pd = load(main)
-    assert(pd.blocks.exists(_.name == "inc"))
     assert(pd.blocks.exists(_.name == "between"))
-    assert(pd.blocks.exists(_.name == "eqString"))
+    assert(pd.blocks.exists(_.name == "clampLong"))
+    assert(pd.blocks.exists(_.name == "concatString"))
     assertEquals(pd.flows.map(_.name), List("Main"))
   }
 

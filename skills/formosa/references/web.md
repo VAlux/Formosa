@@ -47,10 +47,9 @@ For more routes, return a response struct from a pure helper and call `httpSend`
 
 ```fz
 @import std/runtime/http.fz
-@import std/foundation.fz
 
 flow healthy(method: string, path: string) -> ok: bool
-  ok = eqString(method, "GET") and eqString(path, "/health")
+  ok = method == "GET" and path == "/health"
 
   test only get
     expect healthy("GET", "/health")
@@ -65,14 +64,14 @@ flow serve(conn: int) -> unit
 
 flow Main(port: int) -> unit
   server = httpListen(port)
-  var accepting = gte(server, 0)
+  var accepting = server >= 0
   while accepting:
     conn = httpAccept(server)
-    accepting := gte(conn, 0)
-    accepting match
-      case true: serve(conn)
-  gte(server, 0) match
-    case true: httpClose(server)
+    accepting := conn >= 0
+    if accepting:
+      serve(conn)
+  if server >= 0:
+    httpClose(server)
 ```
 
 ## Choose how to supply a page

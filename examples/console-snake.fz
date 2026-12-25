@@ -27,9 +27,6 @@ block initGame(entropy: int) -> SnakeState
   Use `entropy` only to choose the initial food location.
   The food must be inside the board, must not overlap the initial snake body, and should be deterministic for a given entropy value.
 
-block isRunning(state: SnakeState) -> bool
-  Returns true when `state.running` is non-zero and false otherwise.
-
 block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
   Returns the next snake game state after one frame.
   Inputs use raw byte key codes from `readKey`.
@@ -65,24 +62,24 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
       0, 0, 0, 0, 0, 0, 0, 0
     ]
     var state = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 0,
-      length = 4,
-      dir = 1,
-      food = 120,
-      segments = straightRightSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 0,
+      length: 4,
+      dir: 1,
+      food: 120,
+      segments: straightRightSegments
     }
     var expected = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 0,
-      length = 4,
-      dir = 1,
-      food = 120,
-      segments = movedRightSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 0,
+      length: 4,
+      dir: 1,
+      food: 120,
+      segments: movedRightSegments
     }
     expect updateGame(state=state, key=-1, entropy=7) == expected
 
@@ -100,24 +97,24 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
       0, 0, 0, 0, 0, 0, 0, 0
     ]
     var state = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 0,
-      length = 4,
-      dir = 1,
-      food = 120,
-      segments = straightRightSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 0,
+      length: 4,
+      dir: 1,
+      food: 120,
+      segments: straightRightSegments
     }
     var expected = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 0,
-      length = 4,
-      dir = 1,
-      food = 120,
-      segments = movedRightSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 0,
+      length: 4,
+      dir: 1,
+      food: 120,
+      segments: movedRightSegments
     }
     expect updateGame(state=state, key=120, entropy=7) == expected
 
@@ -135,24 +132,24 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
       0, 0, 0, 0, 0, 0, 0, 0
     ]
     var state = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 0,
-      length = 4,
-      dir = 1,
-      food = 120,
-      segments = straightRightSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 0,
+      length: 4,
+      dir: 1,
+      food: 120,
+      segments: straightRightSegments
     }
     var expected = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 0,
-      length = 4,
-      dir = 1,
-      food = 120,
-      segments = movedRightSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 0,
+      length: 4,
+      dir: 1,
+      food: 120,
+      segments: movedRightSegments
     }
     expect updateGame(state=state, key=97, entropy=7) == expected
 
@@ -170,24 +167,24 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
       0, 0, 0, 0, 0, 0, 0, 0
     ]
     var state = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 0,
-      length = 4,
-      dir = 1,
-      food = 120,
-      segments = straightRightSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 0,
+      length: 4,
+      dir: 1,
+      food: 120,
+      segments: straightRightSegments
     }
     var expected = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 0,
-      length = 4,
-      dir = 0,
-      food = 120,
-      segments = movedUpSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 0,
+      length: 4,
+      dir: 0,
+      food: 120,
+      segments: movedUpSegments
     }
     expect updateGame(state=state, key=119, entropy=7) == expected
 
@@ -199,24 +196,24 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
       0, 0, 0, 0, 0, 0, 0, 0
     ]
     var state = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 3,
-      length = 4,
-      dir = 2,
-      food = 55,
-      segments = downwardSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 3,
+      length: 4,
+      dir: 2,
+      food: 55,
+      segments: downwardSegments
     }
     var expected = {
-      running = 0,
-      width = 20,
-      height = 10,
-      score = 3,
-      length = 4,
-      dir = 2,
-      food = 55,
-      segments = downwardSegments
+      running: 0,
+      width: 20,
+      height: 10,
+      score: 3,
+      length: 4,
+      dir: 2,
+      food: 55,
+      segments: downwardSegments
     }
     expect updateGame(state=state, key=113, entropy=99) == expected
 
@@ -228,24 +225,24 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
       0, 0, 0, 0, 0, 0, 0, 0
     ]
     var state = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 3,
-      length = 4,
-      dir = 2,
-      food = 55,
-      segments = bottomSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 3,
+      length: 4,
+      dir: 2,
+      food: 55,
+      segments: bottomSegments
     }
     var expected = {
-      running = 0,
-      width = 20,
-      height = 10,
-      score = 3,
-      length = 4,
-      dir = 2,
-      food = 55,
-      segments = bottomSegments
+      running: 0,
+      width: 20,
+      height: 10,
+      score: 3,
+      length: 4,
+      dir: 2,
+      food: 55,
+      segments: bottomSegments
     }
     expect updateGame(state=state, key=-1, entropy=99) == expected
 
@@ -257,24 +254,24 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
       0, 0, 0, 0, 0, 0, 0, 0
     ]
     var state = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 3,
-      length = 4,
-      dir = 3,
-      food = 55,
-      segments = leftSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 3,
+      length: 4,
+      dir: 3,
+      food: 55,
+      segments: leftSegments
     }
     var expected = {
-      running = 0,
-      width = 20,
-      height = 10,
-      score = 3,
-      length = 4,
-      dir = 3,
-      food = 55,
-      segments = leftSegments
+      running: 0,
+      width: 20,
+      height: 10,
+      score: 3,
+      length: 4,
+      dir: 3,
+      food: 55,
+      segments: leftSegments
     }
     expect updateGame(state=state, key=-1, entropy=99) == expected
 
@@ -286,24 +283,24 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
       0, 0, 0, 0, 0, 0, 0, 0
     ]
     var state = {
-      running = 1,
-      width = 20,
-      height = 10,
-      score = 3,
-      length = 4,
-      dir = 1,
-      food = 55,
-      segments = loopSegments
+      running: 1,
+      width: 20,
+      height: 10,
+      score: 3,
+      length: 4,
+      dir: 1,
+      food: 55,
+      segments: loopSegments
     }
     var expected = {
-      running = 0,
-      width = 20,
-      height = 10,
-      score = 3,
-      length = 4,
-      dir = 1,
-      food = 55,
-      segments = loopSegments
+      running: 0,
+      width: 20,
+      height: 10,
+      score: 3,
+      length: 4,
+      dir: 1,
+      food: 55,
+      segments: loopSegments
     }
     expect updateGame(state=state, key=-1, entropy=99) == expected
 
@@ -329,7 +326,7 @@ flow Main() -> unit
   seed = randomInt()
   var state = initGame(seed)
   renderGame(state)
-  while isRunning(state):
+  while state.running != 0:
     key = readKey(80)
     nextSeed = randomInt()
     state := updateGame(state, key, nextSeed)

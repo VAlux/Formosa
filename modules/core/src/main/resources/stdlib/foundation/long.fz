@@ -1,55 +1,5 @@
 // Essential 64-bit integer functionality
 
-block addLong(left: long, right: long) -> result: long
-  Returns the sum of `left` and `right`. Overflow wraps around.
-
-  test large values
-    expect addLong(3000000000, 4) == 3000000004
-
-  test wraps
-    expect addLong(9223372036854775807, 1) == -9223372036854775808
-
-block subLong(left: long, right: long) -> result: long
-  Returns `left - right`. Overflow wraps around.
-
-  test elapsed time
-    expect subLong(1767225600100, 1767225600000) == 100
-
-  test negative
-    expect subLong(1, 3) == -2
-
-block mulLong(left: long, right: long) -> result: long
-  Returns the product of `left` and `right`. Overflow wraps around.
-
-  test large product
-    expect mulLong(3000000, 1000) == 3000000000
-
-  test zero
-    expect mulLong(0, -5) == 0
-
-block divLong(left: long, right: long) -> result: long
-  Returns `left` divided by `right`, truncated toward zero.
-  Returns zero when `right` is zero.
-
-  test truncates
-    expect divLong(-7, 2) == -3
-
-  test zero divisor
-    expect divLong(7, 0) == 0
-
-block modLong(left: long, right: long) -> result: long
-  Returns the remainder of `left` divided by `right`, with the sign of `left`.
-  Returns zero when `right` is zero.
-
-  test remainder
-    expect modLong(3000000007, 10) == 7
-
-  test sign
-    expect modLong(-7, 2) == -1
-
-  test zero divisor
-    expect modLong(7, 0) == 0
-
 block minLong(left: long, right: long) -> result: long
   Returns the smaller value.
 
@@ -75,54 +25,6 @@ block clampLong(value: long, lower: long, upper: long) -> result: long
 
   test reversed bounds
     expect clampLong(50, 10, 0) == 10
-
-block eqLong(left: long, right: long) -> result: bool
-  Returns `true` when `left` equals `right`.
-
-  test equal, smaller and larger
-    expect eqLong(3000000000, 3000000000)
-    expect not eqLong(1, 2)
-    expect not eqLong(2, 1)
-
-block neqLong(left: long, right: long) -> result: bool
-  Returns `true` when `left` differs from `right`.
-
-  test equal, smaller and larger
-    expect not neqLong(3000000000, 3000000000)
-    expect neqLong(1, 2)
-    expect neqLong(2, 1)
-
-block ltLong(left: long, right: long) -> result: bool
-  Returns `true` when `left` is less than `right`.
-
-  test equal, smaller and larger
-    expect not ltLong(3000000000, 3000000000)
-    expect ltLong(1, 2)
-    expect not ltLong(2, 1)
-
-block lteLong(left: long, right: long) -> result: bool
-  Returns `true` when `left` is less than or equal to `right`.
-
-  test equal, smaller and larger
-    expect lteLong(3000000000, 3000000000)
-    expect lteLong(1, 2)
-    expect not lteLong(2, 1)
-
-block gtLong(left: long, right: long) -> result: bool
-  Returns `true` when `left` is greater than `right`.
-
-  test equal, smaller and larger
-    expect not gtLong(3000000000, 3000000000)
-    expect not gtLong(1, 2)
-    expect gtLong(2, 1)
-
-block gteLong(left: long, right: long) -> result: bool
-  Returns `true` when `left` is greater than or equal to `right`.
-
-  test equal, smaller and larger
-    expect gteLong(3000000000, 3000000000)
-    expect not gteLong(1, 2)
-    expect gteLong(2, 1)
 
 block intToLong(value: int) -> result: long
   Converts an int to the same value as a long.

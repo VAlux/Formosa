@@ -22,7 +22,7 @@ class BuildCommandSuite extends munit.FunSuite:
 
   test("build links bundled blocks without provider settings"):
     val (exit, errors, binary) =
-      build("@import std/foundation.fz\n\nflow Main(n: int) -> s: string\n  s = intToString(add(n, 1))\n")
+      build("@import std/foundation.fz\n\nflow Main(n: int) -> s: string\n  s = intToString(n + 1)\n")
     assertEquals(exit, Main.ExitCode.SUCCESS, errors)
     assertEquals(Seq(binary.toString, "41").!!.trim, "42")
 

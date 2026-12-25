@@ -19,9 +19,23 @@ class InductionSuite extends munit.FunSuite:
     val error = render(expectFailure(verify(source, target)))
     assert(error.contains(message), error)
 
-  test("loop proof checks arbitrary states and reports every assumed contract"):
+  test("a loop proof reports every contract that it assumes"):
+    val blocks = """block isZero(n: int) -> bool
+      |  @ensures result == (n == 0)
+      |  Return whether n equals zero.
+      |
+      |block previous(n: int) -> int
+      |  @requires n > 0
+      |  @ensures result == n - 1
+      |  Return the preceding integer.
+      |
+      |""".stripMargin
+    val source = blocks + induction.replace("if i == 0", "if isZero(i)").replace("recur(i - 1)", "recur(previous(i))")
+    assertEquals(unwrap(verify(source, "Main")).assumedBlocks, List("isZero", "previous"))
+
+  test("a loop proof checks arbitrary states"):
     val report = unwrap(verify(induction, "Main"))
-    assertEquals(report.assumedBlocks, List("isZero", "previous"))
+    assertEquals(report.assumedBlocks, Nil)
     val labels = report.flows.head.obligations
     assert(labels.exists(_.contains("initial invariant")))
     assert(labels.exists(_.contains("preserved invariant")))
@@ -31,7 +45,7 @@ class InductionSuite extends munit.FunSuite:
     fails(induction.replace("i = n", "i = -1"), "initial invariant")
     fails(induction.replace("i <= n", "i == n"), "preserved invariant")
     fails(induction.replace("yield i", "yield 1"), "result == 0")
-    fails(induction.replace("recur(previous(i))", "recur(i)"), "strict decrease")
+    fails(induction.replace("recur(i - 1)", "recur(i)"), "strict decrease")
     fails(induction.replace("@decreases i", "@decreases -i"), "nonnegative measure")
     fails(induction.replace("@invariant i >= 0", "@invariant true"), "nonnegative measure")
 
@@ -39,8 +53,8 @@ class InductionSuite extends munit.FunSuite:
     val report = unwrap(verify(induction, "countdown"))
     assertEquals(report.flows.map(_.name), List("countdown"))
     assert(report.flows.head.obligations.exists(_.contains("strict decrease")))
-    fails(induction.replace("countdown(previous(n))", "countdown(n)"), "strict decrease", "countdown")
-    fails(induction.replace("countdown(previous(n))", "countdown(-1)"), "precondition", "countdown")
+    fails(induction.replace("countdown(n - 1)", "countdown(n)"), "strict decrease", "countdown")
+    fails(induction.replace("countdown(n - 1)", "countdown(-1)"), "precondition", "countdown")
     fails(induction.replace("then 0", "then 1"), "result == 0", "countdown")
     fails(induction.replace("@decreases n", "@decreases n + 1"), "nonnegative measure", "countdown")
 

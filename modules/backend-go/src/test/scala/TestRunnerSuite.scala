@@ -31,7 +31,7 @@ class TestRunnerSuite extends munit.FunSuite:
       """@import std/foundation.fz
         |
         |flow helper(n: int) -> result: int
-        |  result = clamp(add(n, 3), 0, 10)
+        |  result = clamp(n + 3, 0, 10)
         |
         |  test clamps after addition
         |    expect helper(4) == 7

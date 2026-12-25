@@ -162,13 +162,13 @@ class ImpactCliSuite extends munit.FunSuite:
         "case Delayed: toStatus in {Boarding, Departed, Cancelled}\n      case Boarding: toStatus in {Departed, Cancelled}"
       )
       edit(config, "  delayed: string", "  delayed: string\n  boarding: string")
-      edit(config, "\"delayed\": \"DELAYED\",", "\"delayed\": \"DELAYED\",\n    \"boarding\": \"BOARDING\",")
+      edit(config, "delayed: \"DELAYED\",", "delayed: \"DELAYED\",\n    boarding: \"BOARDING\",")
       edit(api, "BOARDING", "UNKNOWN")
       edit(
         api,
-        "    else if eqString(text, statuses.departed)",
-        "    else if eqString(text, statuses.boarding) then {ok: true, value: FlightStatus.Boarding}\n" +
-          "    else if eqString(text, statuses.departed)"
+        "    else if text == statuses.departed",
+        "    else if text == statuses.boarding then {ok: true, value: FlightStatus.Boarding}\n" +
+          "    else if text == statuses.departed"
       )
       edit(
         api,

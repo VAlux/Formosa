@@ -8,16 +8,6 @@
       "resource": "formosa-backends/go/stdlib/bundled/blocks/abs.go"
     },
     {
-      "name": "add",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/add.go"
-    },
-    {
-      "name": "addLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/addLong.go"
-    },
-    {
       "name": "between",
       "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/between.go"
@@ -43,61 +33,6 @@
       "resource": "formosa-backends/go/stdlib/bundled/blocks/containsString.go"
     },
     {
-      "name": "dec",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/dec.go"
-    },
-    {
-      "name": "div",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/div.go"
-    },
-    {
-      "name": "divLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/divLong.go"
-    },
-    {
-      "name": "eq",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/eq.go"
-    },
-    {
-      "name": "eqLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/eqLong.go"
-    },
-    {
-      "name": "eqString",
-      "module": "foundation/string.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/eqString.go"
-    },
-    {
-      "name": "gt",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/gt.go"
-    },
-    {
-      "name": "gtLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/gtLong.go"
-    },
-    {
-      "name": "gte",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/gte.go"
-    },
-    {
-      "name": "gteLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/gteLong.go"
-    },
-    {
-      "name": "inc",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/inc.go"
-    },
-    {
       "name": "intToLong",
       "module": "foundation/long.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/intToLong.go"
@@ -106,11 +41,6 @@
       "name": "intToString",
       "module": "foundation/string.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/intToString.go"
-    },
-    {
-      "name": "isEmptyString",
-      "module": "foundation/string.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/isEmptyString.go"
     },
     {
       "name": "joinThree",
@@ -138,26 +68,6 @@
       "resource": "formosa-backends/go/stdlib/bundled/blocks/longToString.go"
     },
     {
-      "name": "lt",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/lt.go"
-    },
-    {
-      "name": "ltLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/ltLong.go"
-    },
-    {
-      "name": "lte",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/lte.go"
-    },
-    {
-      "name": "lteLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/lteLong.go"
-    },
-    {
       "name": "max",
       "module": "foundation/int.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/max.go"
@@ -178,41 +88,6 @@
       "resource": "formosa-backends/go/stdlib/bundled/blocks/minLong.go"
     },
     {
-      "name": "mod",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/mod.go"
-    },
-    {
-      "name": "modLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/modLong.go"
-    },
-    {
-      "name": "mul",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/mul.go"
-    },
-    {
-      "name": "mulLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/mulLong.go"
-    },
-    {
-      "name": "neq",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/neq.go"
-    },
-    {
-      "name": "neqLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/neqLong.go"
-    },
-    {
-      "name": "neqString",
-      "module": "foundation/string.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/neqString.go"
-    },
-    {
       "name": "padLeft",
       "module": "foundation/string.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/padLeft.go"
@@ -226,16 +101,6 @@
       "name": "repeatString",
       "module": "foundation/string.fz",
       "resource": "formosa-backends/go/stdlib/bundled/blocks/repeatString.go"
-    },
-    {
-      "name": "sub",
-      "module": "foundation/int.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/sub.go"
-    },
-    {
-      "name": "subLong",
-      "module": "foundation/long.fz",
-      "resource": "formosa-backends/go/stdlib/bundled/blocks/subLong.go"
     },
     {
       "name": "trimString",

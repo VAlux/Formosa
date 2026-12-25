@@ -2,109 +2,79 @@
 @import std/runtime/terminal.fz
 @import std/runtime/time.fz
 @import std/runtime/fs.fz
-@import std/runtime/process.fz
 @import timer.fz
 @import view.fz
 
 // Focus timer
-// Usage: ./.formosa/build/go/main <focus minutes> <short break minutes> <long break minutes>
+// Usage: formosa run main.fz <focus minutes> <short break minutes> <long break minutes>
 
-struct Tally
-  @derives json as tallyToJson, tallyFromJson
-  count: int
+flow countSessions(log: string, date: string) -> count: int
+  lines = lineCount(log)
+  var found = 0
+  var i = 0
+  while i < lines:
+    if containsString(lineAt(log, i), date):
+      found := found + 1
+    i := i + 1
+  count = found
 
-block elapsedMs(before: long, now: long) -> int
-  Return now minus before in milliseconds, limited to the range 0 through 5000.
-  Return 0 when the clock moved backwards. Compare as 64-bit values before converting the result.
-
-  test normal step
-    expect elapsedMs(1767225600000, 1767225600100) == 100
-
-  test clock moved backwards
-    expect elapsedMs(1767225600100, 1767225600000) == 0
-
-  test waking from sleep
-    expect elapsedMs(1767225600000, 1767312000000) == 5000
-
-// Raw mode makes standard output non-blocking, which can cut long writes short. Opening the
-// terminal separately gives a blocking write that always delivers the whole frame.
-flow draw(text: string) -> unit
-  _ = fsAppendText("/dev/tty", text)
-
-flow readScreen() -> screen: Screen
-  found = processRun("stty size < /dev/tty | awk '{print \"{\\\"rows\\\":\" $1 \",\\\"cols\\\":\" $2 \"}\"}'")
-  decoded = screenFromJson(found.out)
-  screen = if decoded.ok then decoded.value else {rows: 0, cols: 0}
+  test counts one day
+    log = "2026-12-24 09:00  focus  25 min\n2026-12-25 09:00  focus  25 min\n2026-12-25 10:00  focus  50 min\n"
+    expect countSessions(log, "2026-12-25") == 2
+    expect countSessions(log, "2026-12-26") == 0
+    expect countSessions("", "2026-12-25") == 0
 
 flow countToday() -> count: int
-  found = processRun("n=$(grep -c \"^$(date +%F)\" focus-log.txt 2>/dev/null); echo \"{\\\"count\\\":${n:-0}}\"")
-  decoded = tallyFromJson(found.out)
-  count = if decoded.ok then min(decoded.value.count, 999) else 0
+  log = fsReadText("focus-log.txt")
+  count = countSessions(log.content, formatLocalTime(nowUnixMs(), "date"))
 
 flow logSession(minutes: int) -> saved: bool
-  stamp = processRun("printf '%s' \"$(date '+%F %H:%M')\"")
-  written = fsAppendText("focus-log.txt", concatString(join3(stamp.out, "  focus  ", numberText(minutes)), " min\n"))
-  saved = stamp.ok and written.ok
-
-struct Record
-  today: int
-  saved: bool
-
-flow recordSession(finished: bool, minutes: int, current: Record) -> next: Record
-  next = if finished then do:
-    saved = logSession(minutes)
-    today = countToday()
-    yield {today: today, saved: saved}
-  else current
+  stamp = formatLocalTime(nowUnixMs(), "datetime")
+  entry = concatString(joinThree(stamp, "  focus  ", intToString(minutes)), " min\n")
+  written = fsAppendText("focus-log.txt", entry)
+  saved = written.ok
 
 flow runTimer(plan: Plan) -> completed: int
   var t = startTimer(plan)
-  var record = {today: countToday(), saved: true}
-  var screen = readScreen()
+  var today = countToday()
+  var saved = true
   var last = nowMs()
   var shown = -1
   var idle = 0
   while t.running:
     key = readKey(100)
     now = nowMs()
-    ticked = tick(plan, t, elapsedMs(last, now))
+    // A long gap means the computer slept. Count at most five seconds of it.
+    ticked = tick(plan, t, longToInt(clampLong(now - last, 0, 5000)))
     last := now
-    record := recordSession(gt(ticked.completed, t.completed), div(plan.focusMs, 60000), record)
-    changed = phaseChanged(t.phase, ticked.phase)
-    changed match
-      case true: draw(bell())
+    if ticked.completed > t.completed:
+      saved := logSession(plan.focusMs / 60000)
+      today := countToday()
+    if ticked.phase != t.phase:
+      terminalWrite("\u0007")
     t := pressKey(plan, ticked, key)
     // Redraw on a key, on a new second, and once a second while paused to follow window resizes.
     seconds = secondsLeft(t.remainingMs)
-    redraw = gte(key, 0) or neq(seconds, shown) or gte(idle, 10)
-    screen := if redraw then readScreen() else screen
-    redraw match
-      case true: draw(render(plan, t, screen, record.today, record.saved))
-    shown := seconds
-    idle := if redraw then 0 else inc(idle)
+    if key >= 0 or seconds != shown or idle >= 10:
+      terminalWrite(render(plan, t, terminalSize(), today, saved))
+      shown := seconds
+      idle := 0
+    else:
+      idle := idle + 1
   completed = t.completed
 
 flow runFullScreen(plan: Plan) -> unit
-  // Deliver Ctrl-C as a key so that quitting always restores the terminal.
-  _ = processRun("stty -isig < /dev/tty")
-  draw(concatString(esc("[?1049h"), esc("[?25l")))
-  completed = runTimer(plan)
-  draw(concatString(esc("[?25h"), esc("[?1049l")))
-  terminalRestore()
-  printLine(concatString("Focus sessions finished: ", numberText(min(completed, 999))))
-
-// Raw mode is set through standard input, so it only takes effect when the keyboard is connected.
-flow keyboardReady() -> ready: bool
   terminalEnableRaw()
-  check = processRun("stty -a < /dev/tty | grep -q -e '-icanon'")
-  ready = check.ok
-
-flow explainKeyboard() -> unit
+  // Use the alternate screen and hide the cursor.
+  terminalWrite("\u001b[?1049h\u001b[?25l")
+  completed = runTimer(plan)
+  terminalWrite("\u001b[?25h\u001b[?1049l")
   terminalRestore()
-  printLine("No keyboard input. Start the program directly: ./.formosa/build/go/main 25 5 15")
+  printLine(concatString("Focus sessions finished: ", intToString(completed)))
 
 flow Main(focus: int, shortBreak: int, longBreak: int) -> unit
-  ready = keyboardReady()
-  ready match
-    case true: runFullScreen(makePlan(focus, shortBreak, longBreak))
-    default: explainKeyboard()
+  size = terminalSize()
+  if size.ok:
+    runFullScreen(makePlan(focus, shortBreak, longBreak))
+  else:
+    printLine("The focus timer needs a terminal with a keyboard.")

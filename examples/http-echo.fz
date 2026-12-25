@@ -1,4 +1,3 @@
-@import std/foundation.fz
 @import std/runtime/http.fz
 
 // HTTP Echo
@@ -6,12 +5,14 @@
 // Minimal blocking HTTP server that echoes request bodies.
 
 flow responseBody(method: string, body: string) -> result: string
-  isPost = eqString(method, "POST")
-  result = if isPost then body else "Send a POST body.\n"
+  result = if method == "POST" then body else "Send a POST body.\n"
+
+  test echoes only POST
+    expect responseBody("POST", "hi") == "hi"
+    expect responseBody("GET", "hi") == "Send a POST body.\n"
 
 flow responseStatus(method: string) -> result: int
-  isPost = eqString(method, "POST")
-  result = if isPost then 200 else 405
+  result = if method == "POST" then 200 else 405
 
 flow Main(port: int) -> unit
   @effects http.listen, http.accept, http.read, http.write, http.close

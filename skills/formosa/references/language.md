@@ -34,7 +34,8 @@ flow canEdit(role: Access) -> allowed: bool
   Positional arguments follow declaration order even if written with labels like `x=3`.
 - Scalar inputs are `int` (signed 32-bit), `long` (signed 64-bit), `float`, `double`, `bool`, `string`.
   Write `-3`, `2.5`, `true`, `false`, `"one\ntwo"`. Integer literals default to `int` when they fit,
-  larger integers to `long` and decimals to `double`. An integer literal also fits where a `long` is expected.
+  larger integers to `long` and decimals to `double`. An integer literal also fits where a `long` is expected,
+  and a decimal where a `float` is expected.
   String escapes are `\"`, `\\`, `\n`, `\r`, `\t` and `\uXXXX`. Others are errors. Match concrete types when composing calls.
 - Use `unit` only for no value. Use `bytes` for binary I/O between flows and runtime calls. Generated
   block signatures cannot contain `bytes`, including inside aggregates. Pass only scalars via CLI arguments.
@@ -104,7 +105,7 @@ flow Main(name: string) -> label: string
   needs a [termination measure](verification.md). Avoid forward or mutually recursive flow calls.
 - Operators bind from tightest to loosest as unary `-`, then `* / %`, then `+ -`, then one comparison
   (`== != < <= > >=`), then `not`, `and`, `or`. Comparisons cannot be chained. Both sides must have the same type.
-  An integer literal takes the type of the other side. Convert other values with `intToLong` or `longToInt`.
+  A number literal takes the type of the other side. Convert other values with `intToLong` or `longToInt`.
   Integers wrap. Dividing or taking a remainder by zero gives zero. `==` and `!=` also work on `bool`, `string` and
   enums, as in `phase == Phase.Focus`. Join strings with `concatString`.
 - `if condition then a else b` needs a Boolean condition and branches of the same type. Boolean operators
@@ -120,9 +121,9 @@ flow Main(name: string) -> label: string
 flow Main(op: string, a: int, b: int) -> value: int
   value =
     op match
-      case "add": add(a, b)
+      case "add": a + b
       case "distance": do:
-        delta = sub(a, b)
+        delta = a - b
         yield abs(delta)
       default: 0
 
@@ -142,14 +143,12 @@ Use `var` and `:=` for mutable locals in a flow. Put `while condition:` at state
 termination condition explicit and update the carried values on each iteration.
 
 ```fz
-@import std/foundation/int.fz
-
 flow Main(n: int) -> total: int
   var remaining = n
   var acc = 0
   while remaining > 0:
-    acc := add(acc, remaining)
-    remaining := dec(remaining)
+    acc := acc + remaining
+    remaining := remaining - 1
   total = acc
 
   test sums through n
@@ -158,7 +157,7 @@ flow Main(n: int) -> total: int
 ```
 
 Use `loop (i = n, acc = 0):` as a value expression for explicit state. End every path with `yield acc`
-or `recur(dec(i), add(acc, i))` in binding order, with matching arity and types. Use `if` for the split.
+or `recur(i - 1, acc + i)` in binding order, with matching arity and types. Use `if` for the split.
 See the [loop proof](verification.md) for a complete example.
 
 ## Effects

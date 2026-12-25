@@ -225,24 +225,24 @@ class PolicyExportSuite extends munit.FunSuite:
           |
           |flow withinLimit(amount: int, limit: int) -> ok: bool
           |  @ensures amount == limit implies ok
-          |  ok = lte(amount, limit)
+          |  ok = amount == limit or not between(amount, limit, 2147483647)
           |
           |  test over the limit
-          |    expect withinLimit(add(5, 1), 5) == false
+          |    expect withinLimit(abs(-6), 5) == false
           |""".stripMargin).toString
       val out = base.resolve("out")
       val copy = base.resolve("copy")
       val empty = base.resolve("empty")
       invoke(empty, 0, fresh(path, "withinLimit", out)*)
       assert(!Files.exists(empty))
-      assert(files(out).exists(_.endsWith("files/lte.go")))
+      assert(files(out).exists(_.endsWith("files/between.go")))
       val release = files(out).filter(_.getParent == out).map(Files.readString(_)).mkString
-      assert(release.contains("func lte(") && !release.contains("func add("))
+      assert(release.contains("func between(") && !release.contains("func abs("))
       invoke(empty, 0, "export", path, "--from", out.toString, "--out", copy.toString)
       val pins = out.resolve("_formosa/backends/go/lock.json")
       Files.writeString(pins, "{}")
       reseal(out)
-      assert(invoke(empty, 1, "report", path, "--export", out.toString).contains("Cannot export pin 'add'"))
+      assert(invoke(empty, 1, "report", path, "--export", out.toString).contains("Cannot export pin 'abs'"))
     }
 
   test("restore and report name the source, version and permission problems"):

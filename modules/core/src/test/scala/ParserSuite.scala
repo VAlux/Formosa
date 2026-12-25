@@ -2078,11 +2078,10 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(b.output, Port("add", FormosaType.Int32))
     assertEquals(b.tests.length, 2)
 
-  test("parses flow.fz to 2 blocks and 1 flow"):
+  test("parses flow.fz to 2 flows"):
     val p = unwrap(Parser.parseProgramDef(Paths.get("examples/flow.fz")))
-    assertEquals(p.blocks.length, 2)
-    assertEquals(p.flows.length, 1)
-    assertEquals(p.orderedFlows.head.statements.length, 2)
+    assertEquals(p.blocks, Nil)
+    assertEquals(p.flows.map(_.name), List("timesTwo", "Main"))
 
   test("parses mutable-sum example"):
     val src = Files.readString(Paths.get("examples/mutable-sum.fz"))

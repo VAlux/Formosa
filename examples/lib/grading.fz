@@ -2,33 +2,29 @@
 
 // Helpers for converting numeric scores to letter grades.
 
-block clampScore(score: double) -> double
-  Clamps a score to the range [0.0, 100.0]. Values above 100 become 100, below 0 become 0.
+flow clampScore(score: double) -> clamped: double
+  clamped = if score > 100 then 100.0 else if score < 0 then 0.0 else score
 
-  test example 1
-    expect clampScore(score=105.0) == 100.0
+  test keeps scores between 0 and 100
+    expect clampScore(105.0) == 100.0
+    expect clampScore(-5.0) == 0.0
+    expect clampScore(78.5) == 78.5
 
-  test example 2
-    expect clampScore(score=-5.0) == 0.0
+flow letterGrade(score: double) -> grade: string
+  grade =
+    if score >= 90 then "A"
+    else if score >= 80 then "B"
+    else if score >= 70 then "C"
+    else if score >= 60 then "D"
+    else "F"
 
-  test example 3
-    expect clampScore(score=78.5) == 78.5
+  test each letter
+    expect letterGrade(92.0) == "A"
+    expect letterGrade(85.0) == "B"
+    expect letterGrade(73.0) == "C"
+    expect letterGrade(61.0) == "D"
+    expect letterGrade(50.0) == "F"
 
-block letterGrade(score: double) -> string
-  Returns a letter grade for a numeric score: "A" for >= 90, "B" for >= 80, "C" for >= 70,
-  "D" for >= 60, and "F" otherwise.
-
-  test example 1
-    expect letterGrade(score=92.0) == "A"
-
-  test example 2
-    expect letterGrade(score=85.0) == "B"
-
-  test example 3
-    expect letterGrade(score=73.0) == "C"
-
-  test example 4
-    expect letterGrade(score=61.0) == "D"
-
-  test example 5
-    expect letterGrade(score=50.0) == "F"
+  test lower limit of a grade
+    expect letterGrade(90.0) == "A"
+    expect letterGrade(89.9) == "B"

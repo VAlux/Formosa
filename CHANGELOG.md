@@ -18,7 +18,14 @@
   `std/foundation.fz` includes both, so a program that already defines one of these names must rename its own
 - Add `terminalSize` and `formatLocalTime`
 - Support `\r` and `\uXXXX` in strings. Unknown escapes such as `\q` are now errors
-- Let integer literals fill `long`, `float` and `double` parameters and fields, and `long` comparisons
+- Let integer literals fill `long`, `float` and `double` parameters and fields, and `long` comparisons. Decimal literals can
+  fill `float`
+- **Breaking.** Remove the standard library functions that operators replace: `inc`, `dec`, `add`, `sub`, `mul`, `div`,
+  `mod`, `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, their `long` versions, `eqString`, `neqString` and `isEmptyString`
+- Allow `Main` inputs that are never used. They used to fail in the Go build
+- Leave the full-screen view and show the cursor when Ctrl-C stops a program in raw mode
+- Rewrite the examples with operators, struct updates and statement `if`. The focus timer no longer needs a model or shell
+  commands
 - Restore the terminal when a program in raw mode is stopped by Ctrl-C or a termination signal
 - Keep `nowMs` moving forward when the system clock changes
 - Deliver long terminal writes in full while raw mode is on. Output beyond about 1 KB could be cut off

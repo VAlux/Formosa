@@ -15,72 +15,68 @@ struct HttpResponse
   body: string
 
 flow renderAppHtml(config: AppConfig, styles: string, script: string, indexBody: string, detailBody: string) -> body: string
-  part1 = concatString("<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width, initial-scale=1'>\n<title>", config.text.appName)
-  part2 = concatString(part1, "</title>\n<style>\n")
-  part3 = concatString(part2, styles)
-  part4 = concatString(part3, "\n</style>\n</head>\n<body>\n")
-  part5 = concatString(part4, indexBody)
-  part6 = concatString(part5, "\n")
-  part7 = concatString(part6, detailBody)
-  part8 = concatString(part7, "\n<script type='module'>\n")
-  part9 = concatString(part8, script)
-  part10 = concatString(part9, "\n</script>\n</body>\n</html>\n")
-  body = part10
+  viewport = "<meta name='viewport' content='width=device-width, initial-scale=1'>\n<title>"
+  doctype = "<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n"
+  title = joinThree(concatString(doctype, viewport), config.text.appName, "</title>\n")
+  head = joinThree(title, joinThree("<style>\n", styles, "\n</style>\n"), "</head>\n<body>\n")
+  content = joinThree(indexBody, "\n", detailBody)
+  module = joinThree("\n<script type='module'>\n", script, "\n</script>\n</body>\n</html>\n")
+  body = joinThree(head, content, module)
 
 flow seedFlightsJson(config: AppConfig) -> body: string
   flight1 = {
-    "id": 1,
-    "flightNumber": "FM101",
-    "origin": "KBP",
-    "destination": "WAW",
-    "departureTime": "2031-05-10T08:30",
-    "arrivalTime": "2031-05-10T10:15",
-    "status": config.statuses.scheduled
+    id: 1,
+    flightNumber: "FM101",
+    origin: "KBP",
+    destination: "WAW",
+    departureTime: "2031-05-10T08:30",
+    arrivalTime: "2031-05-10T10:15",
+    status: config.statuses.scheduled
   }
   flight2 = {
-    "id": 2,
-    "flightNumber": "FM204",
-    "origin": "LWO",
-    "destination": "PRG",
-    "departureTime": "2031-05-10T09:45",
-    "arrivalTime": "2031-05-10T11:05",
-    "status": config.statuses.delayed
+    id: 2,
+    flightNumber: "FM204",
+    origin: "LWO",
+    destination: "PRG",
+    departureTime: "2031-05-10T09:45",
+    arrivalTime: "2031-05-10T11:05",
+    status: config.statuses.delayed
   }
   flight3 = {
-    "id": 3,
-    "flightNumber": "FM317",
-    "origin": "ODS",
-    "destination": "IST",
-    "departureTime": "2031-05-10T12:10",
-    "arrivalTime": "2031-05-10T14:20",
-    "status": config.statuses.departed
+    id: 3,
+    flightNumber: "FM317",
+    origin: "ODS",
+    destination: "IST",
+    departureTime: "2031-05-10T12:10",
+    arrivalTime: "2031-05-10T14:20",
+    status: config.statuses.departed
   }
   flight4 = {
-    "id": 4,
-    "flightNumber": "FM428",
-    "origin": "HRK",
-    "destination": "VIE",
-    "departureTime": "2031-05-10T13:40",
-    "arrivalTime": "2031-05-10T15:10",
-    "status": config.statuses.inAir
+    id: 4,
+    flightNumber: "FM428",
+    origin: "HRK",
+    destination: "VIE",
+    departureTime: "2031-05-10T13:40",
+    arrivalTime: "2031-05-10T15:10",
+    status: config.statuses.inAir
   }
   flight5 = {
-    "id": 5,
-    "flightNumber": "FM539",
-    "origin": "DNK",
-    "destination": "BER",
-    "departureTime": "2031-05-10T15:25",
-    "arrivalTime": "2031-05-10T17:00",
-    "status": config.statuses.landed
+    id: 5,
+    flightNumber: "FM539",
+    origin: "DNK",
+    destination: "BER",
+    departureTime: "2031-05-10T15:25",
+    arrivalTime: "2031-05-10T17:00",
+    status: config.statuses.landed
   }
   flight6 = {
-    "id": 6,
-    "flightNumber": "FM650",
-    "origin": "IFO",
-    "destination": "RIX",
-    "departureTime": "2031-05-10T18:00",
-    "arrivalTime": "2031-05-10T19:55",
-    "status": config.statuses.cancelled
+    id: 6,
+    flightNumber: "FM650",
+    origin: "IFO",
+    destination: "RIX",
+    departureTime: "2031-05-10T18:00",
+    arrivalTime: "2031-05-10T19:55",
+    status: config.statuses.cancelled
   }
   flights = [
     flight1,
@@ -91,39 +87,19 @@ flow seedFlightsJson(config: AppConfig) -> body: string
     flight6
   ]
   seed = {
-    "nextId": 7,
-    "flights": flights
+    nextId: 7,
+    flights: flights
   }
   body = flightSeedDataToJson(seed)
 
-flow isTransitionApi(method: string, path: string) -> result: bool
-  isPost = eqString(method, "POST")
-  isPath = eqString(path, "/api/can-transition")
-  result = isPost and isPath
-
-flow isFilterFlightsApi(method: string, path: string) -> result: bool
-  isPost = eqString(method, "POST")
-  isPath = eqString(path, "/api/filter-flights")
-  result = isPost and isPath
-
 flow routeId(method: string, path: string) -> result: int
-  isGet = eqString(method, "GET")
-  isRoot = eqString(path, "/")
-  isTransition = isTransitionApi(method, path)
-  isFilter = isFilterFlightsApi(method, path)
   result =
-    isGet match
-      case true:
-        isRoot match
-          case true: 1
-          default: 3
-      default:
-        isTransition match
-          case true: 2
-          default:
-            isFilter match
-              case true: 5
-              default: 4
+    if method == "GET" and path == "/" then 1
+    else if method == "GET" then 3
+    else if method != "POST" then 4
+    else if path == "/api/can-transition" then 2
+    else if path == "/api/filter-flights" then 5
+    else 4
 
 struct DecodedStatus
   ok: bool
@@ -131,12 +107,12 @@ struct DecodedStatus
 
 flow decodeStatus(statuses: FlightStatuses, text: string) -> decoded: DecodedStatus
   decoded =
-    if eqString(text, statuses.scheduled) then {ok: true, value: FlightStatus.Scheduled}
-    else if eqString(text, statuses.delayed) then {ok: true, value: FlightStatus.Delayed}
-    else if eqString(text, statuses.departed) then {ok: true, value: FlightStatus.Departed}
-    else if eqString(text, statuses.inAir) then {ok: true, value: FlightStatus.InAir}
-    else if eqString(text, statuses.landed) then {ok: true, value: FlightStatus.Landed}
-    else if eqString(text, statuses.cancelled) then {ok: true, value: FlightStatus.Cancelled}
+    if text == statuses.scheduled then {ok: true, value: FlightStatus.Scheduled}
+    else if text == statuses.delayed then {ok: true, value: FlightStatus.Delayed}
+    else if text == statuses.departed then {ok: true, value: FlightStatus.Departed}
+    else if text == statuses.inAir then {ok: true, value: FlightStatus.InAir}
+    else if text == statuses.landed then {ok: true, value: FlightStatus.Landed}
+    else if text == statuses.cancelled then {ok: true, value: FlightStatus.Cancelled}
     else {ok: false, value: FlightStatus.Scheduled}
 
   test configured status strings
@@ -155,13 +131,10 @@ flow transitionDecisionJson(config: AppConfig, requestBody: string) -> body: str
   source = decodeStatus(config.statuses, decoded.value.fromStatus)
   target = decodeStatus(config.statuses, decoded.value.toStatus)
   allowed = decoded.ok and source.ok and target.ok and canTransition(source.value, target.value)
-  error =
-    decoded.ok match
-      case true: ""
-      default: decoded.error
+  error = if decoded.ok then "" else decoded.error
   decision = {
-    "allowed": allowed,
-    "error": error
+    allowed: allowed,
+    error: error
   }
   body = transitionDecisionToJson(decision)
 
@@ -224,7 +197,7 @@ flow responseForRequest(config: AppConfig, method: string, path: string, request
   contentType = responseContentType(config, selectedRoute)
   body = responseBody(config, selectedRoute, requestBody)
   response = {
-    "status": status,
-    "contentType": contentType,
-    "body": body
+    status: status,
+    contentType: contentType,
+    body: body
   }

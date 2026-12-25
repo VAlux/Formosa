@@ -19,37 +19,37 @@ class StdlibBundleSuite extends munit.FunSuite:
 
     val program = unwrap(ImportResolver.load(main))
 
-    assert(program.blocks.exists(_.name == "inc"))
+    assert(program.blocks.exists(_.name == "abs"))
     assert(program.blocks.exists(_.name == "clamp"))
-    assert(program.blocks.exists(_.name == "eqString"))
+    assert(program.blocks.exists(_.name == "trimString"))
     assertEquals(program.flows.map(_.name), List("Main"))
 
   test("loads bundled stdlib crystallized block artifact"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-bundle-")
     val main = tempDir.resolve("main.fz")
-    Files.writeString(main, "@import std/foundation.fz\nflow Main(n: int) -> result: int\n  result = inc(n)\n")
+    Files.writeString(main, "@import std/foundation.fz\nflow Main(n: int) -> result: int\n  result = abs(n)\n")
 
     val program = unwrap(ImportResolver.load(main))
-    val blockDef = program.blocks.find(_.name == "inc").getOrElse(fail("expected stdlib inc block"))
+    val blockDef = program.blocks.find(_.name == "abs").getOrElse(fail("expected stdlib abs block"))
     val loaded = GoStdlibBundle.tryLoadBlock(blockDef)
 
     assert(loaded.nonEmpty, "expected bundled stdlib block artifact to load")
-    assert(loaded.get.source.contains("return x + 1"))
+    assert(loaded.get.source.contains("func abs("))
 
   test("loads bundled stdlib artifact for nested foundation module"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-string-bundle-")
     val main = tempDir.resolve("main.fz")
     Files.writeString(
       main,
-      "@import std/foundation.fz\nflow Main() -> result: bool\n  result = eqString(\"a\", \"a\")\n"
+      "@import std/foundation.fz\nflow Main() -> result: string\n  result = trimString(\" a \")\n"
     )
 
     val program = unwrap(ImportResolver.load(main))
-    val blockDef = program.blocks.find(_.name == "eqString").getOrElse(fail("expected stdlib eqString block"))
+    val blockDef = program.blocks.find(_.name == "trimString").getOrElse(fail("expected stdlib trimString block"))
     val loaded = GoStdlibBundle.tryLoadBlock(blockDef)
 
     assert(loaded.nonEmpty, "expected nested foundation block artifact to load")
-    assert(loaded.get.source.contains("left == right"))
+    assert(loaded.get.source.contains("strings.TrimSpace"))
 
   test("loads bundled stdlib artifact when application defines unrelated structs"):
     val tempDir = Files.createTempDirectory("formosa-stdlib-bundle-extra-structs-")
@@ -76,6 +76,6 @@ class StdlibBundleSuite extends munit.FunSuite:
 
   test("a bundled implementation requires the exact current definition"):
     val program = unwrap(ImportResolver.load(lang.ImportSource.fromStdlib("foundation/int.fz")))
-    val block = program.blocks.find(_.name == "add").get
+    val block = program.blocks.find(_.name == "max").get
     assert(GoStdlibBundle.tryLoadBlock(block).nonEmpty)
     assert(GoStdlibBundle.tryLoadBlock(block.copy(tests = Nil)).isEmpty)

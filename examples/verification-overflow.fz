@@ -1,9 +1,4 @@
-block increment(x: int) -> int
-  @ensures result == x + 1
-
-  Return x plus one.
-
 flow Main(x: int) -> value: int
   @ensures result > x
 
-  value = increment(x)
+  value = x + 1

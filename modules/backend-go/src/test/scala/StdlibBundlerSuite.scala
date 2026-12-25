@@ -31,7 +31,7 @@ class StdlibBundlerSuite extends munit.FunSuite:
     val manifest = ujson.read(Files.readString(bundledDir.resolve("manifest.json")))
     val modules = manifest("blocks").arr.map(block => block("name").str -> block("module").str).toMap
 
-    assertEquals(modules("inc"), "foundation/int.fz")
+    assertEquals(modules("abs"), "foundation/int.fz")
     assertEquals(modules("concatString"), "foundation/string.fz")
-    assertEquals(modules("eqString"), "foundation/string.fz")
-    assert(Files.exists(bundledDir.resolve("blocks").resolve("inc.go")))
+    assertEquals(modules("trimString"), "foundation/string.fz")
+    assert(Files.exists(bundledDir.resolve("blocks").resolve("abs.go")))
