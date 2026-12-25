@@ -69,3 +69,51 @@ flow f(a: long, b: long) -> out: bool
         (binary
           (identifier)
           (identifier))))))
+
+==================
+conditional split across lines in parentheses
+==================
+flow f(a: int) -> out: int
+  out = (if a > 1 then 1
+    else 2)
+  b = g(if a > 1
+    then 1
+    else if a > 0 then 2
+    else 3)
+
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (identifier)
+      (primitive_type))
+    (assignment
+      (identifier)
+      (if_expression
+        (binary
+          (identifier)
+          (number))
+        (number)
+        (number)))
+    (assignment
+      (identifier)
+      (call
+        (identifier)
+        (arguments
+          (if_expression
+            (binary
+              (identifier)
+              (number))
+            (number)
+            (if_expression
+              (binary
+                (identifier)
+                (number))
+              (number)
+              (number))))))))

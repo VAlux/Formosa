@@ -88,14 +88,17 @@ static bool text(TSLexer *l, const bool *valid) {
     return consumed;
 }
 
-// No statement can start with one of these, so the line continues the expression above it.
-static bool continues(TSLexer *l) {
+// No statement can start with one of these, so the line continues the expression above it. A line with then or else
+// does so only inside brackets, because a statement or a conditional can have its own else line.
+static bool continues(TSLexer *l, bool bracketed) {
     int c = l->lookahead;
     if (c == '/') {
         advance(l);
         return l->lookahead != '/';
     }
     if (c && strchr("+-*%=!<>)]}", c)) return true;
+    if (bracketed && (c == 't' || c == 'e'))
+        return consume(l, c == 't' ? "then" : "else") && l->lookahead == ' ';
     if (c != 'a' && c != 'o') return false;
     return consume(l, c == 'a' ? "and" : "or") && l->lookahead == ' ';
 }
@@ -135,7 +138,7 @@ bool tree_sitter_formosa_external_scanner_scan(void *p, TSLexer *l, const bool *
         return false;
     if (valid[EXPRESSION_END] && !valid[RECOVERY] && !literal && !l->eof(l)) {
         l->mark_end(l);
-        if (continues(l)) {
+        if (continues(l, !valid[NEWLINE] && !valid[SUITE_NEWLINE])) {
             l->result_symbol = OPERATOR_BREAK;
             return true;
         }
