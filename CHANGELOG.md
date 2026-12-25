@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.1.4 — 2026-12-25
 
 - Add `formosa implement`, which lists blocks that need code, then checks and stores code you or an agent wrote. It never
   calls a model
