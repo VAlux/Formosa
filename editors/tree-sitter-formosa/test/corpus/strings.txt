@@ -1,0 +1,50 @@
+==================
+Interpolated strings
+==================
+
+flow Main(n: int) -> s: string
+  f = f"{{{n}}} won \" ${n + 1}"
+  s = f"  {pad("}", f(n))}{if n > 1 then "s" else f""} " + f
+
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (identifier)
+      (primitive_type))
+    (assignment
+      (identifier)
+      (format_string
+        (format_value
+          (identifier))
+        (format_value
+          (binary
+            (identifier)
+            (number)))))
+    (assignment
+      (identifier)
+      (binary
+        (format_string
+          (format_value
+            (call
+              (identifier)
+              (arguments
+                (string)
+                (call
+                  (identifier)
+                  (arguments
+                    (identifier))))))
+          (format_value
+            (if_expression
+              (binary
+                (identifier)
+                (number))
+              (string)
+              (format_string))))
+        (identifier)))))

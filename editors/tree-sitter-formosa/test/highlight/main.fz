@@ -53,3 +53,11 @@ const Limit = 40
 //    ^ constant
 //          ^ operator
 //            ^ number
+
+flow won(n: int) -> s: string
+  s = f"You won {n} times"
+  //   ^ string
+  //            ^ punctuation.special
+  //             ^ variable
+  //              ^ punctuation.special
+  //                ^ string

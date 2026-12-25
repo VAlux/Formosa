@@ -77,7 +77,7 @@ module.exports = grammar({
     case_clause: $ => seq(choice(seq('case', $._expression), 'default'), ':', $._value),
     conditional: $ => seq('if', $._expression, 'then', $._value, 'else', $._value),
 
-    _expression: $ => choice($.identifier, $.number, $.string, $.boolean, 'unit',
+    _expression: $ => choice($.identifier, $.number, $.string, $.format_string, $.boolean, 'unit',
       $.array, $.record, $.record_update, $.call, $.access, $.index, $.binary, $.membership, $.unary, $.if_expression,
       prec.right(seq('yield', $._expression)), seq('recur', $.arguments), seq('(', optional($._literal_break), $._expression, optional($._literal_break), ')')),
     if_expression: $ => prec.right(seq('if', $._expression, 'then', $._expression, 'else', $._expression)),
@@ -103,6 +103,10 @@ module.exports = grammar({
     boolean: _ => choice('true', 'false'),
     number: _ => /[0-9]+(\.[0-9]+)?/,
     string: _ => /"([^"\\\r\n]|\\.)*"/,
+    format_string: $ => seq('f"', repeat(choice($._format_text, $.format_value)), token.immediate('"')),
+    // The precedence keeps spaces in the text, where they would otherwise count as layout.
+    _format_text: _ => token.immediate(prec(1, /([^"\\{}\r\n]|\\.|\{\{|\}\})+/)),
+    format_value: $ => seq(token.immediate('{'), $._expression, '}'),
     identifier: _ => /[a-zA-Z_][a-zA-Z0-9_]*/,
   },
 });
