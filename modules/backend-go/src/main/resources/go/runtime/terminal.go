@@ -3,7 +3,13 @@ func printLine(line string) {
 }
 
 func terminalWrite(text string) {
+  if strings.Contains(text, terminalEnterFullScreen) {
+    terminalFullScreen.Store(true)
+  }
   fmt.Print(text)
+  if strings.Contains(text, terminalLeaveFullScreen) {
+    terminalFullScreen.Store(false)
+  }
 }
 
 func readLine(prompt string) string {
@@ -16,6 +22,11 @@ func readLine(prompt string) string {
   return strings.TrimRight(line, "\r\n")
 }
 
+const terminalEnterFullScreen = "\x1b[?1049h"
+const terminalLeaveFullScreen = "\x1b[?1049l"
+const terminalShowCursor = "\x1b[?25h"
+
+var terminalFullScreen atomic.Bool
 var terminalOriginalState string
 var terminalRawEnabled bool
 var terminalStdinNonblocking bool
@@ -57,6 +68,9 @@ func terminalEnableRaw() {
   signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
   go func() {
     if received, ok := <-signals; ok {
+      if terminalFullScreen.Load() {
+        fmt.Print(terminalShowCursor + terminalLeaveFullScreen)
+      }
       terminalResetMode()
       os.Exit(128 + int(received.(syscall.Signal)))
     }

@@ -22,7 +22,7 @@ object GoRuntimeLibrary:
     case "log"      => Set("log")
     case "process"  => Set("bytes", "os", "os/exec")
     case "random"   => Set("crypto/rand", "math/big", "time")
-    case "terminal" => Set("bufio", "fmt", "os", "os/exec", "os/signal", "strings", "syscall", "time")
+    case "terminal" => Set("bufio", "fmt", "os", "os/exec", "os/signal", "strings", "sync/atomic", "syscall", "time")
     case "time"     => Set("time")
     case _           => Set.empty
 

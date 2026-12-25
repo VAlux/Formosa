@@ -203,7 +203,9 @@ object GoSourceTemplateEngine:
   def renderInputDeclarations(flow: OrderedFlow, structNames: Set[String]): String =
     flow.inputs.zipWithIndex
       .map { case (port, i) =>
-        s"in_${sanitizeName(port.name)} := ${parseArgument(port.tpe, i + 1)}"
+        val name = s"in_${sanitizeName(port.name)}"
+        // Go rejects a local variable that is never read.
+        s"$name := ${parseArgument(port.tpe, i + 1)}\n_ = $name"
       }
       .mkString("\n")
 

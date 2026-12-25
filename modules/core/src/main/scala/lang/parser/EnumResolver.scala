@@ -34,15 +34,16 @@ private[parser] final class EnumResolver(
   private def numeric(tpe: FormosaType): Boolean = tpe == Int32 || tpe == Int64 || tpe == Float32 || tpe == Float64
 
   private def widens(from: FormosaType, to: FormosaType): Boolean =
-    (from == Int32 && numeric(to) && to != Int32) || (from == Int64 && (to == Float32 || to == Float64))
+    (from == Int32 && numeric(to) && to != Int32) || (from == Int64 && (to == Float32 || to == Float64)) ||
+      (from == Float64 && to == Float32)
 
-  /** Whether an integer expression consists of literals, so its type can follow its context. */
+  /** Whether a numeric expression consists of literals, so its type can follow its context. */
   private def flexible(value: FlowExpr): Boolean = value match
-    case Literal(FlowLiteral.Int32(_) | FlowLiteral.Int64(_)) => true
-    case Negate(arg, _)                                       => flexible(arg)
-    case Binary(op, l, r, _)                                  => op.arithmetic && flexible(l) && flexible(r)
-    case IfThenElse(_, yes, no)                               => flexible(yes) && flexible(no)
-    case _                                                    => false
+    case Literal(_: (FlowLiteral.Int32 | FlowLiteral.Int64 | FlowLiteral.Float64)) => true
+    case Negate(arg, _)                                                            => flexible(arg)
+    case Binary(op, l, r, _)    => op.arithmetic && flexible(l) && flexible(r)
+    case IfThenElse(_, yes, no) => flexible(yes) && flexible(no)
+    case _                      => false
 
   private def widen(value: FlowExpr, target: FormosaType): FlowExpr = value match
     case Literal(literal)           => Literal(FlowOperator.widen(literal, target).getOrElse(literal))
@@ -56,7 +57,7 @@ private[parser] final class EnumResolver(
       (if widenLiterals then widen(value, to) else value) -> Some(to)
     case _ => typed
 
-  /** Give integer literals on one side the type of the other side. */
+  /** Give number literals on one side the type of the other side. */
   private def settle(left: Typed, right: Typed): (Typed, Typed) =
     val l = adapt(left, right._2)
     l -> adapt(right, l._2)

@@ -81,12 +81,13 @@ class TerminalRuntimeSuite extends munit.FunSuite:
     assertEquals(output.linesIterator.map(_.trim).filter(_.nonEmpty).toList,
       List("terminal", "31 rows", "97 columns", "no terminal"), output)
 
-  test("a termination signal restores the terminal"):
+  test("a termination signal restores the terminal and leaves the full-screen view"):
     val binary = link(
       """@import std/runtime/terminal.fz
         |
         |flow Main() -> unit
         |  terminalEnableRaw()
+        |  terminalWrite("\u001b[?1049h")
         |  printLine("ready")
         |  _ = readKey(15000)
         |  printLine("not stopped")
@@ -94,11 +95,14 @@ class TerminalRuntimeSuite extends munit.FunSuite:
     )
     // Compare the modes that raw input changes. macOS also reports a transient pendin flag.
     val output = runOnTerminal(
-      s"$binary < /dev/tty & pid=$$!; sleep 1; stty -a | grep -q -e -icanon && echo raw; " +
+      s"$binary < /dev/tty & pid=$$!; " +
+        "for i in $(seq 100); do stty -a | grep -q -e -icanon && break; sleep 0.1; done; sleep 0.3; " +
+        "stty -a | grep -q -e -icanon && echo raw; " +
         "kill -TERM $pid; wait $pid; echo code $?; " +
         "stty -a | grep -q ' echo ' && ! stty -a | grep -q -e -icanon && echo restored"
     )
     assert(output.contains("ready") && output.contains("raw"), output)
     assert(!output.contains("not stopped"), output)
+    assert(output.contains("\u001b[?25h\u001b[?1049l"), output)
     assert(output.contains("code 143"), output)
     assert(output.contains("restored"), output)

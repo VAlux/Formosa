@@ -80,6 +80,11 @@ class OperatorSuite extends munit.FunSuite:
     assertEquals(parsed("double", "d * 2"), "(d * 2.0d)")
     assertEquals(parsed("long", "l + (if a > b then 1 else -1)"), "(l + if((a > b), 1L, -1L))")
 
+  test("gives a decimal literal the type of a float operand"):
+    val ok = "flow Main(w: float) -> r: float\n  r = w * 6.25 + 1 - (if w > 0.5 then 1.5 else 2)"
+    assert(Parser.parseProgramDef(ok).isRight)
+    assert(Parser.parseProgramDef("flow Main(w: float, d: double) -> r: float\n  r = w * d").isLeft)
+
   test("compares enums, strings and booleans for equality"):
     unwrap(Parser.parseProgramDef(flow("bool", "p == Phase.Focus and t.phase != p")))
     unwrap(Parser.parseProgramDef(flow("bool", "s == \"a = b\" or same(true) != false")))

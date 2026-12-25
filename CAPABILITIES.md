@@ -43,7 +43,8 @@ including call arguments and `expect` comparisons. Indent contents two spaces be
 line and align the closing delimiter with that line. Keep commas between entries.
 
 Strings support `\"`, `\\`, `\n`, `\r`, `\t` and `\uXXXX`. Any other escape is an error. An integer literal is an `int`
-when it fits, and becomes a `long` where a `long` is expected.
+when it fits, and becomes a `long` where a `long` is expected. A decimal literal is a `double`, and becomes a `float` where a `float` is
+expected.
 
 ## Editor support
 
@@ -102,7 +103,7 @@ of distinct variants, evaluates its operand once and binds more tightly than `no
 Every enum match lists each variant exactly once, without `default`. Scalar match rules are unchanged.
 
 Flow operators bind in the order unary `-`, `* / %`, `+ -`, one comparison, `not`, `and`, `or`. Operands share one type.
-`EnumResolver` checks them and gives an integer literal the type of the other side or its destination. Integers wrap, and
+`EnumResolver` checks them and gives a number literal the type of the other side or its destination. Integers wrap, and
 dividing or taking a remainder by zero gives zero for every numeric type. `%` needs integers, ordering needs numbers, and
 equality also accepts `bool`, `string` and enums. `FlowNormalizer` folds constant arithmetic with the same rules. The
 verifier maps operators to contract terms and reports `/`, `%` and strings as unsupported.

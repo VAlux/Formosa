@@ -40,13 +40,14 @@ enum FlowOperator(val token: String) derives CanEqual:
 object FlowOperator:
   import FlowLiteral.{Float32 as F32, Float64 as F64, Int32 as I32, Int64 as I64}
 
-  /** The literal in the wider numeric type, if an integer literal can take that type. */
+  /** The literal in the target type. Integers can become any wider number, and decimals can become `float`. */
   def widen(literal: FlowLiteral, target: FormosaType): Option[FlowLiteral] = (literal, target) match
     case (I32(n), Int64)   => Some(I64(n))
     case (I32(n), Float32) => Some(F32(n.toFloat))
     case (I32(n), Float64) => Some(F64(n.toDouble))
     case (I64(n), Float32) => Some(F32(n.toFloat))
     case (I64(n), Float64) => Some(F64(n.toDouble))
+    case (F64(n), Float32) => Option.when(!n.toFloat.isInfinite)(F32(n.toFloat))
     case _                 => None
 
   def negate(literal: FlowLiteral): Option[FlowLiteral] = literal match
