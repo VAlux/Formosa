@@ -12,6 +12,7 @@ both. The timeout defaults to ten seconds per solver query. This command needs n
   Locals are out of scope. Reserve `result` as the returned value. Multiple clauses are conjoined.
 - In contracts use parentheses, decimal integers, Booleans, unary minus, `*`, `+`, `-`, signed comparisons,
   `==`, `!=`, `not`, `and`, `or` and `implies`. Use `int`, `long` and `bool`. Widths must agree.
+  A `const` with a whole number or Boolean works like its literal.
   Flow contracts can also compare values of the same enum with `==` or `!=` and use membership
   such as `role in {Member, Owner}`. Z3 covers only declared variants. Use independent rules for
   allowed and forbidden behavior. A proof covers the stated properties, so keep tests for other

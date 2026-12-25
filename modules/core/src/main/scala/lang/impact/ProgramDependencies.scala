@@ -15,6 +15,7 @@ final case class ProgramDependencies(snapshot: ProgramSnapshot, program: Result[
 object ProgramDependencies:
   private def call(name: String) = "call:" + name
   private def typ(name: String) = "type:" + name
+  private def const(name: String) = "const:" + name
   private def testId(owner: String, name: String) = s"test:$owner / $name"
   private def types(ports: List[Port]) = ports.flatMap(p => TypeDependencies.names(p.tpe)).map(typ)
   private def edges(values: (String, Iterable[String])*) =
@@ -97,6 +98,9 @@ object ProgramDependencies:
           )
         )
       }
+
+    private def constants(): Unit =
+      p.constants.foreach(c => add(Declaration(const(c.name), "const", Some(c.source), Map("value" -> hash(c.value)))))
 
     private def typesAndFields(): Unit =
       p.enums.foreach { e =>
@@ -211,6 +215,7 @@ object ProgramDependencies:
       }
 
     def build(): List[Declaration] =
+      constants()
       typesAndFields()
       flows()
       blocks()
@@ -224,16 +229,18 @@ object ProgramDependencies:
       Declaration(id, kind, source, Map("source" -> hash(value)), variants = variants)
     def tests(owner: String, values: List[CallableTest]) =
       values.map(t => node(testId(owner, t.name), "test", s.tests.get(owner -> t.name), t))
-    raw.enums.map(e => node(typ(e.id), "enum", s.enums.get(e.id), e.variants, e.variants.toList)) ++
+    raw.constants.map(c => node(const(c.name), "const", Some(c.source), c.value)) ++
+      raw.enums.map(e => node(typ(e.id), "enum", s.enums.get(e.id), e.variants, e.variants.toList)) ++
       raw.structs.map(t => node(typ(t.name), "struct", s.structs.get(t.name), t)) ++
       raw.rawFlows.flatMap(f =>
         node(call(f.name), "flow", s.flows.get(f.name), f.copy(tests = Nil)) ::
           tests(f.name, f.tests)
       ) ++
-      raw.blocks.flatMap(b =>
-        node(call(b.name), "block", s.blocks.get(b.name), b.copy(tests = Nil)) ::
-          tests(b.name, b.tests)
-      ) ++
+      raw.blocks.flatMap { b =>
+        val definition = b.definition.copy(tests = Nil)
+        val value = if b.clauses.isEmpty then definition else (definition, b.clauses)
+        node(call(b.name), "block", s.blocks.get(b.name), value) :: tests(b.name, b.definition.tests)
+      } ++
       raw.builtins.map(b => node(call(b.name), "builtin", s.builtins.get(b.name), b)) ++
       raw.assets.map(a => node(call(a.name), "generated", s.generatedCallables.get(a.name), a)) ++
       raw.derives.flatMap(d => d.generatedNames.map(n => node(call(n), "generated", s.generatedCallables.get(n), d)))

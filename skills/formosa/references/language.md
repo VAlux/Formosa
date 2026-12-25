@@ -61,6 +61,27 @@ flow Main(regular: int, sale: int, useSale: bool) -> price: int
   price = selected({prices: [regular, sale], discounted: useSale})
 ```
 
+## Constants
+
+Name a repeated number, string, `true` or `false` with `const`. Use it in flows, contracts and tests, also through imports.
+
+```fz
+const MaxLevel = 28000
+
+flow raise(level: int, step: int) -> next: int
+  @requires level >= 0 and level <= MaxLevel and step >= 0 and step <= 100
+  @ensures result <= MaxLevel
+  next = if level + step > MaxLevel then MaxLevel else level + step
+
+  test stops at the top
+    expect raise(MaxLevel, 5) == MaxLevel
+```
+
+- The value is one literal, not an expression. Write `2 * MaxLevel` where you need it.
+- A number behaves like the literal, so the same constant fits an `int` or a `long`. Contracts accept whole numbers and Booleans.
+- Inputs, outputs and local bindings hide a constant with the same name. Other declarations can't share its name.
+- Use literals in `case` patterns, array sizes, contract indexes and block descriptions.
+
 ## Blocks and executable examples
 
 Keep each block focused on one deterministic transformation. Specify the rule for all inputs, including ties,

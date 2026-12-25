@@ -1,10 +1,13 @@
 package lang.verification
 
 import lang.{Port, SourceRef}
-import lang.model.FormosaType
+import lang.model.{ConstantDef, FormosaType}
+import lang.model.flow.FlowLiteral
 import lang.model.FormosaType.{Bool, Int32, Int64}
 import lang.verification.Operator.*
 import lang.verification.Predicate.*
+
+import scala.util.matching.Regex
 
 /** Contract syntax is independent of executable expressions. Resolve each arithmetic subtree at one width, propagating
   * the type of a reference even when it occurs to the right of a literal-only expression.
@@ -31,15 +34,39 @@ object ContractTypeChecker:
       inputs: List[Port],
       result: Option[FormosaType],
       domains: Map[String, FormosaType.Finite] = Map.empty,
-      outputLabel: Option[String] = None
+      outputLabel: Option[String] = None,
+      constants: Map[String, FlowLiteral] = Map.empty
   ): ContractClause =
     val names = inputs.map(p => p.name -> p.tpe).toMap
     if names.contains("result") then throw Error("Contracted inputs cannot be named 'result'", source)
     if names.size != inputs.size then throw Error("Contracted inputs must have distinct names", source)
     val env = names ++ result.map("result" -> _)
     val alias = outputLabel.filter(_ => result.nonEmpty)
-    val predicate = expression(text, source, env, Bool, allowConditional = false, domains = domains, resultAlias = alias)
-    ContractClause(predicate, source)
+    val visible = constants -- env.keys
+    val predicate = expression(
+      text,
+      source,
+      env,
+      Bool,
+      allowConditional = false,
+      domains = domains,
+      resultAlias = alias,
+      constants = visible
+    )
+    ContractClause(predicate, source, inlined = substitute(text, visible))
+
+  /** The clause with values in place of constants, for readers who don't have the source file. */
+  private def substitute(text: String, constants: Map[String, FlowLiteral]): Option[String] =
+    var membership = false
+    val result = tokens.replaceAllIn(
+      text,
+      token =>
+        if token.matched == "{" then membership = true
+        else if token.matched == "}" then membership = false
+        val value = constants.get(token.matched).filterNot(_ => membership).map(ConstantDef.render)
+        Regex.quoteReplacement(value.fold(token.matched)(v => if v.startsWith("-") then s"($v)" else v))
+    )
+    Option.when(result != text)(result)
 
   private[verification] def expression(
       text: String,
@@ -49,7 +76,8 @@ object ContractTypeChecker:
       allowConditional: Boolean,
       measure: Boolean = false,
       domains: Map[String, FormosaType.Finite] = Map.empty,
-      resultAlias: Option[String] = None
+      resultAlias: Option[String] = None,
+      constants: Map[String, FlowLiteral] = Map.empty
   ): Predicate =
     val stream = tokens.findAllMatchIn(text).buffered
 
@@ -57,6 +85,16 @@ object ContractTypeChecker:
       throw Error(message, source.copy(column = source.column.map(_ + offset)))
 
     def current: String = stream.headOption.fold("")(_.matched)
+
+    /** Constants become literal syntax, so they take their width from context like any other literal. */
+    def constant(name: String, value: FlowLiteral, at: Int): Expr =
+      def number(n: BigInt) =
+        if n < 0 then Expr.Unary("-", Expr.Atom((-n).toString, at), at) else Expr.Atom(n.toString, at)
+      value match
+        case FlowLiteral.Int32(n) => number(n)
+        case FlowLiteral.Int64(n) => number(n)
+        case FlowLiteral.Bool(b)  => Expr.Atom(b.toString, at)
+        case _ => fail(s"Contracts support whole numbers and Booleans, so constant '$name' can't be used here", at)
 
     def parse(minPrecedence: Int): Expr =
       import Expr.*
@@ -79,7 +117,7 @@ object ContractTypeChecker:
         case "not" => Unary("not", parse(4), at)
         case "-"   => Unary("-", parse(9), at)
         case word if (word.head.isLetterOrDigit || word.head == '_') && !operators.contains(word) =>
-          Atom(word, at)
+          constants.get(word).filterNot(_ => env.contains(word)).fold(Atom(word, at))(constant(word, _, at))
         case other => fail(s"Unexpected '$other' in contract", at)
       if current == "in" && minPrecedence <= 6 then
         val offset = stream.next().start

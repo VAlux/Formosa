@@ -33,7 +33,7 @@ Reachability from `Main` matters: crystallization, linking, and some reporting o
 
 ## Source syntax
 
-Use `.fz` for programs and imports. Declarations start in column one with `enum`, `struct`, `block`, `effect`,
+Use `.fz` for programs and imports. Declarations start in column one with `const`, `enum`, `struct`, `block`, `effect`,
 `builtin`, `flow`, `asset` or `static asset`. Indent bodies by two spaces per level. Metadata precedes
 the body. Named `test <name>` cases follow the body at the same indentation with assertions one level
 deeper. Standalone `//` comments are allowed outside prompts and literal assets. See [README.md](README.md).
@@ -58,6 +58,7 @@ The editor workflow is independent of SBT and requires no model provider.
 ## Language Capabilities That Matter Most
 The source language currently supports these major concepts:
 
+- `const` declarations for number, string and Boolean literals, usable in flows, contracts and tests
 - closed `enum` types with named variants, exhaustive matching and finite membership
 - `Struct` declarations for named product types
 - regular blocks for pure LLM-generated typed functions
@@ -96,6 +97,19 @@ The important split is:
 Stdlib resources are split by responsibility: importable public modules live under
 `modules/core/src/main/resources/stdlib`, while backend-generated bundled artifacts live under backend resource roots
 such as `modules/backend-go/src/main/resources/formosa-backends/go/stdlib/bundled`.
+
+## Constants
+
+`const Limit = 28000` names one number, string, `true` or `false` literal. Expressions, types and enum variants aren't
+accepted as values. Constants share the namespace of other declarations and are imported with them. Inputs, outputs and local
+bindings hide a constant with the same name.
+
+`ConstantInliner` replaces uses with the literal before `EnumResolver` runs, so the type follows each context exactly as a
+literal does. `ContractTypeChecker` does the same in contracts, which accept only whole numbers and Booleans. Later stages,
+block digests and proofs therefore see values, and replacing a literal with an equal constant invalidates nothing. Block
+contracts are checked in `ProgramBuilder`, after imports are merged. Verification messages keep the constant's name, while
+`implement` and verified generation show its value. Impact analysis lists a changed constant next to the declarations whose
+meaning changed. Constants can't be used in `case` patterns, array sizes, contract indexes or prompt interpolation.
 
 ## Finite policies
 

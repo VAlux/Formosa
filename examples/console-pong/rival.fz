@@ -17,41 +17,41 @@ flow skillFor(level: Level) -> skill: Skill
       case Hard: {speed: 380, sight: 72000, error: 5000}
 
 // Follows a straight path through its wall bounces and returns the height inside the court.
-// The path unfolds into a zigzag that repeats every 68000, twice the height the ball can travel.
+// The path unfolds into a zigzag that repeats every 2 * MaxBallY.
 flow foldPath(distance: int) -> y: int
   @requires distance >= 0
-  @ensures result >= 0 and result <= 34000
-  @ensures distance <= 34000 implies result == distance
+  @ensures result >= 0 and result <= MaxBallY
+  @ensures distance <= MaxBallY implies result == distance
   @invariant left >= 0
   @invariant left <= distance
-  @invariant distance <= 34000 implies left == distance
+  @invariant distance <= MaxBallY implies left == distance
   @decreases left
   y = loop (left = distance):
-    if left <= 34000 then
+    if left <= MaxBallY then
       yield left
-    else if left <= 68000 then
-      yield 68000 - left
+    else if left <= 2 * MaxBallY then
+      yield 2 * MaxBallY - left
     else
-      recur(left - 68000)
+      recur(left - 2 * MaxBallY)
 
   test bounces
-    expect foldPath(34000) == 34000
+    expect foldPath(MaxBallY) == MaxBallY
     expect foldPath(35000) == 33000
     expect foldPath(69000) == 1000
 
 // The computer can't cheat. One tick never moves its paddle further than its speed or out of the court.
 flow steer(y: int, target: int, speed: int) -> next: int
-  @requires y >= 0 and y <= 28000
-  @requires target >= 0 and target <= 28000
+  @requires y >= 0 and y <= MaxPaddleY
+  @requires target >= 0 and target <= MaxPaddleY
   @requires speed >= 0 and speed <= 1000
-  @ensures result >= 0 and result <= 28000
+  @ensures result >= 0 and result <= MaxPaddleY
   @ensures result - y <= speed and y - result <= speed
   @ensures target - y <= speed and y - target <= speed implies result == target
   next = y + within(target - y, -speed, speed)
 
-// Expects a ball that is moving right, toward x = 67000.
+// Expects a ball that is moving right, toward x = RivalX.
 flow arrivalY(ball: Ball) -> y: int
-  ticks = max(67000 - ball.x, 0) / max(ball.vx, 1)
+  ticks = max(RivalX - ball.x, 0) / max(ball.vx, 1)
   y = foldPath(max(abs(ball.y + ball.vy * ticks), 0))
 
   test predicts a straight ball and a bounce
@@ -62,7 +62,7 @@ flow flownY(start: Ball) -> y: int
   rules = {level: Level.Hard, target: 5}
   // The paddle is parked at the top, out of the way.
   var game = {newGame(1) with ball: start, rivalY: 0}
-  while game.ball.x < 67000 and game.rally == 0:
+  while game.ball.x < RivalX and game.rally == 0:
     game := moveBall(rules, game)
   y = game.ball.y
 
@@ -74,9 +74,9 @@ flow flownY(start: Ball) -> y: int
 // Chase a ball that is coming close. Otherwise drift back to the middle.
 // Long rallies tire it, so its error grows with every hit.
 flow aim(skill: Skill, ball: Ball, rally: int, seed: int) -> target: int
-  incoming = ball.vx > 0 and 67000 - ball.x <= skill.sight
+  incoming = ball.vx > 0 and RivalX - ball.x <= skill.sight
   slip = noise(seed, skill.error + rally * 60)
-  target = if incoming then within(arrivalY(ball) + slip - 3000, 0, 28000) else 14000
+  target = if incoming then within(arrivalY(ball) + slip - 3000, 0, MaxPaddleY) else 14000
 
   test waits in the middle while the ball leaves
     expect aim(skillFor(Level.Hard), {x: 30000, y: 0, vx: -400, vy: 0}, 3, 9) == 14000

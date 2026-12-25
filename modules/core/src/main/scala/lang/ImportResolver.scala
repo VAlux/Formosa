@@ -111,6 +111,7 @@ object ImportResolver:
     RawProgramDef(
       structs = incoming.structs ++ acc.structs,
       enums = incoming.enums ++ acc.enums,
+      constants = incoming.constants ++ acc.constants,
       blocks = incoming.blocks ++ acc.blocks,
       builtins = incoming.builtins ++ acc.builtins,
       rawFlows = incoming.rawFlows ++ acc.rawFlows,

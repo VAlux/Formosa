@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Name a number, string or Boolean with `const Limit = 28000`, and use it in flows, contracts and tests, including through
+  imports
 - Add a [console pong](examples/console-pong/README.md) example with a computer player, proven movement rules and a verified block
 - **Breaking.** Remove `schemaVersion` from JSON output. Every `report --json` now has the same layout, with `export` set to
   `null` unless you use `--export`

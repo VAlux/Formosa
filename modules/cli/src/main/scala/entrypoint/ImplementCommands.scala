@@ -69,8 +69,8 @@ private[entrypoint] object ImplementRenderer:
     case Response.Listed(_, blocks, _) =>
       blocks.map { item =>
         val block = item.block
-        val contract = block.contract.requires.map(c => s"@requires ${c.expression}") ++
-          block.contract.ensures.map(c => s"@ensures ${c.expression}")
+        val contract = block.contract.requires.map(c => s"@requires ${c.definition}") ++
+          block.contract.ensures.map(c => s"@ensures ${c.definition}")
         val sections = List(
           Some(s"${block.name} (${kind(block)}, ${id(item.state)})"),
           Some(item.description),
@@ -128,8 +128,8 @@ private[entrypoint] object ImplementRenderer:
       "signature" -> string(item.request.map(_.signature)),
       "types" -> string(item.request.map(_.types)),
       "imports" -> Arr.from(item.request.toList.flatMap(_.imports)),
-      "requires" -> Arr.from(block.contract.requires.map(_.expression)),
-      "ensures" -> Arr.from(block.contract.ensures.map(_.expression)),
+      "requires" -> Arr.from(block.contract.requires.map(_.definition)),
+      "ensures" -> Arr.from(block.contract.ensures.map(_.definition)),
       "tests" -> Arr.from(tests(block).map((name, body) => Obj("name" -> name, "source" -> body))),
       "canVerify" -> item.canVerify,
       "previous" -> string(item.previous)

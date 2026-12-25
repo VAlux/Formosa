@@ -43,6 +43,37 @@ class TestRunnerSuite extends munit.FunSuite:
     val program = unwrap(Parser.parseProgramDef(file))
     unwrap(TestRunner.run(core)(program))
 
+  test("runs flows and tests that use constants of every type"):
+    val file = writeTempProgram(
+      """const Limit = 40
+        |const Rate = 1.5
+        |const Greeting = "hi \"you\""
+        |const Strict = true
+        |const Big = 3000000000
+        |
+        |struct Shot
+        |  x: long
+        |  power: double
+        |
+        |flow shot(n: int) -> out: Shot
+        |  var x = n
+        |  if x > Limit and Strict:
+        |    x := Limit
+        |  out = {x: if x == Limit then Limit else Big, power: Rate * 2.0}
+        |
+        |  test takes the type of each field
+        |    expect shot(Limit + 1) == {x: Limit, power: 3.0}
+        |    expect shot(1).x == Big
+        |
+        |flow greeting(strict: bool) -> text: string
+        |  text = if strict == Strict then Greeting else ""
+        |
+        |  test keeps quotes
+        |    expect greeting(Strict) == "hi \"you\""
+        |""".stripMargin
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
   test("runs arithmetic, comparisons and equality operators"):
     val file = writeTempProgram(
       """enum Phase

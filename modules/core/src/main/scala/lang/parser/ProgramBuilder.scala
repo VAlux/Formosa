@@ -5,7 +5,7 @@ import lang.model.*
 import lang.model.flow.{Flow, OrderedFlow}
 import lang.model.flow.Flow.StructDef
 import lang.source.SourceTemplateEngine
-import lang.verification.{ContractTypeChecker, FlowContracts}
+import lang.verification.{Contract, ContractTypeChecker, FlowContracts}
 
 import scala.collection.mutable.ListBuffer
 import scala.util.control.NonFatal
@@ -17,6 +17,7 @@ import scala.util.control.NonFatal
   * `Result.fromDiagnostics` decides whether the build succeeds.
   *
   * Phases (each method below maps to one phase):
+  *   - constant names, block contracts and constants in block tests
   *   - struct type checks
   *   - derive validation and generated struct synthesis
   *   - generated callable expansion (assets, derive encoders/decoders)
@@ -28,7 +29,7 @@ import scala.util.control.NonFatal
   *   - flow normalization
   */
 private[parser] final class ProgramBuilder(raw: RawProgramDef):
-  import raw.{assets, blocks, builtins, derives, sources}
+  import raw.{assets, builtins, constants, derives, sources}
   private val domains = raw.enums.map(e => e.id -> e).toMap
   private def resolve(tpe: FormosaType): FormosaType = tpe match
     case FormosaType.Named(name) => domains.getOrElse(name, tpe)
@@ -40,6 +41,29 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
   private val diagnostics = ListBuffer.empty[Diagnostic]
 
+  private val constantValues = constants.map(c => c.name -> c.value).toMap
+  private val inliner = ConstantInliner(constantValues)
+  private val blocks = raw.blocks.map { block =>
+    val definition = block.definition
+    definition.copy(tests = definition.tests.map(inliner.test), contract = blockContract(block))
+  }
+
+  private def blockContract(block: RawBlock): Contract =
+    val (inputs, output) = (block.definition.inputs, block.definition.output)
+    val visible = constantValues -- inputs.map(_.name) -- block.outputLabel
+    try
+      val clauses = block.clauses.map { case RawClause(directive, text, source) =>
+        val result = Option.when(directive == "ensures")(output.tpe)
+        val label = block.outputLabel
+        directive -> ContractTypeChecker.check(text, source, inputs, result, outputLabel = label, constants = visible)
+      }
+      val (requires, ensures) = clauses.partition(_._1 == "requires")
+      Contract(requires.map(_._2), ensures.map(_._2))
+    catch
+      case error: ContractTypeChecker.Error =>
+        add(error.message, Some(error.source))
+        Contract()
+
   private def blockSource(name: String): Option[SourceRef] = sources.blocks.get(name)
   private def builtinSource(name: String): Option[SourceRef] = sources.builtins.get(name)
   private def generatedSource(name: String): Option[SourceRef] = sources.generatedCallables.get(name)
@@ -50,6 +74,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     diagnostics += Diagnostic(DiagnosticDomain.parsing, message, source)
 
   def build(): Result[ProgramDef] =
+    validateConstants()
     validateStructFieldTypes()
 
     val supportedDerives = derives.flatMap(d => DeriveFormat.byToken(d.format).map(d -> _))
@@ -109,9 +134,23 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     Result.fromDiagnostics(
       diagnostics.toList,
       ProgramDef(
-        allStructs, checkedBlocks, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources, raw.enums
+        allStructs, checkedBlocks, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources, raw.enums,
+        constants
       )
     )
+
+  private def validateConstants(): Unit =
+    constants.groupBy(_.name).values.foreach { same =>
+      same.tail.foreach { c =>
+        val first = same.head.source
+        add(s"Constant '${c.name}' is already defined at ${first.path}:${first.line}", Some(c.source))
+      }
+    }
+    val declared = raw.enums.map(_.id) ++ structs.map(_.name) ++ blocks.map(_.name) ++ builtins.map(_.name) ++
+      rawFlows.map(_.name) ++ assets.map(_.name) ++ derives.flatMap(_.generatedNames)
+    constants.filter(c => declared.contains(c.name)).foreach { c =>
+      add(s"Constant '${c.name}' has the same name as another declaration", Some(c.source))
+    }
 
   private def validateStructFieldTypes(): Unit =
     structs.foldLeft(Set.empty[String]) { (knownSoFar, structDef) =>
@@ -308,8 +347,15 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
   private def lowerRawFlows(structMap: Map[String, StructDef], resolver: EnumResolver): List[Flow] =
     rawFlows.flatMap { rawFlow =>
       try
-        val flow = resolver(FlowParser.toFlowSource(rawFlow))
-        val contract = FlowContracts.check(flow, rawFlow.clauses, structMap, domains, rawFlow.outputLabel)
+        val flow = resolver(inliner(FlowParser.toFlowSource(rawFlow)))
+        val contract = FlowContracts.check(
+          flow,
+          rawFlow.clauses,
+          structMap,
+          domains,
+          rawFlow.outputLabel,
+          constantValues
+        )
         Some(flow.copy(contract = contract))
       catch
         case error: FlowTypeError =>

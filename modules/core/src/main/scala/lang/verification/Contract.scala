@@ -11,13 +11,27 @@ final case class Contract(
 ):
   def clauses: List[ContractClause] = requires ++ ensures ++ invariants ++ decreases
 
+  /** The clauses of a block with values in place of constants. */
+  def renderInlined: String =
+    clauses.map { c =>
+      val directive = c.source.snippet.getOrElse("").take(c.source.column.getOrElse(1) - 1).trim
+      s"\n  $directive ${c.definition}"
+    }.mkString
+
   def render: String =
     clauses.flatMap(c => c.source :: c.proof.toList.map(_.source))
       .sortBy(_.line).map(s => "\n  " + s.snippet.getOrElse("").trim).mkString
 
 final case class ProofRequest(name: String, source: SourceRef)
 
-final case class ContractClause(predicate: Predicate, source: SourceRef, proof: Option[ProofRequest] = None):
+/** @param inlined the source text with values in place of constants, if it uses any */
+final case class ContractClause(
+    predicate: Predicate,
+    source: SourceRef,
+    proof: Option[ProofRequest] = None,
+    inlined: Option[String] = None
+):
+  def definition: String = inlined.getOrElse(expression)
   def expression: String = source.snippet.getOrElse("").drop(source.column.getOrElse(1) - 1).trim
 
 enum Operator(val token: String, val precedence: Int):

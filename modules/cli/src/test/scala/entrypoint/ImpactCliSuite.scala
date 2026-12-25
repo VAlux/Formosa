@@ -96,6 +96,30 @@ class ImpactCliSuite extends munit.FunSuite:
       assert(!impact(root, file, 1, flags)("complete").bool)
     }
 
+  test("a constant edit reports the constant and the flows, contracts and tests that use it"):
+    withCache { root =>
+      val file = Files.writeString(
+        root.resolve("main.fz"),
+        """const Limit = 9
+          |flow capped(n: int) -> r: int
+          |  @ensures result <= Limit
+          |  r = if n > Limit then Limit else n
+          |  test top
+          |    expect capped(50) == Limit
+          |flow same(n: int) -> r: int
+          |  r = n
+          |flow Main(n: int) -> r: int
+          |  r = capped(same(n))""".stripMargin
+      )
+      invoke(root, 0, "snapshot", file.toString)
+      edit(file, "Limit = 9", "Limit = 8")
+      val r = impact(root, file)
+      assertEquals(names(r, "changes"), Set("Limit", "capped", "capped / top"))
+      assertEquals(names(r, "review"), Set("Main"))
+      assertEquals(names(r, "proofs"), Set("capped"))
+      assert(r("relink").bool)
+    }
+
   test("a missing Boarding case retains baseline callers and individual tests without proof or reuse claims"):
     withCache { root =>
       val main = flights(root)

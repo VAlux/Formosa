@@ -5,8 +5,13 @@
 // The court is 72 by 36 pixels. Positions count thousandths of a pixel and speeds are thousandths per tick.
 // One tick is 10 ms. Whole numbers keep every tick exact and let Z3 prove the movement rules.
 //
-//   ball     2x2 pixels, x from 0 to 70000 and y from 0 to 34000 (top left corner)
-//   paddles  1x8 pixels, y from 0 to 28000, meeting the ball at x = 3000 and x = 67000
+//   ball     2x2 pixels, x from 0 to 70000 and y from 0 to MaxBallY (top left corner)
+//   paddles  1x8 pixels, y from 0 to MaxPaddleY, meeting the ball at PlayerX and RivalX
+
+const MaxBallY = 34000
+const MaxPaddleY = 28000
+const PlayerX = 3000
+const RivalX = 67000
 
 enum Side
   Player
@@ -70,11 +75,11 @@ block within(value: int, low: int, high: int) -> int
 // Movement. Each contract below is proven for every input it allows.
 
 flow slide(y: int, step: int) -> next: int
-  @requires y >= 0 and y <= 28000
+  @requires y >= 0 and y <= MaxPaddleY
   @requires step >= -1000 and step <= 1000
-  @ensures result >= 0 and result <= 28000
+  @ensures result >= 0 and result <= MaxPaddleY
   @ensures step == 0 implies result == y
-  next = within(y + step, 0, 28000)
+  next = within(y + step, 0, MaxPaddleY)
 
 flow driveStep(drive: Drive) -> step: int
   @ensures result >= -400 and result <= 400
@@ -86,11 +91,11 @@ flow driveStep(drive: Drive) -> step: int
       case Still: 0
 
 flow bounceY(y: int, vy: int) -> next: int
-  @requires y >= 0 and y <= 34000
+  @requires y >= 0 and y <= MaxBallY
   @requires vy >= -1000 and vy <= 1000
-  @ensures result >= 0 and result <= 34000
+  @ensures result >= 0 and result <= MaxBallY
   moved = y + vy
-  next = if moved < 0 then -moved else if moved > 34000 then 68000 - moved else moved
+  next = if moved < 0 then -moved else if moved > MaxBallY then 2 * MaxBallY - moved else moved
 
   test reflects off both walls
     expect bounceY(100, -300) == 200
@@ -98,13 +103,13 @@ flow bounceY(y: int, vy: int) -> next: int
     expect bounceY(500, 300) == 800
 
 flow wallTurn(y: int, vy: int) -> next: int
-  @requires y >= 0 and y <= 34000
+  @requires y >= 0 and y <= MaxBallY
   @requires vy >= -1000 and vy <= 1000
   @ensures result == vy or result == -vy
   @ensures y + vy < 0 implies result > 0
-  @ensures y + vy > 34000 implies result < 0
+  @ensures y + vy > MaxBallY implies result < 0
   moved = y + vy
-  next = if moved < 0 or moved > 34000 then -vy else vy
+  next = if moved < 0 or moved > MaxBallY then -vy else vy
 
 flow quicken(speed: int) -> next: int
   @requires speed >= 320 and speed <= 720
@@ -129,8 +134,8 @@ flow deflect(zone: int) -> vy: int
       default: if zone < 0 then -450 else 450
 
 flow touches(ballY: int, paddleY: int) -> hit: bool
-  @requires ballY >= 0 and ballY <= 34000
-  @requires paddleY >= 0 and paddleY <= 28000
+  @requires ballY >= 0 and ballY <= MaxBallY
+  @requires paddleY >= 0 and paddleY <= MaxPaddleY
   @ensures ballY == paddleY + 3000 implies result
   @ensures ballY >= paddleY + 8000 implies not result
   @ensures ballY + 2000 <= paddleY implies not result
@@ -236,8 +241,8 @@ flow returned(game: Game, ball: Ball, side: Side, paddleY: int) -> next: Game
   zone = within((ball.y + 1000 - paddleY) / 1000, 0, 7)
   struck =
     side match
-      case Player: {ball with x: 3000, vx: speed, vy: deflect(zone)}
-      case Rival: {ball with x: 67000, vx: -speed, vy: deflect(zone)}
+      case Player: {ball with x: PlayerX, vx: speed, vy: deflect(zone)}
+      case Rival: {ball with x: RivalX, vx: -speed, vy: deflect(zone)}
   next = {game with
     ball: struck,
     rally: game.rally + 1,
@@ -248,8 +253,8 @@ flow returned(game: Game, ball: Ball, side: Side, paddleY: int) -> next: Game
 flow moveBall(rules: Rules, game: Game) -> next: Game
   old = game.ball
   ball = {old with x: old.x + old.vx, y: bounceY(old.y, old.vy), vy: wallTurn(old.y, old.vy)}
-  atPlayer = old.x > 3000 and ball.x <= 3000 and touches(ball.y, game.playerY)
-  atRival = old.x < 67000 and ball.x >= 67000 and touches(ball.y, game.rivalY)
+  atPlayer = old.x > PlayerX and ball.x <= PlayerX and touches(ball.y, game.playerY)
+  atRival = old.x < RivalX and ball.x >= RivalX and touches(ball.y, game.rivalY)
   var picked = {game with ball: ball}
   if atPlayer:
     picked := returned(game, ball, Side.Player, game.playerY)

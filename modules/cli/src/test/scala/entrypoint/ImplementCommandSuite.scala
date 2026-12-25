@@ -42,6 +42,24 @@ class ImplementCommandSuite extends munit.FunSuite:
       |""".stripMargin
   private val good = "func twice(n int32) int32 { return n * 2 }"
 
+  test("the listing shows constants in contracts and tests by value"):
+    val p = Project()
+    val main = p.write(
+      "main.fz",
+      """const High = 100
+        |block cap(n: int) -> int
+        |  @ensures result <= High
+        |  Restrict n to at most 100.
+        |  test top
+        |    expect cap(High + 1) == High
+        |flow Main(n: int) -> r: int
+        |  r = cap(n)""".stripMargin
+    )
+    val item = p.json("implement", main)._2("blocks")(0)
+    assertEquals(item("ensures")(0).str, "result <= 100")
+    assert(!item("tests").render().contains("High"), item.render())
+    assert(p.run("implement", main)._2.contains("@ensures result <= 100"))
+
   test("an agent lists, fixes, builds and shares a block without a provider"):
     val p = Project()
     val main = p.write("main.fz", spec)

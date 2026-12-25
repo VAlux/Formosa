@@ -26,13 +26,15 @@ private[lang] object FlowContracts:
       raw: List[RawClause],
       structs: Map[String, StructDef],
       domains: Map[String, FormosaType.Finite],
-      outputLabel: Option[String]
+      outputLabel: Option[String],
+      constants: Map[String, FlowLiteral] = Map.empty
   ): Contract =
     if raw.isEmpty then return Contract()
     if flow.inputs.exists(_.name == "result") then
       throw Error("Contracted inputs cannot be named 'result'", raw.head.source)
     if flow.inputs.map(_.name).distinct.size != flow.inputs.size then
       throw Error("Contracted inputs must have distinct names", raw.head.source)
+    val visible = constants -- flow.inputs.map(_.name) -- outputLabel
     val inputs = flow.inputs.flatMap(fields(_, structs))
     val requires = ListBuffer.empty[ContractClause]
     val ensures = ListBuffer.empty[ContractClause]
@@ -45,9 +47,10 @@ private[lang] object FlowContracts:
     var previous = ""
     raw.foreach { case RawClause(directive, text, source) =>
       directive match
-        case "requires" => requires += ContractTypeChecker.check(text, source, inputs, None, domains)
+        case "requires" => requires += ContractTypeChecker.check(text, source, inputs, None, domains, constants = visible)
         case "ensures" =>
-          ensures += ContractTypeChecker.check(text, source, inputs, Some(flow.output.tpe), domains, outputLabel)
+          val output = Some(flow.output.tpe)
+          ensures += ContractTypeChecker.check(text, source, inputs, output, domains, outputLabel, visible)
         case "proof" =>
           if (flow.output :: inputs).exists(_.tpe.isInstanceOf[FormosaType.Finite]) then
             throw Error("Explicit AnTT proofs do not support enums", source)
@@ -57,11 +60,19 @@ private[lang] object FlowContracts:
           ensures(ensures.size - 1) = clause.copy(proof = Some(ProofRequest(text, source)))
         case "invariant" =>
           if loop.isEmpty then throw Error("@invariant requires a final loop producing the flow output", source)
-          invariants += ContractTypeChecker.check(text, source, scope, None, domains)
+          invariants += ContractTypeChecker.check(text, source, scope, None, domains, constants = visible)
         case "decreases" =>
           if decreases.nonEmpty then throw Error("Duplicate @decreases", source)
           val env = scope.map(p => p.name -> p.tpe).toMap
-          val term = ContractTypeChecker.expression(text, source, env, Int32, allowConditional = false, measure = true)
+          val term = ContractTypeChecker.expression(
+            text,
+            source,
+            env,
+            Int32,
+            allowConditional = false,
+            measure = true,
+            constants = visible
+          )
           decreases = Some(ContractClause(term, source))
         case other => throw Error(s"Unknown directive @$other", source)
       previous = directive

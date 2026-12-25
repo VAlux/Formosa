@@ -18,6 +18,6 @@ object ImplementationPrompt:
   def user(block: BlockDef, structs: List[StructDef]): String =
     val args = block.inputs.map(p => s"${p.name}: ${p.tpe}").mkString(", ")
     val tests = block.tests.map(GoGenerationPrompt.renderTest).mkString("\n")
-    s"""block ${block.name}($args) -> ${block.output.tpe}${block.contract.render}
+    s"""block ${block.name}($args) -> ${block.output.tpe}${block.contract.renderInlined}
        |${PromptInterpolation.renderBlockDescription(block, structs)}
        |$tests""".stripMargin

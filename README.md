@@ -522,6 +522,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | --- | --- | --- |
 | Describe a pure function | `block` with a signature, instructions and tests | [Calculator](examples/calculator.fz) |
 | Compute and connect functions | `flow` with operators, calls and local bindings | [Calorie goal](examples/calorie-goal.fz) |
+| Name a fixed value | `const Limit = 28000` | [Console pong rules](examples/console-pong/rules.fz) |
 | Group related fields | `struct` with typed fields | [Focus timer state](examples/focus-timer/timer.fz) |
 | Repeat work | `var`, `while` and `:=` | [Focus timer loop](examples/focus-timer/main.fz) |
 | Read input or print text | Import terminal functions | [Focus timer](examples/focus-timer/main.fz) |
@@ -532,6 +533,8 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 **Comments.** Use standalone `//` lines in code. Inside a block description or literal asset, those lines become part of the content.
 
 **Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
+
+**Constants.** Write `const Limit = 28000` at the top level to name a number, string, `true` or `false`. Use the name in flows, contracts and tests, also from files that import it. A number takes the type it needs, just like a literal.
 
 **Struct updates.** Write `{timer with paused: true}` to copy a struct and replace the named fields. The original value stays the same.
 

@@ -17,5 +17,6 @@ final case class ProgramDef(
     flows: List[Flow] = Nil,
     orderedFlows: List[OrderedFlow] = Nil,
     sources: ProgramSources = ProgramSources.empty,
-    enums: List[FormosaType.Finite] = Nil
+    enums: List[FormosaType.Finite] = Nil,
+    constants: List[ConstantDef] = Nil
 )

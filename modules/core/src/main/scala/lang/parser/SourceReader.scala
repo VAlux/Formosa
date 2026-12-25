@@ -3,9 +3,10 @@ package lang.parser
 import fastparse.*
 import fastparse.NoWhitespace.*
 import lang.*
-import lang.model.{BlockKind, BlockDef, BuiltinDef, EffectSet, FormosaType, PromptTemplate}
+import lang.model.{BlockKind, BlockDef, BuiltinDef, ConstantDef, EffectSet, FormosaType, PromptTemplate}
+import lang.model.flow.FlowLiteral
 import lang.parser.ParserKit.*
-import lang.verification.{Contract, ContractClause, ContractTypeChecker}
+import lang.verification.ContractTypeChecker
 
 import scala.collection.mutable.ListBuffer
 import scala.util.control.NonFatal
@@ -20,7 +21,8 @@ private[parser] final class SourceReader(src: String, path: String):
   private val derives = ListBuffer.empty[RawDeriveDef]
   private val enums = ListBuffer.empty[FormosaType.Finite]
   private val structs = ListBuffer.empty[StructDef]
-  private val blocks = ListBuffer.empty[BlockDef]
+  private val constants = ListBuffer.empty[ConstantDef]
+  private val blocks = ListBuffer.empty[RawBlock]
   private val builtins = ListBuffer.empty[BuiltinDef]
   private val flows = ListBuffer.empty[RawFlow]
 
@@ -42,7 +44,8 @@ private[parser] final class SourceReader(src: String, path: String):
         assets.toList,
         derives.toList,
         sources,
-        enums.toList
+        enums.toList,
+        constants.toList
       )
       Right(imports -> program)
     catch
@@ -89,6 +92,8 @@ private[parser] final class SourceReader(src: String, path: String):
   private def portsOnly[$: P] = P(portList ~ End)
   private def structName[$: P] = P(ident ~ End)
   private def field[$: P] = P(ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName ~ End).map(FieldDef(_, _))
+  private def constant[$: P]: P[(String, FlowLiteral)] =
+    P(ident ~ ws.rep ~ "=" ~ ws.rep ~ (boolLiteral | numberLiteral | stringLiteral.map(FlowLiteral.Str(_))) ~ End)
   private def effects[$: P] = P(capabilityName.rep(1, sep = ws.rep ~ "," ~ ws.rep) ~ End).map(_.toSet)
   private def signature[$: P] =
     P(ident ~ ws.rep ~ portList ~ ws.rep ~ ("->" ~ ws.rep ~ outputSpec).? ~ End)
@@ -103,6 +108,12 @@ private[parser] final class SourceReader(src: String, path: String):
     val rest = header.drop(kind.length).trim
     cursor += 1
     kind match
+      case "const" =>
+        val label = "constant. Expected 'const Name = value' with a number, string, true or false"
+        val (name, value) = checked(parse(rest, constant(using _)), label)
+        if !name.matches("[a-zA-Z_][a-zA-Z_0-9]*") || name == "_" || reservedConstants(name) then
+          sys.error(s"Invalid constant name '$name'")
+        constants += ConstantDef(name, value, source(start))
       case "enum" =>
         val name = enumIdentifier(rest)
         if FormosaType.scalarTypes.exists(_.render == name) || name == "bytes" then
@@ -130,6 +141,12 @@ private[parser] final class SourceReader(src: String, path: String):
           case _ => sys.error(s"Expected output type for $kind '$name'")
         readCallable(kind, name, inputs, output, result.flatMap(_._1))
       case _ => sys.error(s"Expected a .fz declaration, found '$header'")
+
+  /** Words with a meaning in expressions or contracts. */
+  private val reservedConstants = Set(
+    "true", "false", "unit", "and", "or", "not", "implies", "if", "then", "else", "do", "loop", "match", "yield",
+    "recur", "in", "with", "result"
+  )
 
   private def inBody: Boolean =
     cursor < lines.size && (lines(cursor).isBlank || lines(cursor).head.isWhitespace)
@@ -170,8 +187,7 @@ private[parser] final class SourceReader(src: String, path: String):
       declared: Option[EffectSet],
       mime: Option[String],
       directory: Option[String],
-      contract: Contract,
-      flowClauses: List[RawClause]
+      clauses: List[RawClause]
   )
 
   private val contractPattern = """@(requires|ensures|invariant|decreases|proof)\b(.*)""".r
@@ -180,12 +196,9 @@ private[parser] final class SourceReader(src: String, path: String):
       kind: String,
       name: String,
       inputs: List[Port],
-      output: Port,
       outputLabel: Option[String]
   ): Metadata =
-    val requires = ListBuffer.empty[ContractClause]
-    val ensures = ListBuffer.empty[ContractClause]
-    val flowClauses = ListBuffer.empty[RawClause]
+    val clauses = ListBuffer.empty[RawClause]
     val literal = kind == "static asset"
     val asset = kind.endsWith("asset")
     var declared = Option.empty[EffectSet]
@@ -205,11 +218,9 @@ private[parser] final class SourceReader(src: String, path: String):
             outputLabel.filter(label => label != "result" && inputs.exists(_.name == label)).foreach { label =>
               throw ContractTypeChecker.Error(s"Output label '$label' conflicts with an input name", ref)
             }
-          if kind == "flow" then flowClauses += RawClause(directive, text, ref)
-          else if directive == "requires" then requires += ContractTypeChecker.check(text, ref, inputs, None)
-          else if directive == "ensures" then
-            ensures += ContractTypeChecker.check(text, ref, inputs, Some(output.tpe), outputLabel = outputLabel)
-          else sys.error(s"@$directive is only supported on flows")
+          if kind != "flow" && directive != "requires" && directive != "ensures" then
+            sys.error(s"@$directive is only supported on flows")
+          clauses += RawClause(directive, text, ref)
         case s"@effects $names" =>
           val values = checked(parse(names.trim, effects(using _)), "effects")
           declared = Some(declared.getOrElse(Set.empty) ++ values)
@@ -224,7 +235,7 @@ private[parser] final class SourceReader(src: String, path: String):
         case _ => metadata = false
       if metadata then cursor += 1
 
-    Metadata(declared, mime, directory, Contract(requires.toList, ensures.toList), flowClauses.toList)
+    Metadata(declared, mime, directory, clauses.toList)
 
   private def atTest: Boolean =
     lines(cursor).stripTrailing match
@@ -275,7 +286,7 @@ private[parser] final class SourceReader(src: String, path: String):
     val header = source(location)
     val literal = kind == "static asset"
     val asset = kind.endsWith("asset")
-    val Metadata(declared, mime, directory, contract, clauses) = readMetadata(kind, name, inputs, output, outputLabel)
+    val Metadata(declared, mime, directory, clauses) = readMetadata(kind, name, inputs, outputLabel)
     val bodyStart = cursor
     val body = ListBuffer.empty[String]
     while inBody && (literal || !atTest) do
@@ -311,7 +322,7 @@ private[parser] final class SourceReader(src: String, path: String):
           try PromptTemplate.parse(prompt)
           catch
             case e: RuntimeException => sys.error(s"$kind '$name' has invalid prompt interpolation: ${e.getMessage}")
-        blocks += BlockDef(
+        val definition = BlockDef(
           name,
           inputs,
           output,
@@ -320,6 +331,6 @@ private[parser] final class SourceReader(src: String, path: String):
           template,
           isEffect = kind == "effect",
           declaredEffects = declared,
-          kind = blockKind,
-          contract = contract
+          kind = blockKind
         )
+        blocks += RawBlock(definition, clauses, outputLabel)

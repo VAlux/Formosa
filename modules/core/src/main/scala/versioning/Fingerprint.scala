@@ -4,6 +4,7 @@ import lang.SourceRef
 import lang.model.FormosaType
 import lang.model.flow.{FlowExpr, FlowLiteral}
 import lang.model.test.TestStmt
+import lang.verification.ContractClause
 import ujson.{Arr, Str, Value}
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.MessageDigest
@@ -27,6 +28,9 @@ object Fingerprint:
     case FlowExpr.Negate(arg, _)                  => Arr("Negate", canonical(arg))
     case TestStmt.Expect(assertion, _)            => Arr("Expect", canonical(assertion))
     case FlowLiteral.Pattern(name, membership, _) => Arr("Pattern", name, membership)
+    // Constants already appear by value in the predicate. This shape also matches fingerprints in existing exports.
+    case ContractClause(predicate, source, proof, _) =>
+      Arr("ContractClause", Arr(canonical(predicate), canonical(source), canonical(proof)))
     case xs: Set[?]                               => Arr.from(xs.iterator.map(canonical).toList.sortBy(_.render()))
     case xs: Iterable[?]                          => Arr.from(xs.iterator.map(canonical))
     case p: Product                               => Arr(p.productPrefix, Arr.from(p.productIterator.map(canonical)))

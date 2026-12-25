@@ -32,7 +32,7 @@ directory. Matches where you used the autopilot don't count.
 
 | File | Contents | Language features |
 | --- | --- | --- |
-| `rules.fz` | Movement, bounces, serves and scoring | Enums, struct updates, arrays, contracts, a proven block |
+| `rules.fz` | Movement, bounces, serves and scoring | Constants, enums, struct updates, arrays, contracts, a proven block |
 | `rival.fz` | The computer player, the autopilot and one game tick | A loop with invariants, whole matches as tests |
 | `keys.fz` | Key decoding and what each key does | Exhaustive `match`, a small state machine |
 | `view.fz` | Each frame as one string | A block described in prose, nested `while`, text functions |

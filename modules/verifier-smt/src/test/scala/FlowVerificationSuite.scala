@@ -48,6 +48,17 @@ class FlowVerificationSuite extends munit.FunSuite:
     val message = failure(src.replace("incoming <= space then", "stock + incoming <= limit then"))
     assert(message.contains("incoming = "), message)
 
+  test("proves a rule whose limit is a constant and shows the constant in failures"):
+    val src =
+      """const Limit = 28000
+        |flow slide(y: int) -> next: int
+        |  @requires y >= 0 and y <= Limit
+        |  @ensures result <= Limit
+        |  next = if y + 5 > Limit then Limit else y + 5"""
+    assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+    val message = failure(src.replace("then Limit", "then Limit + 1"))
+    assert(message.contains("result <= Limit") && message.contains("result = 28001"), message)
+
   test("operators in flows mean the same as in contracts"):
     val src =
       """flow all(a: long, b: long, p: bool) -> out: bool
