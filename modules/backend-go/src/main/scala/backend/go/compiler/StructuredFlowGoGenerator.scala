@@ -22,6 +22,7 @@ object StructuredFlowGoGenerator:
     val usageArgs = GoSourceTemplateEngine.renderUsageArgs(flow, structs.map(_.name).toSet)
     val inputDecls = GoSourceTemplateEngine.renderInputDeclarations(flow, structs.map(_.name).toSet)
     val initial = initialEnv(flow.inputs, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
+      .copy(indexOwner = Some(s"flow '${flow.name}'"))
     val (statementLines, finalEnv) = renderFlowBody(flow, initial)
     val output =
       if flow.output.tpe == FormosaType.Unit then ""
@@ -47,12 +48,13 @@ object StructuredFlowGoGenerator:
       structs: List[StructDef],
       generatedDefs: Map[String, GeneratedCallableDef] = Map.empty,
       packageName: String = "main",
-      callableName: String => String = sanitizeName
+      callableName: String => String = sanitizeName,
+      checkIndexes: Boolean = false
   ): String =
     val structMap = structs.map(s => s.name -> s).toMap
     val params = GoSourceTemplateEngine.getFlowParams(structs.map(_.name).toSet, flow)
     val initial = initialEnv(flow.inputs, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
-      .copy(callableName = callableName)
+      .copy(callableName = callableName, indexOwner = Option.when(checkIndexes)(s"flow '${flow.name}'"))
     val (statementLines, finalEnv) = renderFlowBody(flow, initial)
     val returnSrc =
       if flow.output.tpe == FormosaType.Unit then None

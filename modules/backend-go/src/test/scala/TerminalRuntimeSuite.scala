@@ -106,3 +106,26 @@ class TerminalRuntimeSuite extends munit.FunSuite:
     assert(output.contains("\u001b[?25h\u001b[?1049l"), output)
     assert(output.contains("code 143"), output)
     assert(output.contains("restored"), output)
+
+  test("an index out of range reports the source line and restores the terminal"):
+    val binary = link(
+      """@import std/runtime/terminal.fz
+        |
+        |flow Main(i: int) -> unit
+        |  terminalEnableRaw()
+        |  terminalWrite("\u001b[?1049h")
+        |  xs = [1, 2]
+        |  xs[i] match
+        |    case 1: printLine("first")
+        |    default: printLine("other")
+        |  terminalRestore()
+        |""".stripMargin
+    )
+    val output = runOnTerminal(
+      s"$binary 2; echo code $$?; stty -a | grep -q ' echo ' && ! stty -a | grep -q -e -icanon && echo restored"
+    )
+    assert(output.contains("main.fz:7: index 2 is out of range for an array of length 2"), output)
+    assert(!output.contains("goroutine"), output)
+    assert(output.contains("\u001b[?25h\u001b[?1049l"), output)
+    assert(output.contains("code 2"), output)
+    assert(output.contains("restored"), output)

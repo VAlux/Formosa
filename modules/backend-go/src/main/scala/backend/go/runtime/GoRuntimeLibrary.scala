@@ -15,6 +15,9 @@ object GoRuntimeLibrary:
       val body = (families.toList.sorted.flatMap(sourceFor).distinct ++ size).mkString("\n\n")
       Some(GoSourceTemplateEngine.renderGoFile(imports, body))
 
+  /** Reports runtime failures without a Go trace. Every program and flow test needs this file. */
+  val failures: String = GoSourceTemplateEngine.renderGoFile(Set("fmt", "os"), source("failure.go"))
+
   private def importsFor(family: String): Set[String] = family match
     case "env"      => Set("os")
     case "fs"       => Set("io", "os", "unicode/utf8")

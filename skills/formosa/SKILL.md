@@ -63,7 +63,7 @@ or `z3` first. Run the command, and look into tools only if it reports one missi
 the tools on `PATH`.
 
 1. Run `formosa parse main.fz` after editing. Fix the first source diagnostic and recheck imports, indentation,
-   calls and effects. Some type, argument and output errors only surface during testing or linking.
+   calls, effects and output types. Some other type and argument errors only surface during testing or linking.
 2. Run `formosa test main.fz` for pure flow tests, including those in imported modules even when `Main`
    performs I/O. Look for passed flow names. A successful exit with `no pure flow tests found` means nothing ran.
    Block tests run when a block is implemented or generated. If a dependency is still fluid (no cached or bundled implementation),

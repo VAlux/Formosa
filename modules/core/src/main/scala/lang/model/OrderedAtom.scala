@@ -1,5 +1,6 @@
 package lang.model
 
+import lang.SourceRef
 import lang.model.flow.{FlowLiteral, FlowOperator}
 
 /** Atomic value in the normalized ordered IR.
@@ -22,5 +23,7 @@ object OrderedAtom:
   /** Fixed-size array literal after normalization has hoisted every item to an atomic value. */
   final case class Array(items: List[OrderedAtom]) extends OrderedAtom
 
-  /** Zero-based array indexing after normalization has hoisted both target and index to atoms. */
-  final case class Index(target: OrderedAtom, index: OrderedAtom) extends OrderedAtom
+  /** Zero-based array indexing after normalization has hoisted both target and index to atoms. `source` is reported
+    * when the index is out of range.
+    */
+  final case class Index(target: OrderedAtom, index: OrderedAtom, source: Option[SourceRef] = None) extends OrderedAtom

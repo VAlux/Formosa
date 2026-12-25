@@ -38,7 +38,7 @@ object FlowExpr:
   final case class ArrayLiteral(items: List[FlowExpr]) extends FlowExpr
 
   /** Zero-based indexing into a fixed-size array value. */
-  final case class Index(target: FlowExpr, index: FlowExpr) extends FlowExpr
+  final case class Index(target: FlowExpr, index: FlowExpr, source: Option[SourceRef] = None) extends FlowExpr
 
   /** Arithmetic or comparison on two operands of one type. */
   final case class Binary(op: FlowOperator, left: FlowExpr, right: FlowExpr, source: Option[SourceRef] = None)

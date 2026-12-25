@@ -39,7 +39,6 @@ class ProgramVerifierSuite extends munit.FunSuite:
       "block b() -> int\n  Return zero.\nflow F() -> r: int\n  @ensures true\n  r = b()" -> "lacks @ensures",
       "flow F() -> r: int\n  @ensures true\n  r = loop (i = 0):\n    yield i" -> "loops",
       "flow F() -> r: int\n  @ensures true\n  x = 1" -> "missing output",
-      "flow F() -> r: bool\n  @ensures true\n  r = 1" -> "requires bool",
       "flow F() -> r: int\n  @ensures true\n  r = unknown" -> "unknown variable"
     ).foreach { (src, message) =>
       val report = expectFailure(ProgramVerifier.verify(program(src), fixed(Proven)))

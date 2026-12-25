@@ -139,7 +139,7 @@ object GoGenerationPrompt extends FormosaPrompt:
       fields.map { case (name, value) => s"$name: ${renderExpr(value)}" }.mkString(s"{ ${renderExpr(base)} with ", ", ", " }")
     case FlowExpr.ArrayLiteral(items) =>
       items.map(renderExpr).mkString("[", ", ", "]")
-    case FlowExpr.Index(target, index) =>
+    case FlowExpr.Index(target, index, _) =>
       s"${renderExpr(target)}[${renderExpr(index)}]"
     case FlowExpr.Binary(op, left, right, _) =>
       s"(${renderExpr(left)} ${op.token} ${renderExpr(right)})"

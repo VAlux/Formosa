@@ -6,6 +6,12 @@
 - **Breaking.** Remove `schemaVersion` from JSON output. Every `report --json` now has the same layout, with `export` set to
   `null` unless you use `--export`
 - Tell agents that packaged Formosa includes Go and Z3, so they don't look for them first
+- Fix `:=`, `while` and `if` in test bodies. `expect` read the first value, so a wrong test could pass. Tests may now fail
+  that passed before
+- Report an output of the wrong type when parsing, instead of as a Go error
+- Report an array index out of range with its Formosa source line, and restore the terminal after any runtime failure
+- Create `.formosa/config.yaml` only in `crystallize`, so commands such as `parse` and `test` no longer write files
+- Accept lines that start with `then` or `else` inside brackets in the editor grammar
 
 ## v0.0.1.4 — 2026-12-25
 

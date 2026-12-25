@@ -59,6 +59,8 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
     val types = GoSourceTemplateEngine.renderTypesFile(context.structs, context.enums)
     Files.writeString(context.outputDir.resolve("types.go"), types)
 
+    Files.writeString(context.outputDir.resolve("failure.go"), GoRuntimeLibrary.failures)
+
     val referencedCallees =
       OrderedFlow.getCalleeNames(context.flow) ++ context.allFlows.values.flatMap(OrderedFlow.getCalleeNames)
     val requiredBuiltins = referencedCallees.toList.distinct.flatMap(context.builtinDefs.get)
@@ -73,7 +75,8 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
         context.builtinDefs,
         context.allFlows,
         context.structs,
-        context.generatedDefs
+        context.generatedDefs,
+        checkIndexes = true
       )
       Files.writeString(context.outputDir.resolve(s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(name)}_flow.go"), source)
     }

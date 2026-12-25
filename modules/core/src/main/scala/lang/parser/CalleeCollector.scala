@@ -18,7 +18,7 @@ private[lang] object CalleeCollector:
       collectExprCallees(base) ++ fields.flatMap((_, value) => collectExprCallees(value))
     case FlowExpr.ArrayLiteral(items)          => items.flatMap(collectExprCallees).toSet
     case FlowExpr.Field(target, _)             => collectExprCallees(target)
-    case FlowExpr.Index(target, index)         => collectExprCallees(target) ++ collectExprCallees(index)
+    case FlowExpr.Index(target, index, _)      => collectExprCallees(target) ++ collectExprCallees(index)
     case FlowExpr.Binary(_, left, right, _)    => collectExprCallees(left) ++ collectExprCallees(right)
     case FlowExpr.Negate(arg, _)               => collectExprCallees(arg)
     case FlowExpr.Call(_, calleeName, args)    => Set(calleeName) ++ args.flatMap(collectExprCallees)

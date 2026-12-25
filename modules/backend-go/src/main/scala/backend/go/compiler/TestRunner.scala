@@ -8,6 +8,7 @@ import lang.model.Block
 import lang.model.flow.OrderedFlow
 import lang.parser.Parser
 import logging.Logger
+import runtime.GoRuntimeLibrary
 
 import scala.collection.mutable
 
@@ -95,7 +96,8 @@ object TestRunner extends BackendTestRunner:
               Map.empty,
               orderedDeps,
               program.structs,
-              generatedMap
+              generatedMap,
+              checkIndexes = true
             )
         }
         val generatedSources = generatedMap.values.toList.sortBy(_.name).map { generated =>
@@ -112,13 +114,14 @@ object TestRunner extends BackendTestRunner:
           builtinDefs = Map.empty,
           generatedDefs = generatedMap,
           allFlows = orderedDeps,
-          structs = program.structs
+          structs = program.structs,
+          reportFailures = true
         )
 
         Logger.info("test", s"running ${rootFlow.tests.size} test(s) for flow '${rootFlow.name}'")
         val result =
           GoToolchain.compileAndRun(
-            typeSource :: (flowSources ++ generatedSources ++ blockSources ++ List("harness.go" -> harness)),
+            typeSource :: (flowSources ++ generatedSources ++ blockSources ++ List("failure.go" -> GoRuntimeLibrary.failures, "harness.go" -> harness)),
             GoToolchain.DefaultGoPath
           )
         if !result.success then

@@ -183,7 +183,7 @@ To share stored code through Git, commit the block store and ignore the rest of 
 
 ### Connect a model
 
-Formosa creates `.formosa/config.yaml` on first use. It defaults to a local OpenAI-compatible server at `http://localhost:11434/v1`. Set `OPENAI_MODEL` to a model your server provides.
+`formosa crystallize` creates `.formosa/config.yaml` on first use. Other commands use the same defaults without writing the file. It defaults to a local OpenAI-compatible server at `http://localhost:11434/v1`. Set `OPENAI_MODEL` to a model your server provides.
 
 For a hosted OpenAI-compatible provider, set these variables in your terminal. Replace the example values with your provider’s details.
 

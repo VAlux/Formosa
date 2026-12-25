@@ -1,10 +1,12 @@
 package lang.compiler
 
 import lang.*
-import _root_.backend.go.FormosaGoTypeMapping.{fieldName, literalToGo, literalType, mapType, sanitizeName, sanitizeTypeName}
+import _root_.backend.go.FormosaGoTypeMapping.{fieldName, literalToGo, literalType, mapType, quoteGoString, sanitizeName, sanitizeTypeName}
 import lang.model.*
 import lang.model.flow.Flow.{OrderedBinding, OrderedLoopBinding, OrderedRegion, StructDef}
 import lang.model.flow.{FlowLiteral, FlowOperator, OrderedFlow}
+
+import java.nio.file.Path
 
 object FlowGoSourceGenerator:
   private val LoopRecurTypePlaceholder = FormosaType.Named("<loop-recur>")
@@ -26,7 +28,11 @@ object FlowGoSourceGenerator:
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
       loop: Option[LoopContext],
-      callableName: String => String = sanitizeName
+      callableName: String => String = sanitizeName,
+      /** Checks array indexes and names this callable if the source line is unknown. Exported libraries have no failure
+        * runtime, so they leave the check to Go.
+        */
+      indexOwner: Option[String] = None
   )
 
   def initialEnv(
@@ -260,7 +266,7 @@ object FlowGoSourceGenerator:
       lookupStructFieldType(inferAtomType(target, None, env), name, env)
     case OrderedAtom.Array(items) =>
       inferArrayLiteralType(items, expectedType, env)
-    case OrderedAtom.Index(target, index) =>
+    case OrderedAtom.Index(target, index, _) =>
       if inferAtomType(index, Some(FormosaType.Int32), env) != FormosaType.Int32 then sys.error("Array index must be int")
       inferAtomType(target, None, env) match
         case FormosaType.Array(elementType, _) => elementType
@@ -452,13 +458,31 @@ object FlowGoSourceGenerator:
         val arrayType = inferArrayLiteralType(items, expectedType, env).asInstanceOf[FormosaType.Array]
         val renderedItems = items.map(item => renderAtom(item, Some(arrayType.elementType), env)).mkString(", ")
         s"${mapType(arrayType)}{$renderedItems}"
-      case OrderedAtom.Index(target, index) =>
+      case OrderedAtom.Index(target, index, source) =>
         inferAtomType(target, None, env) match
           case arrayType: FormosaType.Array =>
-            s"${renderAtom(target, Some(arrayType), env)}[${renderAtom(index, Some(FormosaType.Int32), env)}]"
+            val position = renderIndex(index, arrayType.size, source, env)
+            s"${renderAtom(target, Some(arrayType), env)}[$position]"
           case other =>
             sys.error(s"Indexing requires an array type, got '${other.render}'")
     maybeCast(rendered, actualType, expectedType)
+
+  private def renderIndex(index: OrderedAtom, size: Int, source: Option[SourceRef], env: Env): String =
+    val rendered = renderAtom(index, Some(FormosaType.Int32), env)
+    val known = index match
+      case OrderedAtom.Literal(FlowLiteral.Int32(n)) => n >= 0 && n < size
+      case _                                         => false
+    env.indexOwner match
+      case Some(owner) if !known =>
+        val place = source.fold(owner)(ref => s"${displayPath(ref.path)}:${ref.line}")
+        s"__formosa_index($rendered, $size, ${quoteGoString(place)})"
+      case _ => rendered
+
+  /** Relative to the working directory where possible, so that builds do not depend on where a project is stored. */
+  private def displayPath(path: String): String =
+    val root = Path.of("").toAbsolutePath
+    val file = root.resolve(path).normalize
+    if file.startsWith(root) then root.relativize(file).toString.replace('\\', '/') else path
 
   private def maybeCast(expr: String, actualType: FormosaType, expectedType: Option[FormosaType]): String =
     expectedType match

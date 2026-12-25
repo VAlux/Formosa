@@ -152,3 +152,25 @@ class OperatorSuite extends munit.FunSuite:
     val source = flow("int", "a + b")
     assertEquals(hash(source), hash("// moved\n\n" + source))
     assertNotEquals(hash(source), hash(source.replace("a + b", "a - b")))
+
+  test("reports an output of the wrong type when parsing"):
+    def message(source: String): String =
+      Parser.parseProgramDef(source).left.toOption.get.diagnostics.map(_.message).mkString
+    def body(signature: String, lines: String*): String =
+      message(s"flow f($signature\n${lines.map("  " + _).mkString("\n")}\n")
+    assertEquals(body("a: int) -> r: double", "r = a"), "Output 'r' has type double, found int")
+    assertEquals(body("a: int) -> r: string", "r = a"), "Output 'r' has type string, found int")
+    assertEquals(body("a: int) -> r: long", "var r = a", "r := a"),
+      "Output 'r' has type long, found int. Convert with intToLong or longToInt")
+    assertEquals(body("a: int) -> r: bool", "r = [a, 2][0]"), "Output 'r' has type bool, found int")
+
+  test("number literals take the output type"):
+    unwrap(Parser.parseProgramDef(
+      """flow a() -> r: double
+        |  r = 1
+        |flow b(x: bool) -> r: long
+        |  r = if x then 1 else 2
+        |flow c() -> r: float
+        |  var r = 1.5
+        |  r := 2
+        |""".stripMargin))

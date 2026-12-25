@@ -78,7 +78,10 @@ The source language currently supports these major concepts:
 - struct-local `@derives <format> as <encoder>[, <decoder>]` directives for deterministic codec callables; `json`
   is currently the supported format
 - flow expressions including nested calls, field access, indexing, `if`, `do`, `loop`, arithmetic, comparison and boolean operators, and scalar-literal `match`
-- callable tests using flow-style setup plus top-level `expect ...` assertions
+- callable tests using flow-style setup, including `var` and `:=`, plus top-level `expect ...` assertions that read the
+  current values
+- array indexes checked at run time: a program or flow test stops with the source line, and the terminal is restored after
+  any runtime failure. Exported Go libraries use Go's own check
 - prompt interpolation inside block descriptions via `${input}`, `${input.field}`, and array indexing paths
 
 The important split is:

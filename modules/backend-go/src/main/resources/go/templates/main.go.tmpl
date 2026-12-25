@@ -1,4 +1,5 @@
 func main() {
+  defer __formosa_recover()
   if len(os.Args) != ${expectedArgc} {
     fmt.Fprintf(os.Stderr, "usage: %s ${usageArgs}\n", os.Args[0])
     os.Exit(1)

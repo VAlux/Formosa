@@ -224,7 +224,7 @@ private[verification] final class VerificationConditionGenerator(
             fields(Port(name, tpe)).find(_.name == key).map(p => Ref(key, p.tpe))
               .getOrElse(unsupported(target.name, s"unknown field '$key'"))
           case _ => unsupported(target.name, "expected a struct input")
-      case OrderedAtom.Index(array, index) =>
+      case OrderedAtom.Index(array, index, _) =>
         val offset = expect(atom(index, env), Int32, "array index")
         val items = array match
           case OrderedAtom.Array(values) => values.map(atom(_, env))

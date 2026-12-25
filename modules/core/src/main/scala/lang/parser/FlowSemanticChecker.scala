@@ -39,7 +39,7 @@ private[parser] final class FlowSemanticChecker(
     case FlowExpr.ArrayLiteral(items) =>
       items.toVector.flatMap(validateExpr(_, flowName, visibleFlows, insideLoop))
     case FlowExpr.Field(target, _) => validateExpr(target, flowName, visibleFlows, insideLoop)
-    case FlowExpr.Index(target, index) =>
+    case FlowExpr.Index(target, index, _) =>
       validateExpr(target, flowName, visibleFlows, insideLoop) ++
         validateExpr(index, flowName, visibleFlows, insideLoop)
     case FlowExpr.Binary(_, left, right, _) =>

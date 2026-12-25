@@ -76,7 +76,8 @@ private[parser] final class FlowBodyParser(
   private def located(expr: RawFlowExpr, text: String, lineIdx: Int): RawFlowExpr =
     var checked = false
     lang.TypeDependencies.visit(expr) {
-      case _: RawFlowExpr.Binary | _: RawFlowExpr.Negate | _: RawFlowExpr.StructUpdate => checked = true
+      case _: RawFlowExpr.Binary | _: RawFlowExpr.Negate | _: RawFlowExpr.StructUpdate | _: RawFlowExpr.Index =>
+        checked = true
     }
     if !checked then expr
     else

@@ -30,7 +30,7 @@ object OrderedFlow:
       case OrderedAtom.Struct(fields, _)               => fields.flatMap { case (_, value) => atomCallees(value) }.toSet
       case OrderedAtom.Field(target, _)                => atomCallees(target)
       case OrderedAtom.Array(items)                    => items.flatMap(atomCallees).toSet
-      case OrderedAtom.Index(target, index)            => atomCallees(target) ++ atomCallees(index)
+      case OrderedAtom.Index(target, index, _)         => atomCallees(target) ++ atomCallees(index)
 
     @tailrec
     def valueCallees(value: OrderedValue): Set[String] = value match
@@ -85,7 +85,7 @@ object OrderedFlow:
       s"${renderAtom(target)}.$name"
     case OrderedAtom.Array(items) =>
       items.map(renderAtom).mkString("[", ", ", "]")
-    case OrderedAtom.Index(target, index) =>
+    case OrderedAtom.Index(target, index, _) =>
       s"${renderAtom(target)}[${renderAtom(index)}]"
 
   private def renderValue(value: OrderedValue): String = value match

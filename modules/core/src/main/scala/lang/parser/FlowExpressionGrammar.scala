@@ -156,12 +156,12 @@ private[parser] object FlowExpressionGrammar:
     P(
       primaryExpr ~ (
         (ws.rep ~ "." ~ ws.rep ~ ident).map(RawPostfix.Field.apply) |
-          (ws.rep ~ "[" ~ ws.rep ~ flowExpr ~ ws.rep ~ "]").map(RawPostfix.Index.apply)
+          (ws.rep ~ offset ~ "[" ~ ws.rep ~ flowExpr ~ ws.rep ~ "]").map(RawPostfix.Index(_, _))
       ).rep
     ).map { case (base, postfixes) =>
       postfixes.foldLeft(base) {
         case (target, RawPostfix.Field(fieldName)) => RawFlowExpr.Field(target, fieldName)
-        case (target, RawPostfix.Index(indexExpr)) => RawFlowExpr.Index(target, indexExpr)
+        case (target, RawPostfix.Index(at, indexExpr)) => RawFlowExpr.Index(target, indexExpr, at)
       }
     }
 
@@ -240,4 +240,4 @@ private[parser] object FlowExpressionGrammar:
   private sealed trait RawPostfix
   private object RawPostfix:
     final case class Field(name: String) extends RawPostfix
-    final case class Index(expr: RawFlowExpr) extends RawPostfix
+    final case class Index(at: SourceOffset, expr: RawFlowExpr) extends RawPostfix

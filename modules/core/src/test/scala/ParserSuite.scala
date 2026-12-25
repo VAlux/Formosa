@@ -1866,6 +1866,10 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
 
     val flow = parse(src).flows.head
+    val source = flow.statements(1) match
+      case FlowStmt.Let(lang.FlowBinding(_, index: FlowExpr.Index)) => index.source
+      case other                                                    => fail(s"Expected an index, found $other")
+    assert(source.isDefined)
     assertEquals(
       flow.statements(1),
       FlowStmt.Let(
@@ -1873,7 +1877,8 @@ class ParserSuite extends munit.FunSuite:
           "value",
           FlowExpr.Index(
             FlowExpr.Var("values"),
-            FlowExpr.Literal(FlowLiteral.Int32(1))
+            FlowExpr.Literal(FlowLiteral.Int32(1)),
+            source
           )
         )
       )
@@ -1888,7 +1893,8 @@ class ParserSuite extends munit.FunSuite:
           OrderedValue.Atom(
             OrderedAtom.Index(
               OrderedAtom.Var("values"),
-              OrderedAtom.Literal(FlowLiteral.Int32(1))
+              OrderedAtom.Literal(FlowLiteral.Int32(1)),
+              source
             )
           )
         )

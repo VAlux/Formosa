@@ -2,10 +2,10 @@ package lang.compiler
 
 import lang.*
 import _root_.backend.go.FormosaGoTypeMapping.quoteGoString
-import lang.model.flow.Flow.{CallableTest, FlowBinding, StructDef}
-import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowOperator, FlowStmt, OrderedFlow}
+import lang.model.flow.Flow.{CallableTest, FlowBinding, OrderedBinding, StructDef}
+import lang.model.flow.{FlowExpr, FlowLiteral, FlowOperator, FlowStmt, OrderedFlow}
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
-import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
+import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, OrderedAtom, OrderedStmt}
 import _root_.backend.go.source.GoSourceTemplateEngine
 
 import scala.collection.mutable.ListBuffer
@@ -32,6 +32,9 @@ object TestHarnessGenerator:
     }.mkString("\n\n")
     GoSourceTemplateEngine.renderGoFile(Set("testing", "fmt") ++ rendered.flatMap(_.imports), body, packageName)
 
+  /** With `reportFailures`, runtime failures name their source line. The package then needs the failure runtime from
+    * `GoRuntimeLibrary`.
+    */
   def renderCallableTests(
       callableName: String,
       tests: List[CallableTest],
@@ -39,11 +42,13 @@ object TestHarnessGenerator:
       builtinDefs: Map[String, BuiltinDef],
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
-      structs: List[StructDef]
+      structs: List[StructDef],
+      reportFailures: Boolean = false
   ): String =
     val structMap = structs.map(s => s.name -> s).toMap
     val renderedTests = tests.zipWithIndex.map { case (test, idx) =>
-      renderTestFunction(callableName, test, idx + 1, structMap, blockDefs, builtinDefs, generatedDefs, allFlows)
+      renderTestFunction(callableName, test, idx + 1, structMap, blockDefs, builtinDefs, generatedDefs, allFlows,
+        reportFailures = reportFailures)
     }
     val imports = Set("fmt", "os", "strings") ++ renderedTests.flatMap(_.imports)
     val testFns = showFunction + "\n\n" + renderedTests.zipWithIndex
@@ -59,12 +64,13 @@ object TestHarnessGenerator:
     val runners = renderedTests.indices
       .map(idx => s"failed += __formosa_test_${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(callableName)}_${idx + 1}()")
       .mkString("\n  ")
+    val recovery = if reportFailures then "defer __formosa_recover()\n  " else ""
     GoSourceTemplateEngine.renderGoFile(
       imports,
       s"""|$testFns
           |
           |func main() {
-          |  failed := 0
+          |  ${recovery}failed := 0
           |  $runners
           |  if failed != 0 {
           |    os.Exit(1)
@@ -72,11 +78,6 @@ object TestHarnessGenerator:
           |  fmt.Print("OK")
           |}""".stripMargin
     )
-
-  private def syntheticFlow(name: String, statements: List[FlowStmt]): OrderedFlow =
-    FlowNormalizer
-      .normalize(Flow(name, Nil, Port("_", FormosaType.Unit), statements))
-      .fold(report => sys.error(report.diagnostics.map(_.message).mkString("\n")), identity)
 
   private def foldLiteral(expr: FlowExpr): Option[FlowLiteral] = expr match
     case FlowExpr.Literal(value)          => Some(value)
@@ -191,28 +192,46 @@ object TestHarnessGenerator:
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
       targetName: String => String = _root_.backend.go.FormosaGoTypeMapping.sanitizeName,
-      showValues: Boolean = true
+      showValues: Boolean = true,
+      reportFailures: Boolean = false
   ): RenderedTest =
     var env = FlowGoSourceGenerator.initialEnv(Nil, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
-      .copy(callableName = targetName)
+      .copy(callableName = targetName, indexOwner = Option.when(reportFailures)(s"test '${test.name}'"))
     val lines = ListBuffer.empty[String]
     var imports = Set.empty[String]
-    var assertionIdx = 0
 
-    def emitSynthetic(flowName: String, statements: List[FlowStmt]): Unit =
-      val ordered = syntheticFlow(flowName, statements)
-      val (stmtLines, nextEnv) = FlowGoSourceGenerator.emitStatements(ordered.statements, env)
-      lines ++= stmtLines
-      env = nextEnv
+    // Go names, so that shadowed and reassigned variables stay apart.
+    var bound = Vector.empty[String]
+    var read = Set.empty[String]
+
+    /** Emits a statement and returns the Go names that it declares. */
+    def emitStatement(source: FlowStmt): List[String] =
+      val (ordered, scope) = FlowNormalizer.normalizeTestStatement(source)
+      val declared = ordered.flatMap { stmt =>
+        TypeDependencies.visit(stmt) { case OrderedAtom.Var(name) => read ++= env.names.get(name) }
+        val (stmtLines, nextEnv) = FlowGoSourceGenerator.emitStatements(List(stmt), env)
+        lines ++= stmtLines
+        env = nextEnv
+        stmt match
+          case OrderedStmt.Let(OrderedBinding(name, _)) => List(env.names(name))
+          case _                                        => Nil
+      }
+      // Normalization can rename an updated variable. Later statements still use its source name.
+      val renamed = scope.toList.filter((name, current) => name != current)
+      env = env.copy(
+        names = env.names ++ renamed.flatMap((name, current) => env.names.get(current).map(name -> _)),
+        types = env.types ++ renamed.flatMap((name, current) => env.types.get(current).map(name -> _))
+      )
+      declared
+
+    def bind(name: String, expr: FlowExpr): Unit = emitStatement(FlowStmt.Let(FlowBinding(name, expr)))
 
     test.statements.foreach {
-      case TestStmt.Flow(stmt) =>
-        emitSynthetic(s"__test_stmt_${idx}_${lines.size}", List(stmt))
+      case TestStmt.Flow(stmt) => bound ++= emitStatement(stmt)
       case TestStmt.Expect(assertion, source) =>
-        assertionIdx += 1
         assertion match
           case TestAssertion.Bool(expr) =>
-            emitSynthetic(s"__assert_bool_${idx}_$assertionIdx", List(FlowStmt.Let(FlowBinding("__assert_value", expr))))
+            bind("__assert_value", expr)
             val goName = env.names("__assert_value")
             val valueType = env.types("__assert_value")
             if valueType != FormosaType.Bool then
@@ -220,13 +239,13 @@ object TestHarnessGenerator:
             lines +=
               s"""if !$goName { fmt.Printf("FAIL %s :: %s :: %s\\n", ${quoteGoString(callableName)}, ${quoteGoString(test.name)}, ${quoteGoString(source)}); failed = 1 }"""
           case TestAssertion.Compare(lhs, op, rawRhs) =>
-            emitSynthetic(s"__assert_lhs_${idx}_$assertionIdx", List(FlowStmt.Let(FlowBinding("__assert_lhs", lhs))))
+            bind("__assert_lhs", lhs)
             val lhsName = env.names("__assert_lhs")
             val lhsType = env.types("__assert_lhs")
             val rhs = foldLiteral(rawRhs) match
               case Some(n) => FlowExpr.Literal(FlowOperator.widen(n, lhsType).getOrElse(n))
               case None    => rawRhs
-            emitSynthetic(s"__assert_rhs_${idx}_$assertionIdx", List(FlowStmt.Let(FlowBinding("__assert_rhs", rhs))))
+            bind("__assert_rhs", rhs)
             val rhsName = env.names("__assert_rhs")
             val rhsType = env.types("__assert_rhs")
             if lhsType != rhsType then
@@ -250,6 +269,9 @@ object TestHarnessGenerator:
               lines +=
                 s"""if !(${cond.condition}) { fmt.Printf("FAIL %s :: %s :: %s\\n", ${quoteGoString(callableName)}, ${quoteGoString(test.name)}, ${quoteGoString(source)}); failed = 1 }"""
     }
+
+    // Go rejects local variables that are never read.
+    lines ++= bound.filterNot(read).map(name => s"_ = $name")
 
     RenderedTest(test.name, lines.toList, imports)
 

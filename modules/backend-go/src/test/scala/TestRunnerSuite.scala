@@ -345,3 +345,83 @@ class TestRunnerSuite extends munit.FunSuite:
     ))
     val report = render(expectFailure(TestRunner.run(core)(program)))
     assert(report.contains("... (1002 more characters)"), report.takeRight(200))
+
+  test("assertions see variables that a test body updates"):
+    val file = writeTempProgram(
+      """flow same(n: int) -> out: int
+        |  out = n
+        |
+        |  test plain update
+        |    var i = 0
+        |    i := 7
+        |    expect i == 7
+        |    i := same(i) + 1
+        |    expect i == 8
+        |
+        |  test while
+        |    var i = 0
+        |    var sum = 0
+        |    while i < 5:
+        |      i := i + 1
+        |      spare = i
+        |      sum := sum + i
+        |    expect i == 5
+        |    expect sum == 15
+        |
+        |  test branches
+        |    var i = 0
+        |    if i == 0:
+        |      i := 2
+        |      i := i + 1
+        |    else:
+        |      i := 9
+        |    expect i == 3 and same(i) == 3
+        |    while i < 10:
+        |      if i == 4:
+        |        i := 20
+        |      else:
+        |        i := i + 1
+        |    expect i == 20
+        |
+        |  test unused binding
+        |    unused = 3
+        |    var other = 1
+        |    other := 2
+        |    expect same(1) == 1
+        |""".stripMargin
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
+  test("a wrong assertion after an update fails and shows the current value"):
+    val file = writeTempProgram(
+      """flow same(n: int) -> out: int
+        |  out = n
+        |
+        |  test counts
+        |    var i = 0
+        |    while i < 5:
+        |      i := i + 1
+        |    expect i == 0
+        |""".stripMargin
+    )
+    val report = TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))).left.toOption.get
+    val output = report.diagnostics.flatMap(_.detailBlocks).map(_.content).mkString
+    assert(output.contains("actual   5"), output)
+
+  test("an index out of range in a flow test names the source line"):
+    val file = writeTempProgram(
+      """flow pick(i: int) -> out: int
+        |  xs = [1, 2, 3]
+        |  out = xs[i]
+        |
+        |  test in range
+        |    expect pick(2) == 3
+        |
+        |  test out of range
+        |    expect pick(3) == 0
+        |""".stripMargin
+    )
+    val report = TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))).left.toOption.get
+    val output = report.diagnostics.flatMap(_.detailBlocks).map(_.content).mkString
+    assert(output.contains(s"${file.getFileName}:3: index 3 is out of range for an array of length 3"), output)
+    assert(!output.contains("goroutine"), output)

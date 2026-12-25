@@ -73,7 +73,10 @@ object Main:
         runFile = RunFileCliContext((path, args) => runFile(core)(path, args)),
         crystallize = CrystallizeCliContext { (path, timeout) =>
           if timeout.exists(_ <= 0) then Result.failure(DiagnosticDomain.verification, "--timeout must be positive")
-          else crystallize(createCore(timeout), path)
+          else
+            // Only this command needs a model, so it is the one that leaves a config file to edit.
+            FormosaConfig.createDefault(baseDir)
+            crystallize(createCore(timeout), path)
         },
         build = path =>
           val offline = Core(

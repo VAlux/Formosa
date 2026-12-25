@@ -47,3 +47,18 @@ class MainSuite extends munit.FunSuite:
   test("directs users of old program paths to the .fz migration"):
     val error = Main.validateProgramPath(Paths.get("examples", "add.md")).left.toOption.get
     assert(error.contains("Markdown") && error.contains(".fz"), error)
+
+  test("parse and test write no files"):
+    val dir = Files.createTempDirectory("formosa-read-only-")
+    val base = dir.resolve(".formosa")
+    val file = Files.writeString(dir.resolve("main.fz"),
+      """flow same(n: int) -> out: int
+        |  out = n
+        |
+        |  test one
+        |    expect same(1) == 1
+        |""".stripMargin)
+    for command <- List("parse", "test") do
+      val exit = Main.run(Array(command, file.toString), () => config.FormosaConfig.load(base), base)
+      assertEquals(exit, Main.ExitCode.SUCCESS)
+      assert(Files.notExists(base), command)

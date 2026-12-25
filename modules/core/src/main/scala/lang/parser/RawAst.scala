@@ -29,7 +29,7 @@ private[lang] object RawFlowExpr:
   final case class ArrayLiteral(items: List[RawFlowExpr]) extends RawFlowExpr
 
   /** Source postfix indexing operation before it is lowered into the typed flow AST. */
-  final case class Index(target: RawFlowExpr, index: RawFlowExpr) extends RawFlowExpr
+  final case class Index(target: RawFlowExpr, index: RawFlowExpr, at: SourceOffset) extends RawFlowExpr
   final case class Do(region: RawFlowRegion) extends RawFlowExpr
   final case class IfThenElse(cond: RawFlowExpr, thenBranch: RawFlowExpr, elseBranch: RawFlowExpr) extends RawFlowExpr
   final case class Binary(op: FlowOperator, left: RawFlowExpr, right: RawFlowExpr, at: SourceOffset) extends RawFlowExpr

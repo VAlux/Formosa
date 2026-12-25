@@ -32,6 +32,19 @@ var terminalRawEnabled bool
 var terminalStdinNonblocking bool
 var terminalSignals chan os.Signal
 
+func init() {
+  __formosa_cleanup = terminalCleanup
+}
+
+func terminalCleanup() {
+  if terminalFullScreen.Load() {
+    fmt.Print(terminalShowCursor + terminalLeaveFullScreen)
+  }
+  if terminalRawEnabled {
+    terminalResetMode()
+  }
+}
+
 func terminalSttyOutput(args ...string) ([]byte, error) {
   cmd := exec.Command("stty", args...)
   cmd.Stdin = os.Stdin
@@ -68,10 +81,7 @@ func terminalEnableRaw() {
   signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
   go func() {
     if received, ok := <-signals; ok {
-      if terminalFullScreen.Load() {
-        fmt.Print(terminalShowCursor + terminalLeaveFullScreen)
-      }
-      terminalResetMode()
+      terminalCleanup()
       os.Exit(128 + int(received.(syscall.Signal)))
     }
   }()

@@ -2,7 +2,7 @@ package lang
 
 import lang.model.flow.Flow.{FlowBinding, FlowRegion, MatchArm, OrderedBinding, OrderedLoopBinding, OrderedRegion, LoopBinding}
 import lang.model.flow.{Flow, FlowBlock, FlowExpr, FlowLiteral, FlowOperator, FlowStmt, OrderedFlow}
-import lang.model.{FormosaType, OrderedAtom, OrderedBlock, OrderedStmt, OrderedValue}
+import lang.model.{FormosaType, OrderedAtom, OrderedBlock, OrderedStmt, OrderedValue, Port}
 
 import scala.collection.mutable
 
@@ -23,16 +23,24 @@ object FlowNormalizer:
     normalize(flow, None)
 
   def normalize(flow: Flow, source: Option[SourceRef]): Result[OrderedFlow] =
-    try Right(normalizeUnsafe(flow))
+    try Right(normalizeUnsafe(flow)._1)
     catch
       case error: RuntimeException =>
         Left(DiagnosticReport.one(Diagnostic(DiagnosticDomain.normalizing, error.getMessage, source)))
 
-  /** Read every binding at least once, because Go rejects local variables that are never used. Bindings in a test body
-    * are left alone, since later assertions are normalized separately.
+  /** Normalizes one statement of a test body. Also returns the new name of every variable that the statement binds or
+    * updates, so that the statements and assertions after it read the current value. Its nested bindings are all read.
     */
-  def readUnusedBindings(flow: OrderedFlow): OrderedFlow =
-    val used = mutable.Set(flow.output.name)
+  def normalizeTestStatement(stmt: FlowStmt): (List[OrderedStmt], Map[String, String]) =
+    val (flow, scope) = normalizeUnsafe(Flow("__test", Nil, Port("_", FormosaType.Unit), List(stmt)))
+    val visible = flow.statements.collect { case OrderedStmt.Let(OrderedBinding(name, _)) => name }
+    (readUnusedBindings(flow, visible.toSet).statements, scope)
+
+  /** Read every binding at least once, because Go rejects local variables that are never used. */
+  def readUnusedBindings(flow: OrderedFlow): OrderedFlow = readUnusedBindings(flow, Set.empty)
+
+  private def readUnusedBindings(flow: OrderedFlow, usedLater: Set[String]): OrderedFlow =
+    val used = mutable.Set.from(usedLater + flow.output.name)
     TypeDependencies.visit(flow.statements) { case OrderedAtom.Var(name) => used += name }
 
     def region(r: OrderedRegion): OrderedRegion = OrderedRegion(statements(r.statements), value(r.result))
@@ -52,7 +60,7 @@ object FlowNormalizer:
     }
     flow.copy(statements = statements(flow.statements))
 
-  private def normalizeUnsafe(flow: Flow): OrderedFlow =
+  private def normalizeUnsafe(flow: Flow): (OrderedFlow, Map[String, String]) =
     val reservedNames = mutable.Set.from(flow.inputs.map(_.name))
     flow.statements.foreach {
       case FlowStmt.Let(FlowBinding(name, _)) => reservedNames += name
@@ -143,10 +151,10 @@ object FlowNormalizer:
             (stmts ++ itemStmts, acc :+ atom)
           }
         (prefix, OrderedAtom.Array(normalizedItems))
-      case FlowExpr.Index(target, index) =>
+      case FlowExpr.Index(target, index, source) =>
         val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
         val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
-        (targetPrefix ++ indexPrefix, OrderedAtom.Index(normalizedTarget, normalizedIndex))
+        (targetPrefix ++ indexPrefix, OrderedAtom.Index(normalizedTarget, normalizedIndex, source))
       case FlowExpr.Binary(op, left, right, _) =>
         val (leftPrefix, normalizedLeft) = normalizeAtom(left, env)
         val (rightPrefix, normalizedRight) = normalizeAtom(right, env)
@@ -254,10 +262,10 @@ object FlowNormalizer:
             (stmts ++ itemStmts, acc :+ atom)
           }
         (prefix, OrderedValue.Atom(OrderedAtom.Array(normalizedItems)))
-      case FlowExpr.Index(target, index) =>
+      case FlowExpr.Index(target, index, source) =>
         val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
         val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
-        (targetPrefix ++ indexPrefix, OrderedValue.Atom(OrderedAtom.Index(normalizedTarget, normalizedIndex)))
+        (targetPrefix ++ indexPrefix, OrderedValue.Atom(OrderedAtom.Index(normalizedTarget, normalizedIndex, source)))
       case _: FlowExpr.Binary | _: FlowExpr.Negate | _: FlowExpr.StructUpdate =>
         val (prefix, atom) = normalizeAtom(expr, env)
         (prefix, OrderedValue.Atom(atom))
@@ -334,6 +342,6 @@ object FlowNormalizer:
         (prefix, OrderedValue.Loop(orderedBindings, orderedBody))
 
     val initialEnv = flow.inputs.map(port => port.name -> port.name).toMap
-    val (statements, _) = normalizeStatements(flow.statements, initialEnv, renameBindings = false)
+    val (statements, scope) = normalizeStatements(flow.statements, initialEnv, renameBindings = false)
 
-    OrderedFlow(flow.name, flow.inputs, flow.output, statements)
+    (OrderedFlow(flow.name, flow.inputs, flow.output, statements), scope)

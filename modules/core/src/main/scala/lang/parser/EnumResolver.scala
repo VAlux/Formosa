@@ -11,7 +11,7 @@ private[parser] final case class FlowTypeError(message: String, source: Option[l
     extends RuntimeException(message)
 
 /** Resolve contextual variant names before normalization, including in test expressions. Check operator operands and
-  * settle the types of integer literals. Other scalar mismatches are reported during code generation.
+  * settle the types of integer literals and flow outputs. Other scalar mismatches are reported during code generation.
   */
 private[parser] final class EnumResolver(
     domains: Map[String, Finite],
@@ -172,9 +172,9 @@ private[parser] final class EnumResolver(
       val inferred = element.orElse(values.headOption.flatMap(_._2))
       values.foreach(v => check(v._2, inferred))
       ArrayLiteral(values.map(_._1)) -> inferred.map(Array(_, items.size))
-    case Index(base, offset) =>
+    case Index(base, offset, source) =>
       val (target, tpe) = expr(base, env)
-      Index(target, expr(offset, env, Some(Int32))._1) -> tpe.collect { case Array(t, _) => t }
+      Index(target, expr(offset, env, Some(Int32))._1, source) -> tpe.collect { case Array(t, _) => t }
     case IfThenElse(condition, yes, no) =>
       val ((a, t), (b, u)) = settle(expr(yes, env, expected), expr(no, env, expected))
       check(u, t)
@@ -256,7 +256,10 @@ private[parser] final class EnumResolver(
       FlowStmt.Repeat(names, expr(cond, env, Some(Bool))._1, block(body, env)) -> env
     case FlowStmt.Let(FlowBinding(name, v)) =>
       val target = output.filter(_.name == name).map(_.tpe)
-      val (body, tpe) = expr(v, env, target)
+      val (body, tpe) = adapt(expr(v, env, target), target)
+      for expected <- target; found <- tpe if found != expected do
+        val message = s"Output '$name' has type ${expected.render}, found ${found.render}${conversion(found, expected)}"
+        throw FlowTypeError(message, None)
       FlowStmt.Let(FlowBinding(name, body)) -> tpe.fold(env - name)(t => env.updated(name, t))
 
   private def block(value: FlowBlock, env: Env): FlowBlock =

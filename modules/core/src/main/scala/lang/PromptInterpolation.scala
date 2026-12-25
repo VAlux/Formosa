@@ -135,7 +135,7 @@ object PromptInterpolation:
       (base :: fields.map(_._2)).iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
     case FlowExpr.ArrayLiteral(items) =>
       items.iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
-    case FlowExpr.Index(target, index) =>
+    case FlowExpr.Index(target, index, _) =>
       findInvocationArgs(name, target).orElse(findInvocationArgs(name, index))
     case FlowExpr.Binary(_, left, right, _) =>
       findInvocationArgs(name, left).orElse(findInvocationArgs(name, right))
@@ -194,12 +194,12 @@ object PromptInterpolation:
         case FlowExpr.StructLiteral(fields) => fields.find(_._1 == fieldName).flatMap { case (_, value) => Some(value) }
         case _                              => None
       }
-    case FlowExpr.Index(target, FlowExpr.Literal(FlowLiteral.Int32(index))) =>
+    case FlowExpr.Index(target, FlowExpr.Literal(FlowLiteral.Int32(index)), _) =>
       materializeConcreteExpr(target, env).flatMap {
         case FlowExpr.ArrayLiteral(items) => items.lift(index)
         case _                            => None
       }
-    case FlowExpr.Index(target, FlowExpr.Literal(FlowLiteral.Int64(index))) =>
+    case FlowExpr.Index(target, FlowExpr.Literal(FlowLiteral.Int64(index)), _) =>
       materializeConcreteExpr(target, env).flatMap {
         case FlowExpr.ArrayLiteral(items) => items.lift(index.toInt)
         case _                            => None

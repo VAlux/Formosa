@@ -12,8 +12,8 @@ import scala.util.matching.Regex
   * String values support `${VAR}` and `${VAR:-default}` placeholders resolved against environment variables at load
   * time. A placeholder with no default and no matching env var resolves to `null`.
   *
-  * `azure-open-ai-client` takes precedence over `open-ai-client` when both sections are present. The file is created
-  * with defaults on the first run.
+  * `azure-open-ai-client` takes precedence over `open-ai-client` when both sections are present. Without a file
+  * the defaults apply. Only [[createDefault]] writes one.
   */
 object FormosaConfig:
 
@@ -46,15 +46,18 @@ object FormosaConfig:
 
   def load(formosaDir: Path): Settings =
     val configPath = formosaDir.resolve("config.yaml")
+    val text = if Files.exists(configPath) then Files.readString(configPath) else defaultConfigYaml
+    text.as[FormosaConfigYaml] match
+      case Right(yaml) => buildSettings(yaml)
+      case Left(error) => throw RuntimeException(s"Failed to parse .formosa/config.yaml: $error")
 
+  /** Writes a config file to edit, unless there is one already. */
+  def createDefault(formosaDir: Path): Unit =
+    val configPath = formosaDir.resolve("config.yaml")
     if !Files.exists(configPath) then
       Files.createDirectories(formosaDir)
       Files.writeString(configPath, defaultConfigYaml)
       Logger.info("config", s"Created default config: $configPath")
-
-    Files.readString(configPath).as[FormosaConfigYaml] match
-      case Right(yaml) => buildSettings(yaml)
-      case Left(error) => throw RuntimeException(s"Failed to parse .formosa/config.yaml: $error")
 
   private def buildSettings(yaml: FormosaConfigYaml): Settings =
     val buildArtifacts = yaml.debug.exists(_.`build-artifacts`)

@@ -10,13 +10,15 @@ private[parser] object TestParser:
     val statements = collection.mutable.ListBuffer.empty[TestStmt]
     val chunk = collection.mutable.ArrayBuffer.empty[String]
 
+    var mutableVars = List.empty[String]
     var idx = 0
     def flushChunk(): Unit =
       if chunk.exists(_.trim.nonEmpty) then
         FlowSyntaxError.offset(idx - chunk.size) {
-          FlowParser
-            .parseTestStatements(s"$ownerName::$testName", chunk.mkString("\n"))
-            .foreach(stmt => statements += TestStmt.Flow(stmt))
+          val (parsed, declared) =
+            FlowParser.parseTestStatements(s"$ownerName::$testName", chunk.mkString("\n"), mutableVars)
+          mutableVars = declared
+          statements ++= parsed.map(TestStmt.Flow(_))
         }
       chunk.clear()
 

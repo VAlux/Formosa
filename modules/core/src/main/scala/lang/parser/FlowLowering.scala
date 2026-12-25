@@ -18,6 +18,14 @@ private[parser] object FlowLowering:
     val lowering = new Lowering(raw)
     Flow(raw.name, raw.inputs, raw.output, lowering.statements, raw.tests, raw.declaredEffects)
 
+  /** Lowers one part of a test body. The parts share a scope, so later assertions see updates made by `:=`.
+    *
+    * @param mutableVars variables that earlier parts declared with `var`
+    * @return the statements and every variable declared with `var` so far
+    */
+  def toTestStatements(raw: RawFlow, mutableVars: List[String]): (List[FlowStmt], List[String]) =
+    Lowering(raw).lowerTestBody(mutableVars)
+
   /** Encapsulates the per-flow lowering state (the running call-site index). */
   private final class Lowering(raw: RawFlow):
     private var nextCallIdx = 0
@@ -25,9 +33,15 @@ private[parser] object FlowLowering:
 
     private def sourceOf(at: SourceOffset): Option[lang.SourceRef] = inlineLines.flatMap(_.at(at))
 
-    val statements: List[FlowStmt] =
+    def statements: List[FlowStmt] =
       if raw.surfaceStatements.exists(isSugared) then lowerSugaredBody()
       else raw.surfaceStatements.collect { case bind: RawFlowSurfaceStmt.Bind => lowerCoreBind(bind) }
+
+    def lowerTestBody(mutableVars: List[String]): (List[FlowStmt], List[String]) =
+      val declared = raw.surfaceStatements.collect {
+        case RawFlowSurfaceStmt.Bind(name, _, true, _, _) => name
+      }
+      (lowerSurface(raw.surfaceStatements, mutableVars), mutableVars ++ declared)
 
     // ───── core lowering (no sugar) ──────────────────────────────────────────
 
@@ -71,7 +85,7 @@ private[parser] object FlowLowering:
         )
       case RawFlowExpr.ArrayLiteral(items)  => FlowExpr.ArrayLiteral(items.map(lowerExpr))
       case RawFlowExpr.Field(target, name)  => FlowExpr.Field(lowerExpr(target), name)
-      case RawFlowExpr.Index(target, index) => FlowExpr.Index(lowerExpr(target), lowerExpr(index))
+      case RawFlowExpr.Index(target, index, at) => FlowExpr.Index(lowerExpr(target), lowerExpr(index), sourceOf(at))
       case RawFlowExpr.Binary(op, left, right, at) =>
         FlowExpr.Binary(op, lowerExpr(left), lowerExpr(right), sourceOf(at))
       case RawFlowExpr.Negate(arg, at) => FlowExpr.Negate(lowerExpr(arg), sourceOf(at))
