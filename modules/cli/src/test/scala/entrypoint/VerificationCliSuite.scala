@@ -21,7 +21,7 @@ class VerificationCliSuite extends munit.FunSuite:
 
   test("rejects invalid requests before invoking the solver"):
     List(
-      List("examples/first.fz"),
+      List("examples/calorie-goal.fz"),
       List("examples/verified-clamp.fz", "--flow", "missing"),
       List("examples/verified-composition.fz", "--flow", "chooseScore"),
       List("examples/verified-clamp.fz", "--timeout", "0"),

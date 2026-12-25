@@ -20,8 +20,8 @@ case "${1:-}" in
     trap 'rm -rf "$work"' EXIT
     (
       cd "$work"
-      java -agentlib:native-image-agent=config-output-dir="$config" -jar "$jar" test "$ROOT/examples/first.fz"
-      java -agentlib:native-image-agent=config-merge-dir="$config" -jar "$jar" parse "$ROOT/examples/add.fz"
+      java -agentlib:native-image-agent=config-output-dir="$config" -jar "$jar" test "$ROOT/examples/calorie-goal.fz"
+      java -agentlib:native-image-agent=config-merge-dir="$config" -jar "$jar" parse "$ROOT/examples/calculator.fz"
       # The CLI renders help as a usage diagnostic and exits with status 1.
       java -agentlib:native-image-agent=config-merge-dir="$config" -jar "$jar" --help || test "$?" -eq 1
     )

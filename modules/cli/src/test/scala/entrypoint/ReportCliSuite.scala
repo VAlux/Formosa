@@ -165,7 +165,7 @@ class ReportCliSuite extends munit.FunSuite:
           List(clamp, "--require-proven", "missing", "--unknown")
         )
       do assert(json(root, 1, args*)("diagnostics").arr.nonEmpty)
-      val result = json(root, 0, "examples/first.fz")
+      val result = json(root, 0, "examples/calorie-goal.fz")
       val main = result("callables")(0)
       assertEquals(main("status").str, "unchecked")
       assertEquals(main("tests")("count").num, 1.0)

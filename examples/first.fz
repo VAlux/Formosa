@@ -1,5 +1,0 @@
-flow Main(a: int, b: int) -> total: int
-  total = a + b
-
-  test adds two numbers
-    expect Main(40, 2) == 42

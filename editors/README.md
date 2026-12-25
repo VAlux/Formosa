@@ -15,7 +15,7 @@ Use the standard Neovim runtime with filetype plugins enabled.
 
 ```sh
 ./editors/neovim/install.sh
-nvim examples/flow.fz
+nvim examples/calorie-goal.fz
 ```
 
 The script compiles the checked-in C sources and installs a native package in
@@ -38,7 +38,7 @@ From a Git checkout, prepare a [Zed development extension](https://zed.dev/docs/
 
 In **Zed → Extensions → Install Dev Extension**, select the directory printed by the script.
 On macOS, press Cmd-Shift-G in the folder picker to paste the path.
-Zed uses Git and may download the WASI SDK on the first build. Open `examples/flow.fz` and check
+Zed uses Git and may download the WASI SDK on the first build. Open `examples/calorie-goal.fz` and check
 that the language selector says **Formosa**.
 
 The script copies the language configuration and queries and points Zed at this checkout via
@@ -83,6 +83,6 @@ Neovim installation. The smoke test compares incremental edits with fresh CRLF p
 a final newline.
 
 For visual checks, switch between light and dark themes in each editor. Check prompts and tests
-in `examples/flow.fz`, comments and operators in `logic.fz`, mutation in `mutable-sum.fz`, control
-flow in `console-snake.fz`, contracts in `verified-clamp.fz`, and literal text versus references in
-`flight-control-system/ui.fz`. Temporarily leave a call unfinished and check the next declaration.
+in `examples/calculator.fz`, comments and operators in `calorie-goal.fz`, mutation in
+`focus-timer/main.fz`, control flow in `console-snake.fz`, contracts in `verified-clamp.fz`, and literal
+text versus references in `flight-control-system/ui.fz`. Temporarily leave a call unfinished and check the next declaration.

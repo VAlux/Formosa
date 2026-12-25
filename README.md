@@ -82,7 +82,7 @@ and doesn't change agent settings.
 
 ### 1. Write your first program
 
-Save this as [`first.fz`](examples/first.fz) in a new directory and open a terminal there.
+Save this as `first.fz` in a new directory and open a terminal there.
 
 ```fz
 flow Main(a: int, b: int) -> total: int
@@ -521,12 +521,12 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 
 | To do this | Use | Example |
 | --- | --- | --- |
-| Describe a pure function | `block` with a signature, instructions and tests | [Reverse a string](examples/reverse-string.fz) |
-| Compute and connect functions | `flow` with operators, calls and local bindings | [Add and double](examples/flow.fz) |
-| Group related fields | `struct` with typed fields | [Vectors](examples/geometry.fz) |
-| Repeat work | `var`, `while` and `:=` | [Sum a sequence](examples/mutable-sum.fz) |
-| Read input or print text | Import terminal functions | [Interactive greeting](examples/terminal-prompt.fz) |
-| Describe a side effect | `effect` with an `@effects` declaration | [Print a greeting](examples/print-greeting.fz) |
+| Describe a pure function | `block` with a signature, instructions and tests | [Calculator](examples/calculator.fz) |
+| Compute and connect functions | `flow` with operators, calls and local bindings | [Calorie goal](examples/calorie-goal.fz) |
+| Group related fields | `struct` with typed fields | [Focus timer state](examples/focus-timer/timer.fz) |
+| Repeat work | `var`, `while` and `:=` | [Focus timer loop](examples/focus-timer/main.fz) |
+| Read input or print text | Import terminal functions | [Focus timer](examples/focus-timer/main.fz) |
+| Describe a side effect | `effect` with an `@effects` declaration | [Console snake](examples/console-snake.fz) |
 | Split a program into files | `@import` with a relative path | [Grade calculator](examples/grades.fz) |
 | Serve HTML, CSS and JavaScript | `asset` for generated content or `static asset` for literal text | [Flight control UI](examples/flight-control-system/ui.fz) |
 
@@ -582,6 +582,6 @@ flow sample() -> out: Data
 
 ## Working on Formosa
 
-For a source build, install [JDK 17 or 21](https://adoptium.net/temurin/releases/), [sbt](https://www.scala-sbt.org/download/) and [Go 1.26](https://go.dev/dl/). From the repository root, use `sbt "run test examples/first.fz"` in place of `formosa test examples/first.fz`. Run `sbt test` for the compiler suite or `sbt assembly` to build the CLI JAR. With Z3 installed, `sbt test` also runs the solver integration cases. Try `sbt "run verify examples/verified-clamp.fz"` to verify a program from source.
+For a source build, install [JDK 17 or 21](https://adoptium.net/temurin/releases/), [sbt](https://www.scala-sbt.org/download/) and [Go 1.26](https://go.dev/dl/). From the repository root, use `sbt "run test examples/calorie-goal.fz"` in place of `formosa test examples/calorie-goal.fz`. Run `sbt test` for the compiler suite or `sbt assembly` to build the CLI JAR. With Z3 installed, `sbt test` also runs the solver integration cases. Try `sbt "run verify examples/verified-clamp.fz"` to verify a program from source.
 
 See the [native packaging guide](scripts/README.md) for local builds and GitHub Releases.

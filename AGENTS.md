@@ -33,7 +33,8 @@ Keep that file as the canonical shared context and update it when language or ru
   - `src/main/resources/formosa-backends/go/stdlib/bundled/` holds prebuilt stdlib sources.
 - `modules/verifier-smt/` proves contracts with Z3. `modules/verifier-antt/` checks explicit proofs with AnTT.
 - `modules/cli/` contains CLI commands and backend registration.
-- `examples/` contains sample programs. `editors/` contains the Tree-sitter grammar and the Zed and Neovim support.
+- `examples/` contains practical programs and language showcases, not single-feature snippets.
+- `editors/` contains the Tree-sitter grammar and the Zed and Neovim support.
 - `scripts/` contains native build, packaging, and install scripts. See [scripts/README.md](scripts/README.md).
 
 The C/clang backend, C templates/fragments, and packaged runtime provider manifests have been removed.
@@ -46,11 +47,11 @@ Run SBT from the repository root. Generated programs and Go-backed tests need `g
 sbt compile
 sbt test                                 # all MUnit suites
 sbt "testOnly ParserSuite"               # one focused suite
-sbt "run parse examples/flow.fz"
-sbt "run crystallize examples/flow.fz"   # only on explicit request, see Hard Rules
-sbt "run build examples/first.fz"         # links cached and bundled blocks, never calls a model
-sbt "run implement examples/flow.fz"       # lists blocks that need code, never calls a model
-sbt "run run examples/flow.fz 10 20"     # runs the already-built .formosa/build/go/main
+sbt "run parse examples/calculator.fz"
+sbt "run crystallize examples/calculator.fz"   # only on explicit request, see Hard Rules
+sbt "run build examples/calorie-goal.fz"       # links cached and bundled blocks, never calls a model
+sbt "run implement examples/calculator.fz"     # lists blocks that need code, never calls a model
+sbt "run run examples/calorie-goal.fz 70 170 1.5 500"  # runs the already-built .formosa/build/go/main
 sbt assembly                             # fat JAR
 ./scripts/build-native.sh --skip-agent   # native binary using committed GraalVM config
 ```

@@ -22,7 +22,7 @@ jobs:
           npm run generate
           ../sync-queries.sh
           git diff --exit-code -- ..
-          npx --no-install tree-sitter query -q ../zed/languages/formosa/highlights.scm ../../examples/flow.fz
+          npx --no-install tree-sitter query -q ../zed/languages/formosa/highlights.scm ../../examples/calorie-goal.fz
       - name: Keep installed Zed queries paired with their grammar
         run: |
           unset WASI_SDK_PATH

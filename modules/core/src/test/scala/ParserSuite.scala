@@ -2069,28 +2069,28 @@ class ParserSuite extends munit.FunSuite:
 
   // ─── Integration ──────────────────────────────────────────────────────────
 
-  test("parses add.fz correctly"):
-    val p = unwrap(Parser.parseProgramDef(Paths.get("examples/add.fz")))
-    assertEquals(p.blocks.length, 1)
-    val b = p.blocks.head
-    assertEquals(b.name, "add")
-    assertEquals(b.inputs, List(Port("a", FormosaType.Int32), Port("b", FormosaType.Int32)))
-    assertEquals(b.output, Port("add", FormosaType.Int32))
-    assertEquals(b.tests.length, 2)
+  test("parses every example"):
+    val paths = Files.walk(Paths.get("examples"))
+    try
+      paths.filter(_.toString.endsWith(".fz")).forEach { path =>
+        Parser.parseProgramDef(path).left.foreach(error => fail(s"$path: $error"))
+      }
+    finally paths.close()
 
-  test("parses flow.fz to 2 flows"):
-    val p = unwrap(Parser.parseProgramDef(Paths.get("examples/flow.fz")))
-    assertEquals(p.blocks, Nil)
-    assertEquals(p.flows.map(_.name), List("timesTwo", "Main"))
-
-  test("parses mutable-sum example"):
-    val src = Files.readString(Paths.get("examples/mutable-sum.fz"))
-    val p = parse(src)
-    assertEquals(p.flows.length, 1)
-    assertEquals(p.flows.head.name, "Main")
-
-  test("parses runtime-random example"):
-    val p = unwrap(Parser.parseProgramDef(Paths.get("examples/runtime-random.fz")))
+  test("parses imported runtime builtins and declared effects"):
+    val main = Files.createTempDirectory("formosa-runtime-parser-").resolve("main.fz")
+    Files.writeString(
+      main,
+      """@import std/runtime/time.fz
+        |@import std/runtime/random.fz
+        |
+        |flow Main() -> result: int
+        |  @effects random, time.sleep
+        |  sleepMs(1)
+        |  result = randomInt()
+        |""".stripMargin
+    )
+    val p = unwrap(Parser.parseProgramDef(main))
     assertEquals(
       p.builtins.map(_.name).sorted,
       List("formatLocalTime", "nowMs", "nowUnixMs", "randomInt", "randomIntBetween", "sleepMs")

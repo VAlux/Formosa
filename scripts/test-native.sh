@@ -9,7 +9,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/test home"
 mkdir -p "$HOME" "$work/project" "$work/bad"
-cp examples/{first,verified-clamp,verification-overflow}.fz "$work/project/"
+cp examples/{calorie-goal,verified-clamp,verification-overflow}.fz "$work/project/"
 cp examples/{verified-induction,verified-projections,verified-explicit}.fz examples/verified-explicit.proof "$work/project/"
 echo corrupt > "$work/bad/z3.zip"
 if FORMOSA_Z3_ARCHIVE="$work/bad/z3.zip" ./scripts/prepare-z3.sh "$work/z3" > "$work/z3.log" 2>&1; then
@@ -126,6 +126,6 @@ test ! -e "$solver"
 run_formosa verify verified-clamp.fz > "$work/restored.log"
 grep -Fq 'Verified 1 flow' "$work/restored.log"
 
-run_formosa parse first.fz > "$work/parse.log"
-run_formosa test first.fz | tee "$work/test.log"
+run_formosa parse calorie-goal.fz > "$work/parse.log"
+run_formosa test calorie-goal.fz | tee "$work/test.log"
 grep -Fq "flow 'Main' tests passed" "$work/test.log"

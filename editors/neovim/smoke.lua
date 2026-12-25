@@ -21,10 +21,9 @@ end
 
 for _, theme in ipairs({ "light", "dark" }) do
   vim.o.background = theme
-  local flow = check_buffer("examples/flow.fz")
-  assert(flow["timesTwo:function"] and flow["timesTwo:function.call"] and flow["doubles a number:label"])
-  check_buffer("examples/logic.fz")
-  check_buffer("examples/mutable-sum.fz")
+  local flow = check_buffer("examples/calorie-goal.fz")
+  assert(flow["TDEE:function"] and flow["TDEE:function.call"] and flow["scales by activity:label"])
+  check_buffer("examples/focus-timer/main.fz")
   check_buffer("examples/console-snake.fz")
   assert(check_buffer("examples/verified-clamp.fz")["@requires:attribute"])
   local assets = check_buffer("examples/flight-control-system/ui.fz")
