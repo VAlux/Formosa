@@ -35,6 +35,9 @@ private[lang] object RawFlowExpr:
   final case class Binary(op: FlowOperator, left: RawFlowExpr, right: RawFlowExpr, at: SourceOffset) extends RawFlowExpr
   final case class Negate(arg: RawFlowExpr, at: SourceOffset) extends RawFlowExpr
 
+  /** Interpolated string. Literal text is a string literal, and every other part is an expression in braces. */
+  final case class Format(parts: List[RawFlowExpr], at: SourceOffset) extends RawFlowExpr
+
   /** Records the source lines of an inline expression for its type errors. */
   final case class Located(expr: RawFlowExpr, lines: SourceLines) extends RawFlowExpr
   final case class Yield(expr: RawFlowExpr) extends RawFlowExpr

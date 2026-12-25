@@ -42,7 +42,8 @@ private[parser] object TestParser:
     val exprText = line.trim.stripPrefix("expect").trim
     if exprText.isEmpty then sys.error(s"$ownerName test '$testName' has an empty expect statement")
 
-    val comparison = if ExpectSplitter.isLogical(exprText) then None else ExpectSplitter.split(exprText)
+    val code = ParserKit.maskStrings(exprText).getOrElse(exprText)
+    val comparison = if ExpectSplitter.isLogical(code) then None else ExpectSplitter.split(exprText, code)
     val assertion = comparison match
       case Some(ExpectSplit(lhsText, op, rhsText)) =>
         if lhsText.isEmpty || rhsText.isEmpty then
@@ -60,19 +61,19 @@ private[parser] object TestParser:
   /** First non-nested comparison operator found in `expect <expr>`, if any. */
   private case class ExpectSplit(lhs: String, op: TestCompareOp, rhs: String)
 
-  /** Tiny scanner that walks `input` once looking for the first comparison operator (`==`, `!=`, `<=`, `>=`, `<`,
+  /** Tiny scanner that walks `code`, which is `input` with masked strings, once looking for the first comparison operator (`==`, `!=`, `<=`, `>=`, `<`,
     * `>`) that sits outside string literals and bracket/brace/paren nesting. Comparison operators inside JSON-like
     * struct literals, parenthesised sub-expressions or string contents are deliberately ignored.
     */
   private object ExpectSplitter:
-    private val word = "\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z0-9_]+|[()\\[\\]{}]".r
+    private val word = "\"+|[A-Za-z0-9_]+|[()\\[\\]{}]".r
 
     /** Whether the top level is a conditional or joins operands with `and` or `or`, which bind looser than a
       * comparison. The branches of a conditional on the right of a comparison belong to that operand.
       */
-    def isLogical(input: String): Boolean =
+    def isLogical(code: String): Boolean =
       var depth = 0
-      val top = word.findAllIn(input).filter { token =>
+      val top = word.findAllIn(code).filter { token =>
         if "([{".contains(token) then depth += 1
         else if ")]}".contains(token) then depth -= 1
         depth == 0
@@ -80,32 +81,21 @@ private[parser] object TestParser:
       top.headOption.exists(t => t == "if" || t == "not") ||
         top.takeWhile(_ != "if").exists(t => t == "and" || t == "or")
 
-    def split(input: String): Option[ExpectSplit] =
+    def split(input: String, code: String): Option[ExpectSplit] =
       var depth = 0
-      var inString = false
-      var escape = false
       var idx = 0
-      while idx < input.length do
-        val ch = input.charAt(idx)
-        if inString then
-          if escape then escape = false
-          else if ch == '\\' then escape = true
-          else if ch == '"' then inString = false
-          idx += 1
-        else
-          ch match
-            case '"' =>
-              inString = true; idx += 1
-            case '(' | '[' | '{' =>
-              depth += 1; idx += 1
-            case ')' | ']' | '}' =>
-              depth -= 1; idx += 1
-            case '=' | '!' | '<' | '>' if depth == 0 =>
-              opAt(input, idx) match
-                case Some((op, width)) =>
-                  return Some(ExpectSplit(input.substring(0, idx).trim, op, input.substring(idx + width).trim))
-                case None => idx += 1
-            case _ => idx += 1
+      while idx < code.length do
+        code.charAt(idx) match
+          case '(' | '[' | '{' =>
+            depth += 1; idx += 1
+          case ')' | ']' | '}' =>
+            depth -= 1; idx += 1
+          case '=' | '!' | '<' | '>' if depth == 0 =>
+            opAt(code, idx) match
+              case Some((op, width)) =>
+                return Some(ExpectSplit(input.substring(0, idx).trim, op, input.substring(idx + width).trim))
+              case None => idx += 1
+          case _ => idx += 1
       None
 
     private def opAt(input: String, idx: Int): Option[(TestCompareOp, Int)] =

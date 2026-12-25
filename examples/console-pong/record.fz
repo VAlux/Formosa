@@ -36,8 +36,7 @@ flow addMatch(record: Record, game: Game) -> next: Record
     expect addMatch({played: 1, won: 0, longestRally: 12}, game) == {played: 2, won: 1, longestRally: 12}
 
 flow recordText(record: Record) -> s: string
-  wins = joinThree(intToString(record.won), " won of ", intToString(record.played))
-  s = joinThree(wins, " played, longest rally ", intToString(record.longestRally))
+  s = f"{record.won} won of {record.played} played, longest rally {record.longestRally}"
 
   test summary
     expect recordText({played: 4, won: 1, longestRally: 22}) == "1 won of 4 played, longest rally 22"

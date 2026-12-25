@@ -25,6 +25,7 @@ enum FlowOperator(val token: String) derives CanEqual:
     val integer = operand == Int32 || operand == Int64
     val numeric = integer || operand == Float32 || operand == Float64
     val accepted = this match
+      case Add     => numeric || operand == FormosaType.String
       case Mod     => integer
       case Eq | Ne => numeric || operand == Bool || operand == FormosaType.String || operand.isInstanceOf[FormosaType.Finite]
       case _       => numeric
@@ -32,13 +33,14 @@ enum FlowOperator(val token: String) derives CanEqual:
     else
       val supported = this match
         case Mod           => "int and long"
+        case Add           => "numbers and string"
         case _ if equality => "numbers, bool, string and enums"
         case _             => "numbers"
       Left(s"Operator '$token' supports $supported, found ${operand.render}")
 
-/** Constant arithmetic with the same results as generated Go and the verifier. */
+/** Constant arithmetic and text joining with the same results as generated Go and the verifier. */
 object FlowOperator:
-  import FlowLiteral.{Float32 as F32, Float64 as F64, Int32 as I32, Int64 as I64}
+  import FlowLiteral.{Float32 as F32, Float64 as F64, Int32 as I32, Int64 as I64, Str}
 
   /** The literal in the target type. Integers can become any wider number, and decimals can become `float`. */
   def widen(literal: FlowLiteral, target: FormosaType): Option[FlowLiteral] = (literal, target) match
@@ -57,7 +59,7 @@ object FlowOperator:
     case F64(n) => Some(F64(-n))
     case _      => None
 
-  /** Fold arithmetic on two literals. Go rejects constant expressions that overflow or divide by zero. */
+  /** Fold arithmetic on two literals, or join two strings. Go rejects constant expressions that overflow or divide by zero. */
   def fold(op: FlowOperator, left: FlowLiteral, right: FlowLiteral): Option[FlowLiteral] = (left, right) match
     case (I32(a), I32(b)) => integer(op, a, b).map(n => I32(n.toInt))
     case (I64(a), I64(b)) => integer(op, a, b).map(I64(_))
@@ -79,6 +81,7 @@ object FlowOperator:
         case Div => Some(if b == 0 then 0d else a / b)
         case _   => None
       result.map(n => if n.isInfinite then outOfRange(op) else F64(n))
+    case (Str(a), Str(b)) if op == Add => Some(Str(a + b))
     case (F64(_), I32(_) | I64(_)) => widen(right, Float64).flatMap(fold(op, left, _))
     case (I32(_) | I64(_), F64(_)) => widen(left, Float64).flatMap(fold(op, _, right))
     case _                         => None

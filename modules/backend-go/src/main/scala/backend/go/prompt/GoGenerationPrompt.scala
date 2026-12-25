@@ -144,6 +144,7 @@ object GoGenerationPrompt extends FormosaPrompt:
     case FlowExpr.Binary(op, left, right, _) =>
       s"(${renderExpr(left)} ${op.token} ${renderExpr(right)})"
     case FlowExpr.Negate(arg, _) => s"(-${renderExpr(arg)})"
+    case FlowExpr.Format(parts, _, _) => FlowExpr.showFormat(parts, renderExpr)
     case FlowExpr.Yield(inner) =>
       s"yield ${renderExpr(inner)}"
     case FlowExpr.Recur(args) =>

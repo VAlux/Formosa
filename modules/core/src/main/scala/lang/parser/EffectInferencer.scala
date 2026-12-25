@@ -32,6 +32,8 @@ private[parser] final class EffectInferencer(
     case FlowExpr.Index(target, index, _) => inferExpr(target) ++ inferExpr(index)
     case FlowExpr.Binary(_, left, right, _) => inferExpr(left) ++ inferExpr(right)
     case FlowExpr.Negate(arg, _)            => inferExpr(arg)
+    case FlowExpr.Format(parts, _, _) =>
+      parts.foldLeft(EffectSet.empty)((acc, part) => acc ++ inferExpr(part))
     case FlowExpr.Call(_, calleeName, args) =>
       val calleeEffects = blockEffects
         .get(calleeName)

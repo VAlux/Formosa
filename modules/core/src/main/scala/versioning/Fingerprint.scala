@@ -26,6 +26,7 @@ object Fingerprint:
     case FlowExpr.StructUpdate(base, fields, _, _) => Arr("StructUpdate", canonical(base), canonical(fields))
     case FlowExpr.Index(target, index, _)         => Arr("Index", Arr(canonical(target), canonical(index)))
     case FlowExpr.Negate(arg, _)                  => Arr("Negate", canonical(arg))
+    case FlowExpr.Format(parts, _, _)             => Arr("Format", canonical(parts))
     case TestStmt.Expect(assertion, _)            => Arr("Expect", canonical(assertion))
     case FlowLiteral.Pattern(name, membership, _) => Arr("Pattern", name, membership)
     // Constants already appear by value in the predicate. This shape also matches fingerprints in existing exports.

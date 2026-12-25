@@ -1,6 +1,7 @@
 package lang.model.flow
 
 import lang.*
+import lang.model.FormosaType
 import lang.model.flow.Flow.{CallId, FlowRegion, LoopBinding, LoopBody, MatchArm}
 
 /** Source-level expression language for expression-oriented flows.
@@ -46,6 +47,12 @@ object FlowExpr:
 
   final case class Negate(arg: FlowExpr, source: Option[SourceRef] = None) extends FlowExpr
 
+  /** Interpolated string `f"{won} won"`. Literal text is a string literal. The typing pass checks the parts and sets
+    * `types`, one per part.
+    */
+  final case class Format(parts: List[FlowExpr], source: Option[SourceRef] = None, types: List[FormosaType] = Nil)
+      extends FlowExpr
+
   /** Produces the final value of a loop expression. Only valid as loop control. */
   final case class Yield(expr: FlowExpr) extends FlowExpr
 
@@ -68,3 +75,13 @@ object FlowExpr:
 
   /** Loop expression with explicit loop-carried bindings and a `yield`/`recur` body result. */
   final case class Loop(bindings: List[LoopBinding], body: LoopBody) extends FlowExpr
+
+  /** Source form of an interpolated string, given a renderer for the inserted expressions. */
+  def showFormat(parts: List[FlowExpr], show: FlowExpr => String): String =
+    val escapes = Map(
+      '\\' -> "\\\\", '"' -> "\\\"", '\n' -> "\\n", '\r' -> "\\r", '\t' -> "\\t", '{' -> "{{", '}' -> "}}"
+    )
+    parts.map {
+      case Literal(FlowLiteral.Str(text)) => text.flatMap(c => escapes.getOrElse(c, c.toString))
+      case part                           => s"{${show(part)}}"
+    }.mkString("f\"", "", "\"")

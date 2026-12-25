@@ -207,6 +207,7 @@ object TestHarnessGenerator:
     /** Emits a statement and returns the Go names that it declares. */
     def emitStatement(source: FlowStmt): List[String] =
       val (ordered, scope) = FlowNormalizer.normalizeTestStatement(source)
+      imports ++= FlowGoSourceGenerator.imports(ordered)
       val declared = ordered.flatMap { stmt =>
         TypeDependencies.visit(stmt) { case OrderedAtom.Var(name) => read ++= env.names.get(name) }
         val (stmtLines, nextEnv) = FlowGoSourceGenerator.emitStatements(List(stmt), env)

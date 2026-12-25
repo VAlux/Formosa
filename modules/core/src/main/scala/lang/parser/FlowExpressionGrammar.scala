@@ -20,7 +20,7 @@ import lang.parser.ParserKit.*
   *   - `*`, `/`, `%`
   *   - unary `-`
   *   - postfix `.field` / `[index]`
-  *   - primary: call, literal, struct, array, parens, var
+  *   - primary: interpolated string, call, literal, struct, array, parens, var
   *
   * Loop-control expressions (`yield`, `recur`) are also accepted at the top of [[flowExpr]] so that they can appear
   * as right-hand sides of let-bindings or as the result of a region.
@@ -118,8 +118,22 @@ private[parser] object FlowExpressionGrammar:
 
   private def parenExpr[$: P]: P[RawFlowExpr] = P("(" ~ ws.rep ~ flowExpr ~ ws.rep ~ ")")
 
+  /** Interpolated string. Text without braces is an ordinary string literal. */
+  private def formatExpr[$: P]: P[RawFlowExpr] =
+    P(
+      offset ~ "f\"" ~/ (
+        formatText.map(text => RawFlowExpr.Literal(FlowLiteral.Str(text))) |
+          ("{" ~/ ws.rep ~ (ifExpr | orExpr) ~ ws.rep ~ "}")
+      ).rep.map(_.toList) ~ "\""
+    ).map {
+      case (_, Nil)                                                   => RawFlowExpr.Literal(FlowLiteral.Str(""))
+      case (_, List(text @ RawFlowExpr.Literal(FlowLiteral.Str(_)))) => text
+      case (at, parts)                                                => RawFlowExpr.Format(parts, at)
+    }
+
   private def primaryExpr[$: P]: P[RawFlowExpr] =
     P(
+      formatExpr |
       callExpr |
         boolLiteral.map(RawFlowExpr.Literal.apply) |
         unitLiteral.map(RawFlowExpr.Literal.apply) |

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Join strings with `+`, and put values into text with `f"{won} won of {played}"`. Braces accept any expression that gives a
+  number, Boolean or string. Plain strings keep `{` and `${` unchanged
+- Ignore `:=`, `then`, `else` and `:` inside strings when reading a statement, conditional or `case`
 - Name a number, string or Boolean with `const Limit = 28000`, and use it in flows, contracts and tests, including through
   imports
 - Add a [console pong](examples/console-pong/README.md) example with a computer player, proven movement rules and a verified block

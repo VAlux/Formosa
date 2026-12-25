@@ -243,6 +243,7 @@ private[verification] final class VerificationConditionGenerator(
           case (_, Number(n, Int32)) if left.tpe == Int64  => Binary(Operator.Eq, left, Number(n, Int64))
           case (_, Number(_, Int64)) if left.tpe == Int32  => Truth(false) // out-of-range case literal
           case _ => Binary(Operator.Eq, left, expect(right, left.tpe, "match"))
+      case OrderedAtom.Text(_) => unsupported(target.name, "interpolated strings")
       case OrderedAtom.Negate(arg) =>
         val term = atom(arg, env)
         if term.tpe != Int32 && term.tpe != Int64 then unsupported(target.name, s"negation of ${term.tpe}")

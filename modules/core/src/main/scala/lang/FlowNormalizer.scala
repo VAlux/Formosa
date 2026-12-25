@@ -169,6 +169,15 @@ object FlowNormalizer:
           case OrderedAtom.Literal(value) => FlowOperator.negate(value)
           case _                          => None
         (prefix, folded.fold(OrderedAtom.Negate(normalizedArg))(OrderedAtom.Literal.apply))
+      case FlowExpr.Format(parts, _, types) =>
+        if types.size != parts.size then sys.error("Cannot determine the type of a value in f\"...\"")
+        val normalized = parts.map(normalizeAtom(_, env))
+        val texts = normalized.zip(types).map {
+          case ((_, atom), FormosaType.String) => atom
+          case ((_, atom), _)                  => OrderedAtom.Text(atom)
+        }
+        val joined = texts.reduceLeft(OrderedAtom.Binary(FlowOperator.Add, _, _))
+        (normalized.flatMap(_._1), joined)
       case FlowExpr.Call(_, _, _) | FlowExpr.Do(_) | FlowExpr.IfThenElse(_, _, _) | FlowExpr.Match(_, _, _, _) |
           FlowExpr.Loop(_, _) =>
         val (prefix, value) = normalizeValue(expr, env)
@@ -266,7 +275,7 @@ object FlowNormalizer:
         val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
         val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
         (targetPrefix ++ indexPrefix, OrderedValue.Atom(OrderedAtom.Index(normalizedTarget, normalizedIndex, source)))
-      case _: FlowExpr.Binary | _: FlowExpr.Negate | _: FlowExpr.StructUpdate =>
+      case _: FlowExpr.Binary | _: FlowExpr.Negate | _: FlowExpr.StructUpdate | _: FlowExpr.Format =>
         val (prefix, atom) = normalizeAtom(expr, env)
         (prefix, OrderedValue.Atom(atom))
       case FlowExpr.Call(callId, callee, args) =>

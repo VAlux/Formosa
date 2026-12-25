@@ -74,6 +74,41 @@ class TestRunnerSuite extends munit.FunSuite:
     )
     unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
 
+  test("joins and interpolates strings"):
+    val file = writeTempProgram(
+      """const Limit = 3
+        |
+        |flow label(n: int, l: long, ok: bool, s: string) -> out: string
+        |  strconv = n + 1
+        |  out = f"{{{n}}} {l} {ok} {s} {strconv} of {Limit}" + "!"
+        |
+        |  test formats scalars
+        |    expect label(-1, 9223372036854775807, true, "é\"") == "{-1} 9223372036854775807 true é\" 0 of 3!"
+        |    n = 4
+        |    expect f"{n}/{Limit}: {label(1, 2, false, f"{n}")}" == "4/3: {1} 2 false 4 2 of 3!"
+        |
+        |flow decimals(f: float, d: double) -> out: string
+        |  out = f"{f} {d} {1.5}"
+        |
+        |  test decimals have no exponent
+        |    expect decimals(0.1, 2.0) == "0.1 2 1.5"
+        |    expect decimals(0.5, 0.0000001) == "0.5 0.0000001 1.5"
+        |
+        |flow repeated(text: string, n: int) -> out: string
+        |  var line = ""
+        |  var i = 0
+        |  while i < n:
+        |    line := line + f"{text}{if i == n - 1 then "" else ","}"
+        |    i := i + 1
+        |  _ = f"{i}"
+        |  out = line
+        |
+        |  test joins in a loop
+        |    expect repeated("ab", 3) == "ab,ab,ab"
+        |""".stripMargin
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
   test("runs arithmetic, comparisons and equality operators"):
     val file = writeTempProgram(
       """enum Phase

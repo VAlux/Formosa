@@ -38,24 +38,73 @@ private[lang] object ParserKit:
   // ───── literals ────────────────────────────────────────────────────────────
 
   def stringLiteral[$: P]: P[String] =
+    P("\"" ~/ (CharsWhile(c => c != '"' && c != '\\').! | stringEscape).rep.map(_.mkString) ~ "\"").map(completeText)
+
+  /** Text between the braces of an interpolated string such as `f"{won} won"`. `{{` and `}}` stand for one brace. */
+  def formatText[$: P]: P[String] =
     P(
-      "\"" ~/ (
-        CharsWhile(c => c != '"' && c != '\\').!.map(identity[String]) |
-          ("\\u" ~/ CharsWhileIn("0-9a-fA-F", 0).!).map(unicodeEscape) |
-          ("\\" ~ AnyChar.!).map {
-            case "\""  => "\""
-            case "\\"  => "\\"
-            case "n"   => "\n"
-            case "r"   => "\r"
-            case "t"   => "\t"
-            case other => sys.error(s"Unknown string escape '\\$other'. Use '\\\\' for a backslash")
-          }
-      ).rep.map(_.mkString) ~ "\""
-    ).map { text =>
-      if !StandardCharsets.UTF_8.newEncoder().canEncode(text) then
-        sys.error("Unicode escapes in a string must form complete characters")
-      text
-    }
+      (CharsWhile(c => !"\"\\{}".contains(c)).! | stringEscape | "{{".!.map(_ => "{") | "}}".!.map(_ => "}") |
+        "}".!.map(_ => sys.error("Write '}}' for a closing brace in f\"...\""))).rep(1).map(_.mkString)
+    ).map(completeText)
+
+  private def stringEscape[$: P]: P[String] =
+    P(
+      ("\\u" ~/ CharsWhileIn("0-9a-fA-F", 0).!).map(unicodeEscape) |
+        ("\\" ~ AnyChar.!).map {
+          case "\""  => "\""
+          case "\\"  => "\\"
+          case "n"   => "\n"
+          case "r"   => "\r"
+          case "t"   => "\t"
+          case other => sys.error(s"Unknown string escape '\\$other'. Use '\\\\' for a backslash")
+        }
+    )
+
+  private def completeText(text: String): String =
+    if !StandardCharsets.UTF_8.newEncoder().canEncode(text) then
+      sys.error("Unicode escapes in a string must form complete characters")
+    text
+
+  /** The text with every character of a string literal replaced by a quote, so that scanners see only code at unchanged
+    * positions. Empty when a literal has no end.
+    */
+  def maskStrings(text: String): Option[String] =
+    val masked = StringBuilder(text)
+    var idx = 0
+    while idx < text.length do
+      if text(idx) != '"' then idx += 1
+      else
+        stringEnd(text, idx) match
+          case Some(end) =>
+            while idx < end do
+              masked.setCharAt(idx, '"')
+              idx += 1
+          case None => return None
+    Some(masked.result())
+
+  /** Position after the string literal that opens at `quote`. Braces in an interpolated string can contain strings. */
+  private def stringEnd(text: String, quote: Int): Option[Int] =
+    def named(i: Int): Boolean = i >= 0 && (text(i).isLetterOrDigit || text(i) == '_')
+    val formatted = quote > 0 && text(quote - 1) == 'f' && !named(quote - 2)
+    var depth = 0
+    var idx = quote + 1
+    while idx < text.length do
+      text(idx) match
+        case '"' if depth == 0 => return Some(idx + 1)
+        case '"' =>
+          stringEnd(text, idx) match
+            case Some(end) => idx = end
+            case None      => return None
+        case '\\' if depth == 0                                       => idx += 2
+        case '{' if formatted && depth == 0 && text.startsWith("{{", idx) => idx += 2
+        case '{' if formatted =>
+          depth += 1
+          idx += 1
+        case '}' if depth > 0 =>
+          depth -= 1
+          idx += 1
+        case _ => idx += 1
+    None
 
   /** Decodes the four digits after a `u` escape. Any further digits are ordinary text. */
   private def unicodeEscape(digits: String): String =

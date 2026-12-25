@@ -69,7 +69,8 @@ object StructuredFlowGoGenerator:
       params,
       statementLines.mkString("\n"),
       returnSrc,
-      packageName
+      packageName,
+      imports(flow.statements)
     )
 
   private def renderFlowBody(flow: OrderedFlow, env: Env): (List[String], Env) =

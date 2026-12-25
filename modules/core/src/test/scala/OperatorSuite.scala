@@ -92,7 +92,7 @@ class OperatorSuite extends munit.FunSuite:
   test("reports operand errors at the line of the expression"):
     assert(rejected("bool", "a == l").contains("found int and long. Convert with intToLong or longToInt"))
     assert(rejected("long", "a + b").contains("Expected long, but '+' gives int"))
-    assert(rejected("string", "s + s").contains("Operator '+' supports numbers, found string"))
+    assert(rejected("string", "s - s").contains("Operator '-' supports numbers, found string"))
     assert(rejected("bool", "p < Phase.Focus").contains("Operator '<' supports numbers, found Phase"))
     assert(rejected("bool", "t == t").contains("Operator '==' supports numbers, bool, string and enums, found Timer"))
     assert(rejected("double", "d % 2").contains("Operator '%' supports int and long, found double"))
@@ -159,7 +159,8 @@ class OperatorSuite extends munit.FunSuite:
     def body(signature: String, lines: String*): String =
       message(s"flow f($signature\n${lines.map("  " + _).mkString("\n")}\n")
     assertEquals(body("a: int) -> r: double", "r = a"), "Output 'r' has type double, found int")
-    assertEquals(body("a: int) -> r: string", "r = a"), "Output 'r' has type string, found int")
+    assertEquals(body("a: int) -> r: string", "r = a"),
+      "Output 'r' has type string, found int. Put a number into text with f\"{value}\"")
     assertEquals(body("a: int) -> r: long", "var r = a", "r := a"),
       "Output 'r' has type long, found int. Convert with intToLong or longToInt")
     assertEquals(body("a: int) -> r: bool", "r = [a, 2][0]"), "Output 'r' has type bool, found int")

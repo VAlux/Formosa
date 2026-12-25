@@ -75,7 +75,9 @@ private[parser] final class EnumResolver(
     tpe
 
   private def conversion(from: FormosaType, to: FormosaType): String =
-    if Set(from, to) == Set(Int32, Int64) then ". Convert with intToLong or longToInt" else ""
+    if Set(from, to) == Set(Int32, Int64) then ". Convert with intToLong or longToInt"
+    else if to == FormosaType.String && numeric(from) then ". Put a number into text with f\"{value}\""
+    else ""
 
   private def expr(value: FlowExpr, env: Env, expected: Option[FormosaType] = None): Typed =
     val result = resolve(value, env, expected)
@@ -93,8 +95,9 @@ private[parser] final class EnumResolver(
         if op.arithmetic && flexible(left._1) && flexible(right._1) then (adapt(left, expected), adapt(right, expected))
         else (left, right)
       for x <- t; y <- u if x != y do
+        val hint = if x == FormosaType.String then conversion(y, x) else conversion(x, y)
         throw FlowTypeError(
-          s"Both sides of '${op.token}' must have the same type, found ${x.render} and ${y.render}${conversion(x, y)}",
+          s"Both sides of '${op.token}' must have the same type, found ${x.render} and ${y.render}$hint",
           source
         )
       val result = t.orElse(u).map(tpe => operatorResult(op.token, op.resultType(tpe), expected, source))
@@ -106,6 +109,15 @@ private[parser] final class EnumResolver(
         operatorResult("-", checked, expected, source)
       }
       Negate(inner, source) -> result
+    case Format(parts, source, _) =>
+      val typed = parts.map(expr(_, env))
+      typed.flatMap(_._2).find(t => !(numeric(t) || t == Bool || t == FormosaType.String)).foreach { t =>
+        throw FlowTypeError(s"f\"...\" accepts numbers, bool and string in braces, found ${t.render}", source)
+      }
+      val result = operatorResult("f\"...\"", Right(FormosaType.String), expected, source)
+      // A missing type means an unknown name, which has its own error.
+      val types = if typed.forall(_._2.isDefined) then typed.flatMap(_._2) else Nil
+      Format(typed.map(_._1), source, types) -> Some(result)
     case Literal(v) =>
       val tpe = v match
         case FlowLiteral.Int32(_)         => Int32

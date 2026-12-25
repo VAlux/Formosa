@@ -108,7 +108,7 @@ flow Main(name: string) -> label: string
 
 - In a prompt, `${name}`, `${order.discounted}` and `${order.prices[0]}` reference declared inputs.
   Use existing fields and literal in-bounds indices. These are build-time prompt substitutions that can use
-  example values. Use `\${name}` for a literal marker. Construct runtime strings with `concatString` or a block.
+  example values. Use `\${name}` for a literal marker. Build runtime strings in a flow with `f"..."` or `+`.
 - A named test can bind setup values and have multiple assertions at the top level of the test body.
   Test bodies can use `var`, `:=`, `while` and `if`. Each `expect` sees the current values.
   Write any Boolean expression after `expect`. A single comparison such as `expect f(x) == 3` also reports
@@ -149,7 +149,10 @@ pass are stored even if others fail, so submit only the failures again.
   (`== != < <= > >=`), then `not`, `and`, `or`. Comparisons cannot be chained. Both sides must have the same type.
   A number literal takes the type of the other side. Convert other values with `intToLong` or `longToInt`.
   Integers wrap. Dividing or taking a remainder by zero gives zero. `==` and `!=` also work on `bool`, `string` and
-  enums, as in `phase == Phase.Focus`. Join strings with `concatString`.
+  enums, as in `phase == Phase.Focus`. `+` also joins strings.
+- Put values into text with `f"{won} won of {played}"`. Braces accept any inline expression that gives a number, `bool` or
+  `string`, such as `f"{padLeft(name, 8)}: {score + 1}"`. Convert an enum with `match` first. Write `{{` and `}}` for braces.
+  Decimals have no exponent, so `2.0` prints as `2`. For fixed widths use `padLeft` or `padRight`.
 - `if condition then a else b` needs a Boolean condition and branches of the same type. Boolean operators
   bind in the order `not`, `and`, `or` and short-circuit. Use `do:` for a branch with local steps and a final
   `yield value`. Align a multiline `else` with the line containing `if`.

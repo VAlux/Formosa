@@ -11,6 +11,9 @@ import java.nio.file.Path
 object FlowGoSourceGenerator:
   private val LoopRecurTypePlaceholder = FormosaType.Named("<loop-recur>")
 
+  /** Go packages that generated code uses next to local variables, which must not hide them. */
+  private val packageNames = Set("fmt", "os", "strconv", "strings")
+
   final case class LoopContext(
       bindingVars: List[String],
       bindingTypes: List[FormosaType],
@@ -46,7 +49,7 @@ object FlowGoSourceGenerator:
     Env(
       names = inputs.map(port => port.name -> s"in_${sanitizeName(port.name)}").toMap,
       types = inputs.map(port => port.name -> port.tpe).toMap,
-      usedNames = inputs.map(port => s"in_${sanitizeName(port.name)}").toSet,
+      usedNames = inputs.map(port => s"in_${sanitizeName(port.name)}").toSet ++ packageNames,
       structMap = structMap,
       blockDefs = blockDefs,
       builtinDefs = builtinDefs,
@@ -54,6 +57,12 @@ object FlowGoSourceGenerator:
       allFlows = allFlows,
       loop = None
     )
+
+  /** Go packages that `tree` needs beyond those of its file template. */
+  def imports(tree: Any): Set[String] =
+    var needed = Set.empty[String]
+    TypeDependencies.visit(tree) { case _: OrderedAtom.Text => needed += "strconv" }
+    needed
 
   def emitStatements(statements: List[OrderedStmt], env: Env): (List[String], Env) =
     statements.foldLeft((List.empty[String], env)) {
@@ -260,6 +269,7 @@ object FlowGoSourceGenerator:
       val tpe = inferAtomType(arg, None, env)
       if !isNumeric(tpe) then sys.error(s"Operator '-' supports numbers, found ${tpe.render}")
       tpe
+    case OrderedAtom.Text(_) => FormosaType.String
     case OrderedAtom.Struct(fields, tpe) =>
       inferStructLiteralType(fields, tpe.orElse(expectedType), env)
     case OrderedAtom.Field(target, name) =>
@@ -304,6 +314,18 @@ object FlowGoSourceGenerator:
         // The conversion rounds each step, so Go cannot fuse operations on some processors.
         s"$goType($l ${op.token} $r)"
       case _ => s"($l ${op.token} $r)"
+
+  /** Decimals never use an exponent and have the fewest digits that read back as the same value. */
+  private def renderText(arg: OrderedAtom, env: Env): String =
+    val value = renderAtom(arg, None, env)
+    inferAtomType(arg, None, env) match
+      case FormosaType.String  => value
+      case FormosaType.Bool    => s"strconv.FormatBool($value)"
+      case FormosaType.Int32   => s"strconv.FormatInt(int64($value), 10)"
+      case FormosaType.Int64   => s"strconv.FormatInt($value, 10)"
+      case FormosaType.Float32 => s"strconv.FormatFloat(float64($value), 'f', -1, 32)"
+      case FormosaType.Float64 => s"strconv.FormatFloat($value, 'f', -1, 64)"
+      case other               => sys.error(s"f\"...\" accepts numbers, bool and string in braces, found ${other.render}")
 
   private def inferRegionType(region: OrderedRegion, expectedType: Option[FormosaType], env: Env): FormosaType =
     val (_, regionEnv) = inferStatements(region.statements, env)
@@ -432,6 +454,7 @@ object FlowGoSourceGenerator:
           case commonType => s"(${renderAtom(left, Some(commonType), env)} == ${renderAtom(right, Some(commonType), env)})"
       case OrderedAtom.Binary(op, left, right) => renderBinary(op, left, right, env)
       case OrderedAtom.Negate(arg)             => s"(-${renderAtom(arg, None, env)})"
+      case OrderedAtom.Text(arg)               => renderText(arg, env)
       case OrderedAtom.Struct(fields, tpe) =>
         val structType = inferStructLiteralType(fields, tpe.orElse(expectedType), env)
         val fieldValues = fields.toMap

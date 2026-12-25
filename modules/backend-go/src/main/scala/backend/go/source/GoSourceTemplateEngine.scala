@@ -179,7 +179,7 @@ object GoSourceTemplateEngine:
 
   def renderFlow(
       cName: String, retType: String, params: String, calls: String, returnSrc: Option[String],
-      packageName: String = "main"
+      packageName: String = "main", imports: Set[String] = Set.empty
   ): String =
     val signature =
       if retType.isBlank then s"func $cName($params)"
@@ -195,7 +195,7 @@ object GoSourceTemplateEngine:
           )
         case None =>
           ResourceLoader.renderTemplate("flow_no_return.go.tmpl", Map("signature" -> signature, "calls" -> indentBody(calls)))
-    renderGoFile(Nil, body, packageName)
+    renderGoFile(imports, body, packageName)
 
   def renderUsageArgs(flow: OrderedFlow, structNames: Set[String]): String =
     flow.inputs.map(p => s"<${p.name}:${p.tpe.render}>").mkString(" ")

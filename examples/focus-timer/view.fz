@@ -13,7 +13,7 @@ flow numberWidth(n: int) -> width: int
 
 flow clockText(seconds: int) -> s: string
   rest = seconds % 60
-  s = joinThree(intToString(seconds / 60), if rest < 10 then ":0" else ":", intToString(rest))
+  s = f"{seconds / 60}:{if rest < 10 then "0" else ""}{rest}"
 
   test zero and long times
     expect clockText(0) == "0:00"
@@ -47,7 +47,7 @@ flow glyphRow(n: int, row: int) -> s: string
   left = if bits >= 4 then "██" else "  "
   middle = if bits % 4 >= 2 then "██" else "  "
   right = if bits % 2 == 1 then "██" else "  "
-  s = joinThree(left, middle, right)
+  s = left + middle + right
 
   test draws a four
     expect glyphRow(4, 0) == "██  ██"
@@ -62,11 +62,11 @@ flow glyphRow(n: int, row: int) -> s: string
 flow clockRow(seconds: int, row: int) -> s: string
   minutes = seconds / 60
   rest = seconds % 60
-  hundreds = if minutes >= 100 then concatString(glyphRow(minutes / 100, row), "  ") else ""
-  left = joinThree(glyphRow(minutes / 10 % 10, row), "  ", glyphRow(minutes % 10, row))
+  hundreds = if minutes >= 100 then glyphRow(minutes / 100, row) + "  " else ""
+  left = glyphRow(minutes / 10 % 10, row) + "  " + glyphRow(minutes % 10, row)
   colon = if row == 1 or row == 3 then "  ██  " else "      "
-  right = joinThree(glyphRow(rest / 10, row), "  ", glyphRow(rest % 10, row))
-  s = concatString(hundreds, joinThree(left, colon, right))
+  right = glyphRow(rest / 10, row) + "  " + glyphRow(rest % 10, row)
+  s = hundreds + left + colon + right
 
   test top row of 24:59
     expect clockRow(1499, 0) == "██████  ██  ██      ██████  ██████"
@@ -75,7 +75,7 @@ flow clockWidth(seconds: int) -> width: int
   width = if seconds >= 6000 then 42 else 34
 
 flow paint(color: string, text: string) -> s: string
-  s = concatString(joinThree("\u001b[38;5;", color, "m"), concatString(text, "\u001b[0m"))
+  s = f"\u001b[38;5;{color}m{text}\u001b[0m"
 
 flow phaseColor(t: Timer) -> color: string
   active =
@@ -101,7 +101,7 @@ flow phaseTitleWidth(phase: Phase) -> width: int
 
 // Text width is passed in because color codes and block characters take no fixed number of bytes.
 flow centered(cols: int, width: int, text: string) -> line: string
-  line = joinThree(repeatString(" ", (cols - width) / 2), text, lineEnd())
+  line = repeatString(" ", (cols - width) / 2) + text + lineEnd()
 
 flow barFill(total: int, left: int, width: int) -> filled: int
   seconds = max(total / 1000, 1)
@@ -113,7 +113,7 @@ flow barFill(total: int, left: int, width: int) -> filled: int
     expect barFill(1500000, 0, 42) == 42
 
 flow bar(color: string, filled: int, width: int) -> s: string
-  s = concatString(paint(color, repeatString("━", filled)), paint("238", repeatString("━", width - filled)))
+  s = paint(color, repeatString("━", filled)) + paint("238", repeatString("━", width - filled))
 
 flow filledDots(t: Timer) -> count: int
   count = if t.phase == Phase.LongBreak and t.completed > 0 then 4 else t.completed % 4
@@ -124,45 +124,45 @@ flow filledDots(t: Timer) -> count: int
     expect filledDots({start with completed: 5}) == 1
 
 flow dots(color: string, filled: int) -> s: string
-  s = concatString(paint(color, repeatString("●  ", filled)), paint("240", repeatString("○  ", 4 - filled)))
+  s = paint(color, repeatString("●  ", filled)) + paint("240", repeatString("○  ", 4 - filled))
 
 flow keyHint(key: string, label: string) -> s: string
-  s = joinThree(paint("252", key), " ", paint("243", label))
+  s = f"{paint("252", key)} {paint("243", label)}"
 
 flow hints(paused: bool) -> s: string
-  first = joinThree(keyHint("space", if paused then "resume" else "pause "), "   ", keyHint("s", "skip"))
-  second = joinThree(keyHint("r", "restart"), "   ", keyHint("q", "quit"))
-  s = joinThree(first, "   ", second)
+  first = keyHint("space", if paused then "resume" else "pause ") + "   " + keyHint("s", "skip")
+  second = keyHint("r", "restart") + "   " + keyHint("q", "quit")
+  s = f"{first}   {second}"
 
 flow todayLine(today: int, saved: bool) -> s: string
-  s = if saved then concatString("sessions today  ", intToString(today)) else "could not write focus-log.txt"
+  s = if saved then f"sessions today  {today}" else "could not write focus-log.txt"
 
 flow fullFrame(plan: Plan, t: Timer, size: TerminalSize, today: int, saved: bool) -> frame: string
   cols = size.cols
   color = phaseColor(t)
   seconds = secondsLeft(t.remainingMs)
-  title = concatString("\u001b[1m", paint(color, phaseTitle(t.phase)))
-  var top = concatString("\u001b[H", repeatString(lineEnd(), (size.rows - 17) / 2))
-  top := concatString(top, centered(cols, phaseTitleWidth(t.phase), title))
-  top := concatString(top, centered(cols, 6, if t.paused then paint("252", "paused") else "      "))
+  title = "\u001b[1m" + paint(color, phaseTitle(t.phase))
+  var top = "\u001b[H" + repeatString(lineEnd(), (size.rows - 17) / 2)
+  top := top + centered(cols, phaseTitleWidth(t.phase), title)
+  top := top + centered(cols, 6, if t.paused then paint("252", "paused") else "      ")
   var clock = ""
   var row = 0
   while row < 5:
-    clock := concatString(clock, centered(cols, clockWidth(seconds), paint(color, clockRow(seconds, row))))
+    clock := clock + centered(cols, clockWidth(seconds), paint(color, clockRow(seconds, row)))
     row := row + 1
   progress = centered(cols, 42, bar(color, barFill(phaseMs(plan, t.phase), t.remainingMs, 42), 42))
   sessions = centered(cols, 10, dots(color, filledDots(t)))
   todayWidth = if saved then 16 + numberWidth(today) else 29
   todayText = centered(cols, todayWidth, paint("243", todayLine(today, saved)))
-  keys = concatString(centered(cols, 42, hints(t.paused)), "\u001b[J")
-  upper = joinThree(joinThree(top, lineEnd(), clock), lineEnd(), progress)
-  lower = joinThree(joinThree(sessions, lineEnd(), todayText), lineEnd(), keys)
-  frame = joinThree(upper, lineEnd(), lower)
+  keys = centered(cols, 42, hints(t.paused)) + "\u001b[J"
+  upper = top + lineEnd() + clock + lineEnd() + progress
+  lower = sessions + lineEnd() + todayText + lineEnd() + keys
+  frame = upper + lineEnd() + lower
 
 flow smallFrame(t: Timer) -> frame: string
   state = if t.paused then " paused " else " "
-  label = joinThree(phaseTitle(t.phase), state, clockText(secondsLeft(t.remainingMs)))
-  frame = joinThree("\u001b[H", paint(phaseColor(t), label), "\u001b[K\n\u001b[J")
+  label = phaseTitle(t.phase) + state + clockText(secondsLeft(t.remainingMs))
+  frame = f"\u001b[H{paint(phaseColor(t), label)}\u001b[K\n\u001b[J"
 
 flow render(plan: Plan, t: Timer, size: TerminalSize, today: int, saved: bool) -> frame: string
   fits = size.cols >= 46 and size.rows >= 18

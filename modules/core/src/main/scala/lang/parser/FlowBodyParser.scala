@@ -57,6 +57,9 @@ private[parser] final class FlowBodyParser(
       case Parsed.Success(value, _) => located(value, text, lineIdx)
       case failure: Parsed.Failure  => syntaxError(failure, text, lineIdx)
 
+  /** The line without the contents of its strings, for finding keywords and separators. Positions stay the same. */
+  private def code(text: String): String = ParserKit.maskStrings(text).getOrElse(text)
+
   /** Physical lines between the start of the joined line and the start of `text` in it. */
   private def linesBefore(text: String, lineIdx: Int): Int =
     val content = lines(lineIdx).content
@@ -76,7 +79,8 @@ private[parser] final class FlowBodyParser(
   private def located(expr: RawFlowExpr, text: String, lineIdx: Int): RawFlowExpr =
     var checked = false
     lang.TypeDependencies.visit(expr) {
-      case _: RawFlowExpr.Binary | _: RawFlowExpr.Negate | _: RawFlowExpr.StructUpdate | _: RawFlowExpr.Index =>
+      case _: RawFlowExpr.Binary | _: RawFlowExpr.Negate | _: RawFlowExpr.StructUpdate | _: RawFlowExpr.Index |
+          _: RawFlowExpr.Format =>
         checked = true
     }
     if !checked then expr
@@ -113,7 +117,7 @@ private[parser] final class FlowBodyParser(
     if trimmed.isEmpty then parseBlockExpr(currentIndent, nextIdx)
     else if trimmed == "do:" then parseDoBlock(nextIdx, currentIndent)
     else if trimmed.startsWith("loop ") then parseLoopExpr(trimmed, currentIndent, nextIdx)
-    else if trimmed.startsWith("if ") && !trimmed.contains(" else ") then parseIfExpr(trimmed, currentIndent, nextIdx)
+    else if trimmed.startsWith("if ") && !code(trimmed).contains(" else ") then parseIfExpr(trimmed, currentIndent, nextIdx)
     else if isMatchHeader(trimmed) then parseMatchExpr(trimmed, currentIndent, nextIdx)
     else (parseInlineFlowExpr(trimmed, nextIdx - 1), nextIdx)
 
@@ -140,7 +144,7 @@ private[parser] final class FlowBodyParser(
   /** Used for statement positions where the line *is* the expression (no `=`). */
   private def parseStandaloneExpr(line: FlowLine, nextIdx: Int): (RawFlowExpr, Int) =
     val content = line.content
-    if content.startsWith("if ") && !content.contains(" else ") then parseIfExpr(content, line.indent, nextIdx)
+    if content.startsWith("if ") && !code(content).contains(" else ") then parseIfExpr(content, line.indent, nextIdx)
     else if content.startsWith("loop ") then parseLoopExpr(content, line.indent, nextIdx)
     else if isMatchHeader(content) then parseMatchExpr(content, line.indent, nextIdx)
     else if content == "do:" then parseDoBlock(nextIdx, line.indent)
@@ -150,7 +154,7 @@ private[parser] final class FlowBodyParser(
 
   private def parseIfExpr(header: String, currentIndent: Int, nextIdx: Int): (RawFlowExpr, Int) =
     val thenMarker = " then"
-    val thenIdx = header.indexOf(thenMarker)
+    val thenIdx = code(header).indexOf(thenMarker)
     if thenIdx < 0 then sys.error(s"Flow '$name' has malformed if expression: '$header'")
     val condText = header.substring(2, thenIdx).trim
     if condText.isEmpty then sys.error(s"Flow '$name' has empty if condition")
@@ -205,7 +209,7 @@ private[parser] final class FlowBodyParser(
 
   private def parseCaseArm(line: FlowLine, nextIdx: Int): (RawMatchArm, Int) =
     val rest = line.content.stripPrefix("case").trim
-    val colonIdx = rest.indexOf(':')
+    val colonIdx = code(rest).indexOf(':')
     if colonIdx < 0 then syntaxError(line, s"Malformed case arm: '${line.content}'")
     val patternText = rest.substring(0, colonIdx).trim
     if patternText.isEmpty then syntaxError(line, "Case pattern is empty")
@@ -301,7 +305,7 @@ private[parser] final class FlowBodyParser(
   private def isIfStatement(text: String): Boolean =
     text.startsWith("if ") && text.endsWith(":") && {
       var depth = 0
-      val outside = "\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z0-9_]+|[()\\[\\]{}]".r.findAllIn(text).filter { token =>
+      val outside = "[A-Za-z0-9_]+|[()\\[\\]{}]".r.findAllIn(code(text)).filter { token =>
         if "([{".contains(token) then depth += 1
         else if ")]}".contains(token) then depth -= 1
         depth == 0
@@ -429,7 +433,7 @@ private[parser] final class FlowBodyParser(
             val (stmt, after) = parseMutableDecl(line, idx + 1)
             statements = statements :+ stmt
             idx = after
-          else if line.content.contains(":=") then
+          else if code(line.content).contains(":=") then
             val (stmt, after) = parseReassignment(line, idx + 1)
             statements = statements :+ stmt
             idx = after

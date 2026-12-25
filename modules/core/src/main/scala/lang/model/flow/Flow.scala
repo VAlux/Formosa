@@ -94,6 +94,7 @@ object Flow:
     case FlowExpr.Binary(op, left, right, _) =>
       s"(${renderExpr(left)} ${op.token} ${renderExpr(right)})"
     case FlowExpr.Negate(arg, _) => s"(-${renderExpr(arg)})"
+    case FlowExpr.Format(parts, _, _) => FlowExpr.showFormat(parts, renderExpr)
     case FlowExpr.Yield(expr) =>
       s"yield ${renderExpr(expr)}"
     case FlowExpr.Recur(args) =>

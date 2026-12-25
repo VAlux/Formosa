@@ -522,6 +522,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | --- | --- | --- |
 | Describe a pure function | `block` with a signature, instructions and tests | [Calculator](examples/calculator.fz) |
 | Compute and connect functions | `flow` with operators, calls and local bindings | [Calorie goal](examples/calorie-goal.fz) |
+| Build text from values | `f"{won} won of {played}"` or `+` | [Console pong results](examples/console-pong/record.fz) |
 | Name a fixed value | `const Limit = 28000` | [Console pong rules](examples/console-pong/rules.fz) |
 | Group related fields | `struct` with typed fields | [Focus timer state](examples/focus-timer/timer.fz) |
 | Repeat work | `var`, `while` and `:=` | [Focus timer loop](examples/focus-timer/main.fz) |
@@ -535,6 +536,8 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 **Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
 
 **Constants.** Write `const Limit = 28000` at the top level to name a number, string, `true` or `false`. Use the name in flows, contracts and tests, also from files that import it. A number takes the type it needs, just like a literal.
+
+**Text.** Join strings with `+`, or write `f"{won} won of {played}"` to put values into text. Braces accept any expression that gives a number, `bool` or `string`. Write `{{` and `}}` for literal braces. Strings without the `f` stay as written.
 
 **Struct updates.** Write `{timer with paused: true}` to copy a struct and replace the named fields. The original value stays the same.
 

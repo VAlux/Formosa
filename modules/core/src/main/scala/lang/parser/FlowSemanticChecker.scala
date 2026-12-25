@@ -46,6 +46,7 @@ private[parser] final class FlowSemanticChecker(
       validateExpr(left, flowName, visibleFlows, insideLoop) ++
         validateExpr(right, flowName, visibleFlows, insideLoop)
     case FlowExpr.Negate(arg, _) => validateExpr(arg, flowName, visibleFlows, insideLoop)
+    case FlowExpr.Format(parts, _, _) => parts.toVector.flatMap(validateExpr(_, flowName, visibleFlows, insideLoop))
     case FlowExpr.Call(_, calleeName, args) =>
       validateCall(flowName, calleeName, visibleFlows) ++
         args.toVector.flatMap(validateExpr(_, flowName, visibleFlows, insideLoop))

@@ -21,6 +21,7 @@ private[lang] object CalleeCollector:
     case FlowExpr.Index(target, index, _)      => collectExprCallees(target) ++ collectExprCallees(index)
     case FlowExpr.Binary(_, left, right, _)    => collectExprCallees(left) ++ collectExprCallees(right)
     case FlowExpr.Negate(arg, _)               => collectExprCallees(arg)
+    case FlowExpr.Format(parts, _, _)          => parts.flatMap(collectExprCallees).toSet
     case FlowExpr.Call(_, calleeName, args)    => Set(calleeName) ++ args.flatMap(collectExprCallees)
     case FlowExpr.Do(region) =>
       region.statements.flatMap(collectStmtCallees).toSet ++ collectExprCallees(region.result)

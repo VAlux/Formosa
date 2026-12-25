@@ -35,24 +35,20 @@ private[parser] object FlowLine:
         joined.append(ParserKit.lineBreak.toString * (index - previous)).append(content)
         result(index) = ""
 
-      var quoted = false
-      var escaped = false
-      for ch <- content do
-        if escaped then escaped = false
-        else if quoted && ch == '\\' then escaped = true
-        else if ch == '"' then quoted = !quoted
-        else if !quoted then
-          ch match
-            case '{' => open = ('}', indent) :: open
-            case '[' => open = (']', indent) :: open
-            case '(' => open = (')', indent) :: open
-            case '}' | ']' | ')' =>
-              if !open.headOption.exists(_._1 == ch) then
-                throw FlowSyntaxError(index + 1, s"Unexpected '$ch' in expression")
-              open = open.tail
-            case _ => ()
+      val code = ParserKit.maskStrings(content).getOrElse {
+        throw FlowSyntaxError(index + 1, "Unterminated string literal")
+      }
+      for ch <- code do
+        ch match
+          case '{' => open = ('}', indent) :: open
+          case '[' => open = (']', indent) :: open
+          case '(' => open = (')', indent) :: open
+          case '}' | ']' | ')' =>
+            if !open.headOption.exists(_._1 == ch) then
+              throw FlowSyntaxError(index + 1, s"Unexpected '$ch' in expression")
+            open = open.tail
+          case _ => ()
       previous = index
-      if quoted then throw FlowSyntaxError(index + 1, "Unterminated string literal")
       if start == index && open.nonEmpty then joined.append(line.stripTrailing)
       else if start != index && open.isEmpty then
         result(start) = joined.result()

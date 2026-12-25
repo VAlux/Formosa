@@ -30,7 +30,7 @@ flow countToday() -> count: int
 
 flow logSession(minutes: int) -> saved: bool
   stamp = formatLocalTime(nowUnixMs(), "datetime")
-  entry = concatString(joinThree(stamp, "  focus  ", intToString(minutes)), " min\n")
+  entry = f"{stamp}  focus  {minutes} min\n"
   written = fsAppendText("focus-log.txt", entry)
   saved = written.ok
 
@@ -70,7 +70,7 @@ flow runFullScreen(plan: Plan) -> unit
   completed = runTimer(plan)
   terminalWrite("\u001b[?25h\u001b[?1049l")
   terminalRestore()
-  printLine(concatString("Focus sessions finished: ", intToString(completed)))
+  printLine(f"Focus sessions finished: {completed}")
 
 flow Main(focus: int, shortBreak: int, longBreak: int) -> unit
   size = terminalSize()

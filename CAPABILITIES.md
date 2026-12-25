@@ -121,9 +121,17 @@ Every enum match lists each variant exactly once, without `default`. Scalar matc
 
 Flow operators bind in the order unary `-`, `* / %`, `+ -`, one comparison, `not`, `and`, `or`. Operands share one type.
 `EnumResolver` checks them and gives a number literal the type of the other side or its destination. Integers wrap, and
-dividing or taking a remainder by zero gives zero for every numeric type. `%` needs integers, ordering needs numbers, and
+dividing or taking a remainder by zero gives zero for every numeric type. `+` also joins strings. `%` needs integers, ordering needs numbers, and
 equality also accepts `bool`, `string` and enums. `FlowNormalizer` folds constant arithmetic with the same rules. The
 verifier maps operators to contract terms and reports `/`, `%` and strings as unsupported.
+
+`f"{won} won"` is an interpolated string in flows and flow or block tests. Braces hold any inline expression of type `int`,
+`long`, `float`, `double`, `bool` or `string`, including calls and nested strings. `{{` and `}}` are literal braces, and other
+escapes match plain strings. Decimals print without an exponent, with the fewest digits that read back as the same value, so
+`2.0` gives `2`. There are no width or precision options. The parser produces `FlowExpr.Format`, `EnumResolver` checks and
+records the part types, and `FlowNormalizer` lowers it to `+` with `OrderedAtom.Text` around numbers and Booleans. Scanners that
+run before the expression grammar must use `ParserKit.maskStrings`, because braces can contain quotes. Plain strings and block
+descriptions keep their own rules: `{` is text in a string, and `${name}` is a prompt reference in a description.
 
 `{value with field: x}` copies a struct and replaces the named fields. The value before `with` is evaluated once and doesn't
 change. `EnumResolver` checks field names and types and records the struct. `FlowNormalizer` lowers the update to a full

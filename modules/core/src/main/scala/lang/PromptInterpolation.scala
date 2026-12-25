@@ -141,6 +141,8 @@ object PromptInterpolation:
       findInvocationArgs(name, left).orElse(findInvocationArgs(name, right))
     case FlowExpr.Negate(arg, _) =>
       findInvocationArgs(name, arg)
+    case FlowExpr.Format(parts, _, _) =>
+      parts.iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
     case FlowExpr.Yield(inner) =>
       findInvocationArgs(name, inner)
     case FlowExpr.Recur(args) =>

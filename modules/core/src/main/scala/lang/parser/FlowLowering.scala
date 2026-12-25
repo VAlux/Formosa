@@ -89,6 +89,7 @@ private[parser] object FlowLowering:
       case RawFlowExpr.Binary(op, left, right, at) =>
         FlowExpr.Binary(op, lowerExpr(left), lowerExpr(right), sourceOf(at))
       case RawFlowExpr.Negate(arg, at) => FlowExpr.Negate(lowerExpr(arg), sourceOf(at))
+      case RawFlowExpr.Format(parts, at) => FlowExpr.Format(parts.map(lowerExpr), sourceOf(at))
       case RawFlowExpr.Located(inner, lines) =>
         inlineLines = Some(lines)
         val lowered = lowerExpr(inner)
