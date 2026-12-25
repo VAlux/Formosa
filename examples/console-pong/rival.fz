@@ -1,0 +1,150 @@
+@import std/foundation/int.fz
+@import rules.fz
+
+// The computer player. It sees only the ball and follows the same movement rules as you.
+// It works out where the ball will arrive, misjudges it a little, and runs there at a limited speed.
+
+struct Skill
+  speed: int
+  sight: int
+  error: int
+
+flow skillFor(level: Level) -> skill: Skill
+  skill =
+    level match
+      case Easy: {speed: 170, sight: 34000, error: 6500}
+      case Normal: {speed: 260, sight: 48000, error: 5800}
+      case Hard: {speed: 380, sight: 72000, error: 5000}
+
+// Follows a straight path through its wall bounces and returns the height inside the court.
+// The path unfolds into a zigzag that repeats every 68000, twice the height the ball can travel.
+flow foldPath(distance: int) -> y: int
+  @requires distance >= 0
+  @ensures result >= 0 and result <= 34000
+  @ensures distance <= 34000 implies result == distance
+  @invariant left >= 0
+  @invariant left <= distance
+  @invariant distance <= 34000 implies left == distance
+  @decreases left
+  y = loop (left = distance):
+    if left <= 34000 then
+      yield left
+    else if left <= 68000 then
+      yield 68000 - left
+    else
+      recur(left - 68000)
+
+  test bounces
+    expect foldPath(34000) == 34000
+    expect foldPath(35000) == 33000
+    expect foldPath(69000) == 1000
+
+// The computer can't cheat. One tick never moves its paddle further than its speed or out of the court.
+flow steer(y: int, target: int, speed: int) -> next: int
+  @requires y >= 0 and y <= 28000
+  @requires target >= 0 and target <= 28000
+  @requires speed >= 0 and speed <= 1000
+  @ensures result >= 0 and result <= 28000
+  @ensures result - y <= speed and y - result <= speed
+  @ensures target - y <= speed and y - target <= speed implies result == target
+  next = y + within(target - y, -speed, speed)
+
+// Expects a ball that is moving right, toward x = 67000.
+flow arrivalY(ball: Ball) -> y: int
+  ticks = max(67000 - ball.x, 0) / max(ball.vx, 1)
+  y = foldPath(max(abs(ball.y + ball.vy * ticks), 0))
+
+  test predicts a straight ball and a bounce
+    expect arrivalY({x: 35000, y: 17000, vx: 320, vy: 0}) == 17000
+    expect arrivalY({x: 35000, y: 1000, vx: 320, vy: -100}) == 9000
+
+flow flownY(start: Ball) -> y: int
+  rules = {level: Level.Hard, target: 5}
+  // The paddle is parked at the top, out of the way.
+  var game = {newGame(1) with ball: start, rivalY: 0}
+  while game.ball.x < 67000 and game.rally == 0:
+    game := moveBall(rules, game)
+  y = game.ball.y
+
+  test the prediction matches the real flight
+    expect flownY({x: 3000, y: 9000, vx: 400, vy: 450}) == 13000
+    expect arrivalY({x: 3000, y: 9000, vx: 400, vy: 450}) == 13000
+    expect arrivalY({x: 3000, y: 20000, vx: 320, vy: -300}) == flownY({x: 3000, y: 20000, vx: 320, vy: -300})
+
+// Chase a ball that is coming close. Otherwise drift back to the middle.
+// Long rallies tire it, so its error grows with every hit.
+flow aim(skill: Skill, ball: Ball, rally: int, seed: int) -> target: int
+  incoming = ball.vx > 0 and 67000 - ball.x <= skill.sight
+  slip = noise(seed, skill.error + rally * 60)
+  target = if incoming then within(arrivalY(ball) + slip - 3000, 0, 28000) else 14000
+
+  test waits in the middle while the ball leaves
+    expect aim(skillFor(Level.Hard), {x: 30000, y: 0, vx: -400, vy: 0}, 3, 9) == 14000
+
+  test a perfect player centers its paddle on the ball
+    perfect = {speed: 400, sight: 72000, error: 0}
+    expect aim(perfect, {x: 30000, y: 20000, vx: 400, vy: 0}, 0, 9) == 17000
+
+// The autopilot plays the left side by looking at the court in a mirror.
+flow mirrored(ball: Ball) -> seen: Ball
+  seen = {ball with x: 70000 - ball.x, vx: -ball.vx}
+
+  test mirroring twice changes nothing
+    ball = {x: 12000, y: 5, vx: -330, vy: 7}
+    expect mirrored(mirrored(ball)) == ball
+
+flow rivalMove(level: Level, game: Game) -> y: int
+  skill = skillFor(level)
+  y = steer(game.rivalY, aim(skill, game.ball, game.rally, game.seed), skill.speed)
+
+flow playerMove(game: Game) -> y: int
+  skill = skillFor(Level.Hard)
+  target = aim(skill, mirrored(game.ball), game.rally, game.seed)
+  y = if game.autopilot then steer(game.playerY, target, skill.speed) else slide(game.playerY, driveStep(game.drive))
+
+// One 10 ms tick of the whole game.
+flow tick(rules: Rules, game: Game) -> next: Game
+  moved = {game with playerY: playerMove(game), rivalY: rivalMove(rules.level, game)}
+  live =
+    game.phase match
+      case Serve: if game.wait > 0 then {moved with wait: game.wait - 1} else {moved with phase: Phase.Rally}
+      case Rally: moveBall(rules, moved)
+      case Over: game
+  next = if game.paused then game else live
+
+  test a paused game stands still
+    rules = {level: Level.Easy, target: 5}
+    game = {newGame(3) with paused: true, drive: Drive.Down}
+    expect tick(rules, game) == game
+
+  test the player moves while waiting for the serve
+    rules = {level: Level.Easy, target: 5}
+    after = tick(rules, {newGame(3) with drive: Drive.Up})
+    expect after.playerY == 13600
+    expect after.wait == 119
+
+flow playOut(rules: Rules, seed: int) -> game: Game
+  var g = {newGame(seed) with autopilot: true}
+  var ticks = 0
+  while g.phase != Phase.Over and ticks < 200000:
+    g := tick(rules, g)
+    ticks := ticks + 1
+  game = g
+
+  test the same seed replays the same match
+    rules = {level: Level.Hard, target: 3}
+    expect playOut(rules, 42) == playOut(rules, 42)
+
+flow finishedMatches(level: Level, matches: int) -> finished: int
+  var seed = 1
+  var count = 0
+  while seed <= matches:
+    if playOut({level: level, target: 5}, seed).phase == Phase.Over:
+      count := count + 1
+    seed := seed + 1
+  finished = count
+
+  test matches finish on every level
+    expect finishedMatches(Level.Easy, 50) == 50
+    expect finishedMatches(Level.Normal, 50) == 50
+    expect finishedMatches(Level.Hard, 50) == 50

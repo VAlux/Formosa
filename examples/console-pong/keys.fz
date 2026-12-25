@@ -1,0 +1,90 @@
+@import rules.fz
+
+// Keyboard input. Arrow keys arrive as three bytes, such as ESC [ A, so decoding needs a little state.
+
+enum Key
+  Up
+  Down
+  Stop
+  Pause
+  Autopilot
+  Restart
+  Quit
+  Other
+
+enum Escape
+  None
+  Started
+  Arrow
+
+struct KeyInput
+  escape: Escape
+  key: Key
+
+flow plainKey(byte: int) -> key: Key
+  key =
+    byte match
+      case 119: Key.Up
+      case 107: Key.Up
+      case 115: Key.Down
+      case 106: Key.Down
+      case 32: Key.Stop
+      case 112: Key.Pause
+      case 97: Key.Autopilot
+      case 114: Key.Restart
+      case 113: Key.Quit
+      default: Key.Other
+
+flow arrowKey(byte: int) -> key: Key
+  key =
+    byte match
+      case 65: Key.Up
+      case 66: Key.Down
+      default: Key.Other
+
+flow readByte(escape: Escape, byte: int) -> input: KeyInput
+  input =
+    escape match
+      case None: {escape: if byte == 27 then Escape.Started else Escape.None, key: plainKey(byte)}
+      case Started: {escape: if byte == 91 or byte == 79 then Escape.Arrow else Escape.None, key: Key.Other}
+      case Arrow: {escape: Escape.None, key: arrowKey(byte)}
+
+  test decodes an arrow key
+    first = readByte(Escape.None, 27)
+    second = readByte(first.escape, 91)
+    third = readByte(second.escape, 65)
+    expect first.key == Key.Other
+    expect second.key == Key.Other
+    expect third.key == Key.Up
+    expect third.escape == Escape.None
+
+  test letters and silence
+    expect readByte(Escape.None, 115).key == Key.Down
+    expect readByte(Escape.None, -1).key == Key.Other
+
+// Terminals report key presses but no releases, so the paddle keeps going until it is told otherwise.
+flow press(game: Game, key: Key) -> next: Game
+  toggled = {game with autopilot: not game.autopilot, assisted: true, drive: Drive.Still}
+  next =
+    key match
+      case Up: {game with drive: Drive.Up, autopilot: false}
+      case Down: {game with drive: Drive.Down, autopilot: false}
+      case Stop: {game with drive: Drive.Still}
+      case Pause: {game with paused: not game.paused}
+      case Autopilot: toggled
+      case Restart: if game.phase == Phase.Over then newGame(game.seed) else game
+      case Quit: {game with running: false}
+      case Other: game
+
+  test steering takes over from the autopilot
+    game = press(newGame(1), Key.Autopilot)
+    expect game.autopilot
+    steering = press(game, Key.Down)
+    expect not steering.autopilot
+    expect steering.assisted
+    expect steering.drive == Drive.Down
+
+  test restart only works after the match
+    game = {newGame(1) with score: [2, 1]}
+    expect press(game, Key.Restart) == game
+    expect press({game with phase: Phase.Over}, Key.Restart).score == [0, 0]

@@ -1,0 +1,191 @@
+@import std/foundation.fz
+@import std/runtime/terminal.fz
+@import rules.fz
+
+// Drawing. Each character cell shows two pixels, so the 72x36 court takes 72 columns by 18 rows.
+
+enum Paint
+  Empty
+  Faint
+  You
+  Computer
+  White
+
+block rallyCall(rally: int, lead: int, matchPoint: bool) -> string
+  Return one short commentary line for a pong rally. Use the first rule that applies.
+  - When matchPoint is true and rally is below 4, return "Match point!"
+  - When rally is 20 or more, return "Unbelievable! N hits" with N replaced by rally.
+  - When rally is 10 or more, return "What a rally! N hits" with N replaced by rally.
+  - When rally is 4 or more, return "N hits" with N replaced by rally.
+  - When lead is 3 or more, return "You are running away with it"
+  - When lead is -3 or less, return "The computer is pulling ahead"
+  - Otherwise return the empty string.
+
+  test long rallies
+    expect rallyCall(20, 0, false) == "Unbelievable! 20 hits"
+    expect rallyCall(19, -5, true) == "What a rally! 19 hits"
+    expect rallyCall(4, 0, true) == "4 hits"
+
+  test match point and leads
+    expect rallyCall(3, 4, true) == "Match point!"
+    expect rallyCall(3, 3, false) == "You are running away with it"
+    expect rallyCall(0, -3, false) == "The computer is pulling ahead"
+    expect rallyCall(0, 2, false) == ""
+
+flow colorCode(paint: Paint) -> code: string
+  code =
+    paint match
+      case Empty: "0"
+      case Faint: "239"
+      case You: "79"
+      case Computer: "209"
+      case White: "231"
+
+flow colored(paint: Paint, text: string) -> s: string
+  s = concatString(joinThree("\u001b[38;5;", colorCode(paint), "m"), concatString(text, "\u001b[0m"))
+
+// Each digit is a 3x5 bitmap packed as five octal digits, top row first.
+flow glyph(n: int) -> bits: int
+  glyphs = [31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695]
+  bits = glyphs[n % 10]
+
+// Draws a digit at double size, 6x10 pixels.
+flow digitPixel(n: int, x: int, y: int) -> lit: bool
+  rowWeights = [4096, 512, 64, 8, 1]
+  columnWeights = [4, 2, 1]
+  inside = x >= 0 and x < 6 and y >= 0 and y < 10
+  lit = inside and glyph(n) / rowWeights[y / 2] / columnWeights[x / 2] % 2 == 1
+
+  test draws a one
+    expect not digitPixel(1, 0, 0)
+    expect digitPixel(1, 2, 0)
+    expect digitPixel(1, 5, 9)
+    expect not digitPixel(1, 6, 0)
+
+flow scorePixel(score: [int: 2], x: int, y: int) -> lit: bool
+  you = score[0]
+  them = score[1]
+  yourTens = you >= 10 and digitPixel(you / 10, x - 14, y)
+  yourOnes = digitPixel(you % 10, x - 22, y)
+  theirTens = them >= 10 and digitPixel(them / 10, x - 44, y)
+  theirOnes = digitPixel(them % 10, x - (if them >= 10 then 52 else 44), y)
+  lit = yourTens or yourOnes or theirTens or theirOnes
+
+flow pixelOf(position: int) -> pixel: int
+  pixel = (position + 500) / 1000
+
+flow pixelAt(game: Game, x: int, y: int) -> paint: Paint
+  ballX = pixelOf(game.ball.x)
+  ballY = pixelOf(game.ball.y)
+  onBall = game.phase != Phase.Over and between(x, ballX, ballX + 1) and between(y, ballY, ballY + 1)
+  playerTop = pixelOf(game.playerY)
+  rivalTop = pixelOf(game.rivalY)
+  onNet = between(x, 35, 36) and y % 4 < 2
+  var picked = Paint.Empty
+  if onBall:
+    picked := Paint.White
+  else if x == 2 and between(y, playerTop, playerTop + 7):
+    picked := Paint.You
+  else if x == 69 and between(y, rivalTop, rivalTop + 7):
+    picked := Paint.Computer
+  else if onNet or scorePixel(game.score, x, y - 2):
+    picked := Paint.Faint
+  paint = picked
+
+  test finds the paddles and the ball
+    game = newGame(1)
+    expect pixelAt(game, 2, 14) == Paint.You
+    expect pixelAt(game, 2, 22) == Paint.Empty
+    expect pixelAt(game, 69, 21) == Paint.Computer
+    expect pixelAt(game, 35, 17) == Paint.White
+
+flow cell(top: Paint, bottom: Paint) -> s: string
+  both = joinThree("\u001b[48;5;", colorCode(bottom), "m")
+  var picked = concatString(both, colored(top, "▀"))
+  if top == Paint.Empty and bottom == Paint.Empty:
+    picked := " "
+  else if top == bottom:
+    picked := colored(top, "█")
+  else if bottom == Paint.Empty:
+    picked := colored(top, "▀")
+  else if top == Paint.Empty:
+    picked := colored(bottom, "▄")
+  s = picked
+
+flow courtRow(game: Game, row: int) -> s: string
+  var line = ""
+  var x = 0
+  while x < 72:
+    line := concatString(line, cell(pixelAt(game, x, row * 2), pixelAt(game, x, row * 2 + 1)))
+    x := x + 1
+  s = line
+
+flow levelName(level: Level) -> name: string
+  name =
+    level match
+      case Easy: "easy"
+      case Normal: "normal"
+      case Hard: "hard"
+
+flow resultText(score: [int: 2]) -> s: string
+  title =
+    leader(score) match
+      case Player: "You win "
+      case Rival: "The computer wins "
+  s = concatString(joinThree(title, intToString(score[0]), " : "), intToString(score[1]))
+
+  test names the winner
+    expect resultText([5, 3]) == "You win 5 : 3"
+    expect resultText([3, 5]) == "The computer wins 3 : 5"
+
+flow status(rules: Rules, game: Game) -> s: string
+  call = rallyCall(game.rally, game.score[0] - game.score[1], matchPoint(rules, game.score))
+  live =
+    game.phase match
+      case Serve: if call == "" then "Get ready" else call
+      case Rally: call
+      case Over: concatString(resultText(game.score), "   Press r to play again")
+  s = if game.paused then "Paused   Press p to continue" else live
+
+  test pause hides the commentary
+    rules = {level: Level.Easy, target: 5}
+    expect status(rules, {newGame(1) with paused: true}) == "Paused   Press p to continue"
+    expect status(rules, newGame(1)) == "Get ready"
+
+flow header(rules: Rules, game: Game) -> s: string
+  you = colored(Paint.You, padRight(if game.autopilot then "AUTOPILOT" else "YOU", 24))
+  middle = joinThree(levelName(rules.level), ", first to ", intToString(rules.target))
+  s = joinThree(you, padRight(joinThree("  ", middle, ""), 26), colored(Paint.Computer, padLeft("COMPUTER", 24)))
+
+flow border(left: string, right: string) -> s: string
+  s = colored(Paint.Faint, joinThree(left, repeatString("─", 72), right))
+
+flow placed(margin: int, text: string) -> s: string
+  s = joinThree(repeatString(" ", margin), text, "\u001b[K\n")
+
+flow fits(size: TerminalSize) -> ok: bool
+  ok = size.cols >= 74 and size.rows >= 24
+
+flow courtFrame(rules: Rules, game: Game, size: TerminalSize) -> frame: string
+  margin = (size.cols - 74) / 2
+  side = colored(Paint.Faint, "│")
+  var out = repeatString("\u001b[K\n", (size.rows - 23) / 2)
+  out := joinThree(out, placed(margin + 1, header(rules, game)), placed(margin, border("┌", "┐")))
+  var row = 0
+  while row < 18:
+    out := concatString(out, placed(margin, joinThree(side, courtRow(game, row), side)))
+    row := row + 1
+  out := concatString(out, placed(margin, border("└", "┘")))
+  out := concatString(out, placed(margin + 1, status(rules, game)))
+  hints = "w/s or arrows move   space stop   a autopilot   p pause   q quit"
+  frame = concatString(out, placed(margin + 1, colored(Paint.Faint, hints)))
+
+// The ?2026 codes ask the terminal to show the frame in one go. Terminals without support ignore them.
+flow render(rules: Rules, game: Game, size: TerminalSize) -> frame: string
+  body = if fits(size) then courtFrame(rules, game, size) else "Pong needs a window of 74 x 24.\u001b[K\n"
+  frame = joinThree("\u001b[?2026h\u001b[H", body, "\u001b[J\u001b[?2026l")
+
+  test a frame has 23 lines and a small window gets a message
+    rules = {level: Level.Easy, target: 5}
+    expect lineCount(courtFrame(rules, newGame(1), {ok: true, rows: 24, cols: 80})) == 23
+    expect containsString(render(rules, newGame(1), {ok: true, rows: 10, cols: 80}), "74 x 24")

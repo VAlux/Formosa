@@ -1,0 +1,51 @@
+@import std/foundation.fz
+@import std/runtime/fs.fz
+@import rules.fz
+
+// Results kept between matches in pong-record.json.
+
+struct Record
+  @derives json as encodeRecord, decodeRecord
+  played: int
+  won: int
+  longestRally: int
+
+flow parseRecord(found: bool, text: string) -> record: Record
+  decoded = decodeRecord(text)
+  record = if found and decoded.ok then decoded.value else {played: 0, won: 0, longestRally: 0}
+
+  test missing and damaged files start fresh
+    fresh = {played: 0, won: 0, longestRally: 0}
+    expect parseRecord(false, "") == fresh
+    expect parseRecord(true, "{broken") == fresh
+
+  test round trip
+    record = {played: 3, won: 2, longestRally: 17}
+    expect parseRecord(true, encodeRecord(record)) == record
+
+flow addMatch(record: Record, game: Game) -> next: Record
+  won = if leader(game.score) == Side.Player then 1 else 0
+  next = {
+    played: record.played + 1,
+    won: record.won + won,
+    longestRally: max(record.longestRally, game.longest)
+  }
+
+  test counts wins and keeps the longest rally
+    game = {newGame(1) with score: [5, 2], longest: 9}
+    expect addMatch({played: 1, won: 0, longestRally: 12}, game) == {played: 2, won: 1, longestRally: 12}
+
+flow recordText(record: Record) -> s: string
+  wins = joinThree(intToString(record.won), " won of ", intToString(record.played))
+  s = joinThree(wins, " played, longest rally ", intToString(record.longestRally))
+
+  test summary
+    expect recordText({played: 4, won: 1, longestRally: 22}) == "1 won of 4 played, longest rally 22"
+
+flow loadRecord() -> record: Record
+  file = fsReadText("pong-record.json")
+  record = parseRecord(file.ok, file.content)
+
+flow saveMatch(game: Game) -> saved: bool
+  written = fsWriteText("pong-record.json", encodeRecord(addMatch(loadRecord(), game)))
+  saved = written.ok

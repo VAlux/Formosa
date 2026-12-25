@@ -1,0 +1,87 @@
+@import std/foundation.fz
+@import std/runtime/random.fz
+@import std/runtime/terminal.fz
+@import std/runtime/time.fz
+@import rules.fz
+@import rival.fz
+@import keys.fz
+@import view.fz
+@import record.fz
+
+// Console pong
+// Usage: formosa run main.fz <easy|normal|hard> <points to win>
+
+struct LevelChoice
+  ok: bool
+  level: Level
+
+flow parseLevel(name: string) -> choice: LevelChoice
+  choice =
+    name match
+      case "easy": {ok: true, level: Level.Easy}
+      case "normal": {ok: true, level: Level.Normal}
+      case "hard": {ok: true, level: Level.Hard}
+      default: {ok: false, level: Level.Normal}
+
+  test known and unknown levels
+    expect parseLevel("hard").level == Level.Hard
+    expect not parseLevel("Hard").ok
+
+flow advance(rules: Rules, game: Game, ticks: int) -> next: Game
+  var g = game
+  var left = ticks
+  while left > 0:
+    g := tick(rules, g)
+    left := left - 1
+  next = g
+
+// Physics runs in 10 ms ticks and drawing in 25 ms frames, so a slow terminal can't slow the ball down.
+flow play(rules: Rules, seed: int) -> saved: bool
+  var game = newGame(seed)
+  var escape = Escape.None
+  var size = terminalSize()
+  var last = nowMs()
+  var drawAt = last
+  var measureAt = last + 500
+  var debt = 0
+  var allSaved = true
+  while game.running:
+    byte = readKey(longToInt(clampLong(drawAt - nowMs(), 0, 25)))
+    input = readByte(escape, byte)
+    escape := input.escape
+    game := press(game, input.key)
+    now = nowMs()
+    // After a long gap, such as sleep, continue where the game stopped.
+    debt := debt + longToInt(clampLong(now - last, 0, 100))
+    last := now
+    before = game.phase
+    game := advance(rules, game, debt / 10)
+    debt := debt % 10
+    if before != Phase.Over and game.phase == Phase.Over and not game.assisted:
+      allSaved := saveMatch(game) and allSaved
+    if now >= measureAt:
+      size := terminalSize()
+      measureAt := now + 500
+    if now >= drawAt:
+      terminalWrite(render(rules, game, size))
+      drawAt := now + 25
+  saved = allSaved
+
+flow runFullScreen(rules: Rules) -> unit
+  terminalEnableRaw()
+  // Use the alternate screen and hide the cursor.
+  terminalWrite("\u001b[?1049h\u001b[?25l")
+  saved = play(rules, randomInt())
+  terminalWrite("\u001b[?25h\u001b[?1049l")
+  terminalRestore()
+  printLine(if saved then recordText(loadRecord()) else "Could not write pong-record.json")
+
+flow Main(level: string, points: int) -> unit
+  choice = parseLevel(level)
+  size = terminalSize()
+  if not choice.ok:
+    printLine("Choose a level: easy, normal or hard.")
+  else if not size.ok:
+    printLine("Pong needs a terminal with a keyboard.")
+  else:
+    runFullScreen({level: choice.level, target: within(points, 1, 21)})

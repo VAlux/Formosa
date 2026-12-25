@@ -1,0 +1,277 @@
+@import std/foundation/int.fz
+
+// Pong rules. Everything here is pure, so a match replays exactly from its seed and keys.
+//
+// The court is 72 by 36 pixels. Positions count thousandths of a pixel and speeds are thousandths per tick.
+// One tick is 10 ms. Whole numbers keep every tick exact and let Z3 prove the movement rules.
+//
+//   ball     2x2 pixels, x from 0 to 70000 and y from 0 to 34000 (top left corner)
+//   paddles  1x8 pixels, y from 0 to 28000, meeting the ball at x = 3000 and x = 67000
+
+enum Side
+  Player
+  Rival
+
+enum Level
+  Easy
+  Normal
+  Hard
+
+enum Phase
+  Serve
+  Rally
+  Over
+
+enum Drive
+  Up
+  Down
+  Still
+
+struct Ball
+  x: int
+  y: int
+  vx: int
+  vy: int
+
+struct Rules
+  level: Level
+  target: int
+
+struct Game
+  phase: Phase
+  ball: Ball
+  playerY: int
+  rivalY: int
+  drive: Drive
+  score: [int: 2]
+  rally: int
+  longest: int
+  wait: int
+  seed: int
+  autopilot: bool
+  assisted: bool
+  paused: bool
+  running: bool
+
+block within(value: int, low: int, high: int) -> int
+  @requires low <= high
+  @ensures result >= low and result <= high
+  @ensures value < low implies result == low
+  @ensures value > high implies result == high
+  @ensures value >= low and value <= high implies result == value
+
+  Restrict value to the inclusive range between low and high.
+
+  test limits
+    expect within(-5, 0, 100) == 0
+    expect within(150, 0, 100) == 100
+    expect within(42, 0, 100) == 42
+
+// Movement. Each contract below is proven for every input it allows.
+
+flow slide(y: int, step: int) -> next: int
+  @requires y >= 0 and y <= 28000
+  @requires step >= -1000 and step <= 1000
+  @ensures result >= 0 and result <= 28000
+  @ensures step == 0 implies result == y
+  next = within(y + step, 0, 28000)
+
+flow driveStep(drive: Drive) -> step: int
+  @ensures result >= -400 and result <= 400
+  @ensures drive == Drive.Still implies result == 0
+  step =
+    drive match
+      case Up: -400
+      case Down: 400
+      case Still: 0
+
+flow bounceY(y: int, vy: int) -> next: int
+  @requires y >= 0 and y <= 34000
+  @requires vy >= -1000 and vy <= 1000
+  @ensures result >= 0 and result <= 34000
+  moved = y + vy
+  next = if moved < 0 then -moved else if moved > 34000 then 68000 - moved else moved
+
+  test reflects off both walls
+    expect bounceY(100, -300) == 200
+    expect bounceY(33900, 300) == 33800
+    expect bounceY(500, 300) == 800
+
+flow wallTurn(y: int, vy: int) -> next: int
+  @requires y >= 0 and y <= 34000
+  @requires vy >= -1000 and vy <= 1000
+  @ensures result == vy or result == -vy
+  @ensures y + vy < 0 implies result > 0
+  @ensures y + vy > 34000 implies result < 0
+  moved = y + vy
+  next = if moved < 0 or moved > 34000 then -vy else vy
+
+flow quicken(speed: int) -> next: int
+  @requires speed >= 320 and speed <= 720
+  @ensures result >= speed and result <= 720
+  @ensures speed < 720 implies result > speed
+  next = within(speed + 20, 320, 720)
+
+// As in the 1972 original, the part of the paddle that is hit decides the angle.
+flow deflect(zone: int) -> vy: int
+  @ensures zone <= 3 implies result < 0
+  @ensures zone >= 4 implies result > 0
+  @ensures result >= -450 and result <= 450
+  vy =
+    zone match
+      case 0: -450
+      case 1: -300
+      case 2: -160
+      case 3: -60
+      case 4: 60
+      case 5: 160
+      case 6: 300
+      default: if zone < 0 then -450 else 450
+
+flow touches(ballY: int, paddleY: int) -> hit: bool
+  @requires ballY >= 0 and ballY <= 34000
+  @requires paddleY >= 0 and paddleY <= 28000
+  @ensures ballY == paddleY + 3000 implies result
+  @ensures ballY >= paddleY + 8000 implies not result
+  @ensures ballY + 2000 <= paddleY implies not result
+  hit = ballY + 2000 > paddleY and ballY < paddleY + 8000
+
+flow opponent(side: Side) -> other: Side
+  @ensures result != side
+  other =
+    side match
+      case Player: Side.Rival
+      case Rival: Side.Player
+
+// Chance. A seed gives the same numbers every time.
+
+flow nextSeed(seed: int) -> next: int
+  next = seed * 1103515245 + 12345
+
+flow noise(seed: int, spread: int) -> value: int
+  value = abs(nextSeed(seed) / 65536) % (2 * max(spread, 0) + 1) - max(spread, 0)
+
+  test no spread means no noise
+    expect noise(7, 0) == 0
+
+flow noiseStaysInside(spread: int, draws: int) -> inside: bool
+  var seed = 7
+  var i = 0
+  var ok = true
+  while i < draws:
+    seed := nextSeed(seed)
+    ok := ok and between(noise(seed, spread), -spread, spread)
+    i := i + 1
+  inside = ok
+
+  test a thousand draws
+    expect noiseStaysInside(3, 1000)
+    expect noiseStaysInside(6500, 1000)
+
+// Serving and scoring
+
+flow serveTo(side: Side, seed: int) -> ball: Ball
+  ball = {x: 35000, y: 17000, vx: if side == Side.Player then -320 else 320, vy: deflect(4 + noise(seed, 3))}
+
+  test serves toward the chosen side
+    expect serveTo(Side.Player, 1).vx == -320
+    expect serveTo(Side.Rival, 1).vx == 320
+
+flow newGame(seed: int) -> game: Game
+  game = {
+    phase: Phase.Serve,
+    ball: serveTo(if seed % 2 == 0 then Side.Player else Side.Rival, seed),
+    playerY: 14000,
+    rivalY: 14000,
+    drive: Drive.Still,
+    score: [0, 0],
+    rally: 0,
+    longest: 0,
+    wait: 120,
+    seed: nextSeed(seed),
+    autopilot: false,
+    assisted: false,
+    paused: false,
+    running: true
+  }
+
+flow leader(score: [int: 2]) -> side: Side
+  side = if score[0] >= score[1] then Side.Player else Side.Rival
+
+flow matchPoint(rules: Rules, score: [int: 2]) -> near: bool
+  near = max(score[0], score[1]) == rules.target - 1
+
+flow awardPoint(rules: Rules, game: Game, winner: Side) -> next: Game
+  score =
+    winner match
+      case Player: [game.score[0] + 1, game.score[1]]
+      case Rival: [game.score[0], game.score[1] + 1]
+  over = max(score[0], score[1]) >= rules.target
+  next = {game with
+    phase: if over then Phase.Over else Phase.Serve,
+    ball: serveTo(opponent(winner), game.seed),
+    score: score,
+    rally: 0,
+    wait: 80,
+    seed: nextSeed(game.seed)
+  }
+
+  test the loser of a point receives the next serve
+    rules = {level: Level.Normal, target: 3}
+    after = awardPoint(rules, newGame(1), Side.Player)
+    expect after.score == [1, 0]
+    expect after.phase == Phase.Serve
+    expect after.ball.vx == 320
+
+  test the last point ends the match
+    rules = {level: Level.Normal, target: 3}
+    after = awardPoint(rules, {newGame(1) with score: [1, 2]}, Side.Rival)
+    expect after.phase == Phase.Over
+    expect leader(after.score) == Side.Rival
+
+// Ball flight
+
+flow returned(game: Game, ball: Ball, side: Side, paddleY: int) -> next: Game
+  speed = quicken(within(abs(ball.vx), 320, 720))
+  zone = within((ball.y + 1000 - paddleY) / 1000, 0, 7)
+  struck =
+    side match
+      case Player: {ball with x: 3000, vx: speed, vy: deflect(zone)}
+      case Rival: {ball with x: 67000, vx: -speed, vy: deflect(zone)}
+  next = {game with
+    ball: struck,
+    rally: game.rally + 1,
+    longest: max(game.longest, game.rally + 1),
+    seed: nextSeed(game.seed)
+  }
+
+flow moveBall(rules: Rules, game: Game) -> next: Game
+  old = game.ball
+  ball = {old with x: old.x + old.vx, y: bounceY(old.y, old.vy), vy: wallTurn(old.y, old.vy)}
+  atPlayer = old.x > 3000 and ball.x <= 3000 and touches(ball.y, game.playerY)
+  atRival = old.x < 67000 and ball.x >= 67000 and touches(ball.y, game.rivalY)
+  var picked = {game with ball: ball}
+  if atPlayer:
+    picked := returned(game, ball, Side.Player, game.playerY)
+  else if atRival:
+    picked := returned(game, ball, Side.Rival, game.rivalY)
+  else if ball.x <= 0:
+    picked := awardPoint(rules, game, Side.Rival)
+  else if ball.x >= 70000:
+    picked := awardPoint(rules, game, Side.Player)
+  next = picked
+
+  test a paddle returns the ball faster and at its own angle
+    rules = {level: Level.Normal, target: 5}
+    game = {newGame(1) with ball: {x: 3100, y: 14000, vx: -320, vy: 0}, playerY: 14000}
+    after = moveBall(rules, game)
+    expect after.ball == {x: 3000, y: 14000, vx: 340, vy: -300}
+    expect after.rally == 1
+
+  test a ball past the paddle scores
+    rules = {level: Level.Normal, target: 5}
+    missed = {newGame(1) with ball: {x: 3100, y: 30000, vx: -320, vy: 0}, playerY: 0}
+    flying = moveBall(rules, missed)
+    expect flying.ball.x == 2780
+    scored = moveBall(rules, {missed with ball: {x: 200, y: 30000, vx: -320, vy: 0}})
+    expect scored.score == [0, 1]
