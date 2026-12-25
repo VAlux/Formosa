@@ -22,7 +22,7 @@ end
 for _, theme in ipairs({ "light", "dark" }) do
   vim.o.background = theme
   local flow = check_buffer("examples/flow.fz")
-  assert(flow["add:function"] and flow["add:function.call"] and flow["example 1:label"])
+  assert(flow["timesTwo:function"] and flow["timesTwo:function.call"] and flow["doubles a number:label"])
   check_buffer("examples/logic.fz")
   check_buffer("examples/mutable-sum.fz")
   check_buffer("examples/console-snake.fz")
