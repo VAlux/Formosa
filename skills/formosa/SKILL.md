@@ -6,7 +6,8 @@ description: Write, modify, debug, test, and verify Formosa language programs an
 # Write Formosa programs
 
 Work in UTF-8 `.fz` files. Start from the project's entry file and follow its imports. Edit the source, tests and
-input assets. Formosa generates the implementation and build artifacts under `.formosa/`.
+input assets. Formosa keeps block implementations and build artifacts under `.formosa/`.
+Don't edit files there. Supply block code with `formosa implement`.
 
 ## Choose the smallest implementation
 
@@ -14,7 +15,8 @@ input assets. Formosa generates the implementation and build artifacts under `.f
   [standard library](references/stdlib.md) before defining a new operation. Bundled functions and flow logic
   let you write and test useful programs without a model.
 - Use a **block** for a missing pure operation. Give it a typed signature, precise natural-language behavior
-  and distinguishing examples. A model implements the block at build time. Specify edge cases in the body too.
+  and distinguishing examples. Write its Go yourself with `formosa implement`, or let a
+  configured model generate it. Specify edge cases in the body too.
 - Isolate I/O in a thin flow such as `Main`. Import runtime **builtins** for supported effects. Use an **effect**
   for a custom generated action returning `unit`. Put testable decisions in pure helpers.
 - Read [language and tests](references/language.md) for declarations, structs, arrays, control flow,
@@ -71,8 +73,8 @@ Run commands from the project directory. Substitute the actual entry path for `m
    the reported actual and expected values. Keep the tests unless the requirement was wrong. Prefer this to crystallizing.
 5. `formosa build main.fz` builds the executable from bundled and cached blocks. It never calls a model and names
    any block that still needs an implementation.
-6. `formosa crystallize main.fz` has a configured model write missing blocks. Use it only when the user wants that. It builds the executable and can send source specifications and tests to the
-   configured provider. Check project permissions before building. In the Formosa compiler repository, run it only when
+6. `formosa crystallize main.fz` has a configured model write missing blocks. Use it only when the user wants that.
+   It builds the executable and can send source specifications and tests to the configured provider. Check project permissions before building. In the Formosa compiler repository, run it only when
    the user explicitly requests that exact command in the current turn. Respect the same boundary for builds
    through wrappers. Provider settings live in `.formosa/config.yaml` and can use `OPENAI_BASE_URL`,
    `OPENAI_MODEL` and `OPENAI_API_KEY`. Keep secrets out of prompts, tests and output.

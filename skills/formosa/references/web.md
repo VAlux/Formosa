@@ -85,7 +85,7 @@ trusted raw strings and `{{json item}}` for a declared JSON-compatible input. Do
 Choose escaping appropriate to the output context. These placeholders do not support array indexing.
 
 **Literal or generated content beside the binary.** Use `static asset` for exact text and `asset` for a
-model-generated file. Use a zero-argument loader with `@content-type text/html`, `text/css` or
+file described in prose. Supply an `asset` file with `formosa implement main.fz page=page.html`, or let a model generate it. Use a zero-argument loader with `@content-type text/html`, `text/css` or
 `text/javascript`. The optional `@path` is a relative directory without `..` segments. Deploy the written
 files with the binary. A missing file is fatal at runtime. Return the loader's string through an HTTP route.
 

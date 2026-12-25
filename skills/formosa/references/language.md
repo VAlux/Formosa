@@ -96,6 +96,26 @@ flow Main(name: string) -> label: string
 - A build starts at `Main`. A block mentioned only in tests may remain fluid. Editing a description,
   signature, test or referenced struct can invalidate a cached implementation. Recheck dependencies after edits.
 
+### Implement a block
+
+Run `formosa implement main.fz --json` for the exact Go signature, struct types, allowed imports and tests of each block
+that needs code. For a block `twice(n: int) -> int`, save this as `twice.go`.
+
+```go
+func twice(n int32) int32 {
+	return n * 2
+}
+```
+
+Store it with `formosa implement main.fz twice=twice.go`. Pass several `NAME=FILE` pairs to store more at once. Blocks that
+pass are stored even if others fail, so submit only the failures again.
+
+- Keep one top-level function per file. Put helpers inside it, and don't declare types.
+- Import only the listed packages. Keep pure blocks free of I/O, clocks and other hidden state. Formosa doesn't check this.
+- The command compiles and runs the code, so submit only code you trust.
+- After a change to the description, signature, tests or struct types, the block is `stale`. The listing shows its
+  previous source. Review it against the new description before submitting it again. Undoing the change restores the old code.
+
 ## Expressions and repetition
 
 - Bind with `name = expression`. Assign the output label explicitly. A flow returning a bare type uses
@@ -161,7 +181,7 @@ See the [loop proof](verification.md) for a complete example.
 A flow infers the union of all callee effects, including nested calls and branches. An explicit
 `@effects` list must match that set exactly. A runtime `builtin` requires a backend implementation and
 declared effects. Import [existing capabilities](stdlib.md) by name from their module.
-For a new generated action, declare an `effect` with nonempty `@effects`, no return value and no tests.
+For a new custom action, declare an `effect` with nonempty `@effects`, no return value and no tests.
 Effectful flows may still return values. They cannot carry tests or contracts.
 
 ```fz
