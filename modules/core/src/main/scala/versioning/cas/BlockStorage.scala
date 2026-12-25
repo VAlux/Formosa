@@ -13,7 +13,8 @@ class BlockStorage(private val repository: CasRepository, backend: LanguageBacke
       block: Block,
       structs: List[StructDef] = Nil,
       report: Option[CrystallizationBlockReport] = None,
-      proofContext: Option[ProofContext] = None
+      proofContext: Option[ProofContext] = None,
+      origin: BlockOrigin = BlockOrigin.Generated
   ): StoredBlock =
     val metadata = BlockVersionMetadata(
       toolchain = ToolchainMetadata.System,
@@ -36,7 +37,7 @@ class BlockStorage(private val repository: CasRepository, backend: LanguageBacke
       require(backend.lower(ir) == block.artifact.copy(implementation = None))
       context.evidence(ir, defHash)
     }
-    val snapshot = Snapshot(block, metadata, defHash, proof)
+    val snapshot = Snapshot(block, metadata, defHash, proof, origin)
     val versionRef = repository.commit(backendId = backend.id.value, blockId = block.definition.name, snapshot = snapshot)
     StoredBlock(block, versionRef)
 
@@ -46,6 +47,12 @@ class BlockStorage(private val repository: CasRepository, backend: LanguageBacke
 
   def references(blockId: String): (Option[String], Option[String]) =
     repository.references(backend.id.value, blockId)
+
+  /** The pin a build of this definition would use, or the latest one if none matches. */
+  def references(block: BlockDef, structs: List[StructDef]): (Option[String], Option[String]) =
+    repository.references(backend.id.value, block.name, Some(BlockDigests.defDigest(block, structs, backend)))
+
+  def latestSource(blockId: String): Option[String] = repository.latestSource(backend.id.value, blockId)
 
   def inspectArtifact(block: BlockDef, structs: List[StructDef] = Nil): Inspection[Block] =
     repository.inspectArtifact(backend.id.value, block, BlockDigests.defDigest(block, structs, backend))
@@ -64,7 +71,8 @@ class BlockStorage(private val repository: CasRepository, backend: LanguageBacke
         case Some(ir) => Inspection.Matching(ir)
         case None     => Inspection.Corrupt("Missing implementation IR")
     }
-    BlockEvidence(record, Some(record.state))
+    val origin = repository.origin(backend.id.value, block.name, BlockDigests.defDigest(block, structs, backend))
+    BlockEvidence(record, Some(record.state), origin)
 
   def inspectVerified(block: BlockDef, structs: List[StructDef], context: ProofContext): Inspection[Block] =
     lazy val hash = BlockDigests.defDigest(block, structs, backend)

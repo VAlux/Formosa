@@ -225,6 +225,24 @@ IR lowering, Go compilation and the runtime remain trusted.
 - The ordinary artifact digest excludes contracts. Go uses the transitive port and test-literal struct dependencies for prompts, validation and cache keys. Ambiguous literals keep all candidates. Unresolved dependencies keep the full environment. Linking retains all program types. The backend lock can also pin a separate proof digest under the artifact shard's `proofs/<digest>.json`. This record binds the canonical IR, contract, block definition, artifact reference, semantics and IR versions, verifier configuration (including Z3 executable fingerprint and timeout), and harness success. Format 2 binds only the block’s own contract for call-free scalar IR. Cache inspection accepts only the current definition digest and proof format.
 - Verified builds bypass bundled blocks and ordinary cache entries for contracted targets. Cache hits require the exact current evidence, a successful type check and identical regenerated backend files. Standalone flow verification also replays matching IR proofs with Z3 before removing assumptions. Missing, corrupt or stale evidence leaves the block assumed. No provider or Go tool runs during replay. The trust boundary includes lowering, Go compilation and runtime behavior.
 
+## Supplied implementations
+
+`formosa implement file.fz [NAME=FILE...] [--verified] [--timeout seconds] [--json]` fills the same slots as
+`crystallize` with code written by the caller. It never loads provider settings, calls a model or edits source.
+
+- Without files it lists reachable blocks (all blocks in a library without `Main`) that a build could not link, with the
+  Go signature, types, imports, tests and any previous source. With files it checks each block alone, stores the ones that
+  pass and exits 1 if any fail.
+- `LanguageBackend.implementer` opts in. Core's `BlockImplementations` selects blocks, runs proofs and stores results.
+  `GoBlockValidator` is the one compile-and-test check for generated and supplied Go. It also binds the exact signature
+  and stops tests after 60 seconds.
+- A Go file holds one top-level function and may import only `GoGenerationPrompt.Imports`, the list offered to models.
+  Asset files are raw content. With `--verified` files hold scalar IR and take the V2 proof path.
+- Supplied and generated blocks share the store, definition digest and lookup, so they go stale for the same changes and
+  `crystallize` can regenerate a changed one. The pin's `origin` is only a label for reports and exports.
+- `lock.json` keeps replaced entries under `previous`, keyed by definition digest. Commits hold `.formosa/store.lock`.
+- Supplied Go is trusted input and never discharges a proof. Only replayed IR is `PROVEN`.
+
 ## Induction and explicit proofs (V3)
 
 - Pure flows with `@ensures` can declare a single integer `@decreases` measure for direct self-recursion outside `Main`. Core proves nonnegativity on entry, each call precondition, and a strict decrease to a nonnegative value before applying the induction hypothesis. Mutual recursion and forward calls remain unsupported. Ordinary execution does not enforce annotations or guarantee stack space.
@@ -294,4 +312,4 @@ The most useful mental shortcuts for agents working here are:
 - If a change affects execution semantics, inspect both `FlowNormalizer.scala` and the selected backend linker/generator path, not just the parser.
 - If a change affects generation behavior, check prompt construction, prompt interpolation, crystallization middleware, cache digests, and stdlib bundling.
 - If a change affects builtins or effects, inspect the backend runtime library, linker integration, and `.fz` parsing.
-- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `snapshot`, `impact`, `verify`, `report`, `export`, `test`, `build`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.
+- If a change affects developer-facing behavior, remember the CLI surface is `parse`, `snapshot`, `impact`, `verify`, `report`, `export`, `test`, `build`, `implement`, `crystallize`, `run`, `install-skill`, and `bundle-stdlib`.

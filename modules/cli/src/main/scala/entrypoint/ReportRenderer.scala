@@ -20,7 +20,7 @@ object ReportRenderer:
       lines += ""
       lines += f"  ${c.status.toString.toUpperCase(Locale.ROOT)}%-14s${c.signature}"
       def detail(line: String): Unit = lines += s"                $line"
-      if report.exported.nonEmpty then detail(s"Implementation: ${c.origin}")
+      if report.exported.nonEmpty || c.origin == "supplied" then detail(s"Implementation: ${c.origin}")
       if c.status == GuaranteeStatus.Trusted then detail(s"Trusted ${c.origin} implementation")
       if c.effects.nonEmpty then detail(s"Effects: ${c.effects.mkString(", ")}")
       if c.dependencies.nonEmpty then detail(s"Dependencies: ${c.dependencies.mkString(", ")}")

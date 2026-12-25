@@ -13,6 +13,7 @@ class CLISuite extends munit.FunSuite:
         runFile = RunFileCliContext((_, _) => fail("run should not be invoked")),
         crystallize = CrystallizeCliContext((_, _) => fail("crystallize should not be invoked")),
         build = _ => fail("build should not be invoked"),
+        implement = _ => fail("implement should not be invoked"),
         snapshot = (_, _) => fail("snapshot should not be invoked"),
         impact = _ => fail("impact should not be invoked"),
         report = ReportCliContext(_ => fail("report should not be invoked")),

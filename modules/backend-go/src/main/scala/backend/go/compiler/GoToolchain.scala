@@ -5,6 +5,8 @@ import shared.CompositeProcessLogger
 
 import java.io.IOException
 import java.nio.file.{Files, Path}
+import scala.concurrent.duration.FiniteDuration
+import scala.concurrent.{Await, ExecutionContext, Future, TimeoutException, blocking}
 import scala.jdk.CollectionConverters.*
 import scala.sys.process.*
 import scala.util.Try
@@ -38,6 +40,12 @@ object GoToolchain:
     compileAndRun(List("block.go" -> blockSource, "harness.go" -> harness), goPath)
 
   def compileAndRun(sources: List[(String, String)], goPath: String): CompileResult =
+    compileAndRun(sources, goPath, None)
+
+  /** Stops the program, but not the compiler, once the limit has passed. */
+  def compileAndRun(
+      sources: List[(String, String)], goPath: String, limit: Option[FiniteDuration]
+  ): CompileResult =
     val tmpDir = Files.createTempDirectory("formosa_go_")
     val binFile = tmpDir.resolve("harness_bin")
     try
@@ -48,11 +56,20 @@ object GoToolchain:
         Files.writeString(path, source)
       }
       build(tmpDir, binFile, goPath) match
-        case result if !result.success => result
+        case result if !result.success => result.copy(started = false)
         case _ =>
           val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
-          val runExit = Process(Seq(binFile.toString)).!(logger)
-          CompileResult(runExit, stdout.toString.trim, stderr.toString.trim)
+          val process = Process(Seq(binFile.toString)).run(logger)
+          val exit = limit match
+            case None => Some(process.exitValue())
+            case Some(time) =>
+              try Some(Await.result(Future(blocking(process.exitValue()))(using ExecutionContext.global), time))
+              catch
+                case _: TimeoutException =>
+                  process.destroy()
+                  None
+          CompileResult(
+            exit.getOrElse(124), stdout.toString.trim, stderr.toString.trim, timedOut = exit.isEmpty)
     finally deleteRecursively(tmpDir)
 
   def build(buildDir: Path, outputBinary: Path, goPath: String = DefaultGoPath): CompileResult =
@@ -78,6 +95,22 @@ object GoToolchain:
         try Process(Seq(gofmt, sourceFile.toString), None, env*).!(logger)
         catch
           case _: IOException => return unavailable(gofmt)
+      CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
+    finally deleteRecursively(tmpDir)
+
+  /** Lists the imports of one file, one per line. */
+  def imports(source: String, goPath: String = DefaultGoPath): CompileResult =
+    val tmpDir = Files.createTempDirectory("formosa_imports_")
+    try
+      writeModule(tmpDir)
+      Files.writeString(tmpDir.resolve("block.go"), source)
+      val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
+      val (go, env) = tool(goPath, DefaultGoPath)
+      val command = Seq(go, "list", "-e", "-f", "{{join .Imports \"\\n\"}}", "block.go")
+      val exitCode =
+        try Process(command, tmpDir.toFile, env*).!(logger)
+        catch
+          case _: IOException => return unavailable(go)
       CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
     finally deleteRecursively(tmpDir)
 
@@ -129,5 +162,8 @@ object GoToolchain:
         .reverse
         .foreach(filePath => Try(Files.deleteIfExists(filePath)))
 
-  final case class CompileResult(exitCode: Int, stdout: String, stderr: String):
+  /** `started` is false if the program never ran because it did not compile. */
+  final case class CompileResult(
+      exitCode: Int, stdout: String, stderr: String, started: Boolean = true, timedOut: Boolean = false
+  ):
     def success: Boolean = exitCode == 0

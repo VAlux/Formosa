@@ -112,7 +112,8 @@ object Crystalliser:
               DiagnosticReport.one(
                 Diagnostic(
                   DiagnosticDomain.compiling,
-                  s"Block '${blockDef.name}' has no stored implementation. 'formosa crystallize' can generate it",
+                  s"Block '${blockDef.name}' has no stored implementation. Supply one with 'formosa implement' or " +
+                    "generate it with 'formosa crystallize'",
                   sources.blocks.get(blockDef.name)
                 )
               )

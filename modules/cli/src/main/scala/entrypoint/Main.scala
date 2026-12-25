@@ -51,6 +51,8 @@ object Main:
         val json = ReportRenderer.value(report)
         if args.exists(a => a == "--export" || a.startsWith("--export=")) then json("schemaVersion") = 2
         println(json.render())
+      else if args.headOption.contains("implement") && args.contains("--json") then
+        println(ImplementRenderer.error(errors))
       else Console.err.println(DiagnosticRenderer.render(errors))
       ExitCode.ERROR
 
@@ -84,6 +86,15 @@ object Main:
             formosaBaseDir = baseDir
           )
           crystallize(offline, path, generate = false),
+        implement = options =>
+          // Keep progress messages out of the JSON on standard output.
+          val result =
+            if options.json then Console.withOut(Console.err)(ImplementCommands.run(baseDir, options))
+            else ImplementCommands.run(baseDir, options)
+          result.map { response =>
+            println(if options.json then ImplementRenderer.json(response) else ImplementRenderer.text(response))
+            if !response.success then exit = ExitCode.ERROR
+          },
         parse = ParseCliContext { path =>
           Logger.setLevel(loadSettings().logLevel)
           parse(path)

@@ -35,6 +35,7 @@ trait BackendStdlib:
 trait LanguageBackend:
   def id: BackendId
   def policyExporter: Option[PolicyExporter] = None
+  def implementer: Option[BlockImplementer] = None
   /** Backends opt in only when generation and validation use the same restricted environment. */
   def generationStructs(block: BlockDef, structs: List[StructDef]): List[StructDef] = structs
   def blockSignaturePayload(blockDef: BlockDef, structs: List[StructDef] = Nil): String

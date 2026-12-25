@@ -146,6 +146,44 @@ Check the syntax and types without calling a model.
 formosa parse double.fz
 ```
 
+### Write the code yourself
+
+You or a coding agent can implement the block without a model. List what is needed first.
+
+```sh
+formosa implement double.fz
+```
+
+The list shows the Go signature, `func twice(n int32) int32`. Save this as `twice.go`.
+
+```go
+func twice(n int32) int32 {
+	return n * 2
+}
+```
+
+Formosa compiles the file, runs both examples and stores the result. Then build as before.
+
+```sh
+formosa implement double.fz twice=twice.go
+formosa build double.fz
+formosa run double.fz 21
+```
+
+A Go file holds one function. Put helpers inside it. For an `asset` block, supply the HTML, CSS or JavaScript file. Add
+`--json` for output that an agent can read. **Checking a block runs its code, so only submit code you trust.**
+
+Changing the block's description, signature, tests or types makes its code stale. Submit a new file or use `crystallize`
+to have a model write one. Undoing the change brings the earlier code back.
+
+To share stored code through Git, commit the block store and ignore the rest of `.formosa/`.
+
+```gitignore
+.formosa/*
+!.formosa/backends/
+.formosa/backends/*/history/
+```
+
 ### Connect a model
 
 Formosa creates `.formosa/config.yaml` on first use. It defaults to a local OpenAI-compatible server at `http://localhost:11434/v1`. Set `OPENAI_MODEL` to a model your server provides.
@@ -431,7 +469,7 @@ unchecked callable does not fail this check. The report retains all results when
 |---|---|
 | `program` | The supplied source path, or an empty string if argument parsing failed. |
 | `summary` | The `reachable` count and counts keyed by lowercase status. |
-| `callables` | `Main` first, then names in sorted order. Each entry includes its signature, source, effects, dependencies, origin, status, assumptions, properties, proof and tests. |
+| `callables` | `Main` first, then names in sorted order. Each entry includes its signature, source, effects, dependencies, origin, status, assumptions, properties, proof and tests. Code stored with `formosa implement` has origin `supplied`. |
 | `trustedInfrastructure` | Components outside the proof. |
 | `diagnostics` | Errors with their domain, message, source and details. |
 | `requirements` | One entry per requested name, with `satisfied` and a failure `reason` when applicable. |
@@ -477,6 +515,8 @@ Formosa checks the types, asks Z3 to prove every postcondition under the precond
 Each contracted block needs at least one `@ensures` and a pure signature using only `int`, `long` and `bool`. An inconclusive proof or exhausted retries stop that block from being built. Use `--verified --timeout 30` to allow 30 seconds per solver query and use the same `--timeout 30` when verifying the flow. Blocks without contracts, assets and effects keep their usual generation paths. Omitting `--verified` preserves ordinary generation and cache behavior.
 
 With matching evidence, the second command reports `Reverified block IR: clamp.` and zero block assumptions. A missing or stale record leaves the assumption visible. Edits to the block’s own contract, a different Z3 executable or a different solver timeout can invalidate evidence. **The proof covers the IR.** Go lowering, compilation and the runtime remain trusted. The report makes no claim about a previously built binary.
+
+To write the IR yourself, put it in a file and run `formosa implement program.fz clamp=clamp.ir --verified`.
 
 ## Language at a glance
 

@@ -4,12 +4,14 @@ import lang.*
 import lang.model.{AssetReferences, BlockKind}
 import lang.model.flow.OrderedFlow
 import lang.verification.GuaranteeStatus.*
+import versioning.cas.BlockOrigin
 import lang.verification.ProgramVerifier.{Attempt, Session}
 
 /** The current verified record includes a generation harness result. A test receipt alone cannot supply an IR. */
 final case class BlockEvidence(
     implementation: Inspection[BlockImplementation] = Inspection.Missing("No implementation proof"),
-    harness: Option[EvidenceState] = None
+    harness: Option[EvidenceState] = None,
+    origin: Option[BlockOrigin] = None
 )
 
 object GuaranteeReporter:
@@ -66,8 +68,10 @@ object GuaranteeReporter:
         val contract = session.contract(name, block.contract)
         val evidence =
           if replaced.contains(name) then BlockEvidence(Inspection.Missing(missing))
-          else if block.kind == BlockKind.Function then inspect(block)
-          else BlockEvidence()
+          else block.kind match
+            case BlockKind.Function             => inspect(block)
+            case BlockKind.Asset(_, _)          => BlockEvidence(origin = inspect(block).origin)
+            case BlockKind.StaticAsset(_, _, _) => BlockEvidence()
         val record = evidence.implementation.flatMap { ir =>
           if ir.block == block then Inspection.Matching(ir)
           else Inspection.Stale("Implementation belongs to a different block definition")
@@ -93,7 +97,9 @@ object GuaranteeReporter:
           program.sources.callable(name),
           block.effectiveEffects.toList.sorted,
           deps.sorted,
-          if replaced.contains(name) then "replacement" else if replay.isDefined then "verifiedIR" else origin,
+          if replaced.contains(name) then "replacement" else if replay.isDefined then "verifiedIR"
+          else if evidence.origin.contains(BlockOrigin.Supplied) then BlockOrigin.Supplied.id
+          else origin,
           status,
           Nil,
           properties(block.contract, attempts.flatMap(_.properties).distinct, status),
