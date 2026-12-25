@@ -1,6 +1,7 @@
 package lang.model.flow
 
 import lang.SourceRef
+import lang.model.FormosaType
 import lang.model.flow.Flow.FlowBinding
 
 /** Ordered source-level flow statement. */
@@ -24,6 +25,19 @@ object FlowStmt:
   /** Statement `while`. Each iteration replaces `names` with the values of `body`. */
   final case class Repeat(names: List[String], cond: FlowExpr, body: FlowBlock) extends FlowStmt
 
+  /** Statement `for`. Runs `body` with `name` bound to each integer from `low` up to, but not including, `high`. The
+    * bounds are evaluated once. Type resolution records the type of the bounds in `tpe`.
+    */
+  final case class For(
+      name: String,
+      low: FlowExpr,
+      high: FlowExpr,
+      names: List[String],
+      body: FlowBlock,
+      source: Option[SourceRef] = None,
+      tpe: Option[FormosaType] = None
+  ) extends FlowStmt
+
   /** Expressions evaluated directly by `stmt` and by the statements nested in it, in source order. */
   def expressions(stmt: FlowStmt): List[FlowExpr] =
     def block(b: FlowBlock): List[FlowExpr] = b.statements.flatMap(expressions) ++ b.values
@@ -33,6 +47,7 @@ object FlowStmt:
       case Assign(_, expr, _)          => List(expr)
       case Branch(_, cond, yes, no)    => cond :: (block(yes) ++ block(no))
       case Repeat(_, cond, body)       => cond :: block(body)
+      case For(_, low, high, _, body, _, _) => low :: high :: block(body)
 
   def render(stmt: FlowStmt, indent: String, expr: FlowExpr => String): String =
     def block(b: FlowBlock): String = b.statements.map(s => "\n" + render(s, indent + "  ", expr)).mkString
@@ -44,3 +59,5 @@ object FlowStmt:
         val other = if no.statements.isEmpty then "" else s"\n${indent}else:${block(no)}"
         s"${indent}if ${expr(cond)}:${block(yes)}$other"
       case Repeat(_, cond, body) => s"${indent}while ${expr(cond)}:${block(body)}"
+      case For(name, low, high, _, body, _, _) =>
+        s"${indent}for $name in ${expr(low)}..${expr(high)}:${block(body)}"

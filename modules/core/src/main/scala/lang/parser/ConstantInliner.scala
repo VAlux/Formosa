@@ -51,6 +51,9 @@ private[parser] final class ConstantInliner(constants: Map[String, FlowLiteral])
       FlowStmt.Branch(names, expr(cond, bound), block(yes, bound), block(no, bound)) -> bound
     case FlowStmt.Repeat(names, cond, body) =>
       FlowStmt.Repeat(names, expr(cond, bound), block(body, bound)) -> bound
+    case loop: FlowStmt.For =>
+      val (low, high) = (expr(loop.low, bound), expr(loop.high, bound))
+      loop.copy(low = low, high = high, body = block(loop.body, bound + loop.name)) -> bound
 
   private def block(value: FlowBlock, bound: Bound): FlowBlock =
     val (stmts, scope) = statements(value.statements, bound)

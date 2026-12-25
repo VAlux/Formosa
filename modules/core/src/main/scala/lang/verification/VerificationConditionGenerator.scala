@@ -338,7 +338,7 @@ private[verification] final class VerificationConditionGenerator(
             val local = statements(block.statements, env, stack)
             block.values.map(atom(_, local))
           env ++ names.zip(fork(test, results(yes), results(no)))
-        case (_, _: OrderedStmt.Repeat) => unsupported(target.name, "while loops, use an annotated loop")
+        case (_, _: OrderedStmt.Repeat) => unsupported(target.name, "'while' and 'for' loops, use an annotated 'loop'")
         case (env, OrderedStmt.Discard(rhs)) =>
           value(rhs, env, stack)
           env

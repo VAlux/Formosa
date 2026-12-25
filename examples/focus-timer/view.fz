@@ -146,10 +146,8 @@ flow fullFrame(plan: Plan, t: Timer, size: TerminalSize, today: int, saved: bool
   top := top + centered(cols, phaseTitleWidth(t.phase), title)
   top := top + centered(cols, 6, if t.paused then paint("252", "paused") else "      ")
   var clock = ""
-  var row = 0
-  while row < 5:
+  for row in 0..5:
     clock := clock + centered(cols, clockWidth(seconds), paint(color, clockRow(seconds, row)))
-    row := row + 1
   progress = centered(cols, 42, bar(color, barFill(phaseMs(plan, t.phase), t.remainingMs, 42), 42))
   sessions = centered(cols, 10, dots(color, filledDots(t)))
   todayWidth = if saved then 16 + numberWidth(today) else 29

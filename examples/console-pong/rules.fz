@@ -161,12 +161,10 @@ flow noise(seed: int, spread: int) -> value: int
 
 flow noiseStaysInside(spread: int, draws: int) -> inside: bool
   var seed = 7
-  var i = 0
   var ok = true
-  while i < draws:
+  for _ in 0..draws:
     seed := nextSeed(seed)
     ok := ok and between(noise(seed, spread), -spread, spread)
-    i := i + 1
   inside = ok
 
   test a thousand draws

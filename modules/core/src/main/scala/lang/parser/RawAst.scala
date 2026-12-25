@@ -51,13 +51,20 @@ private[lang] object RawFlowStmt:
   final case class Let(result: String, expr: RawFlowExpr) extends RawFlowStmt
   final case class Discard(expr: RawFlowExpr) extends RawFlowStmt
   final case class If(cond: RawFlowExpr, yes: List[RawFlowStmt], no: List[RawFlowStmt]) extends RawFlowStmt
+  final case class For(
+      name: String,
+      low: RawFlowExpr,
+      high: RawFlowExpr,
+      body: List[RawFlowStmt],
+      source: Option[SourceRef]
+  ) extends RawFlowStmt
 
 /** Sequence of [[RawFlowStmt]] terminated by a result expression. Mirrors `do:`/loop-body shapes. */
 private[lang] case class RawFlowRegion(statements: List[RawFlowStmt], result: RawFlowExpr)
 
 private[lang] case class RawMatchArm(pattern: FlowLiteral, body: RawFlowExpr)
 
-/** Surface (pre-desugar) form of a flow statement. Captures sugared constructs (`var`, `while`, reassignment with
+/** Surface (pre-desugar) form of a flow statement. Captures sugared constructs (`var`, `while`, `for`, reassignment with
   * `:=`) before they are normalized into [[RawFlowStmt]].
   */
 private[lang] sealed trait RawFlowSurfaceStmt
@@ -73,6 +80,13 @@ private[lang] object RawFlowSurfaceStmt:
   final case class If(cond: RawFlowExpr, yes: List[RawFlowSurfaceStmt], no: List[RawFlowSurfaceStmt])
       extends RawFlowSurfaceStmt
   final case class While(cond: RawFlowExpr, body: List[RawFlowSurfaceStmt]) extends RawFlowSurfaceStmt
+  final case class For(
+      name: String,
+      low: RawFlowExpr,
+      high: RawFlowExpr,
+      body: List[RawFlowSurfaceStmt],
+      source: Option[SourceRef]
+  ) extends RawFlowSurfaceStmt
 
 /** Pre-validation asset directive description. `content` is populated by [[lang.ImportResolver]] once the asset file
   * has been read.

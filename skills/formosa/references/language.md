@@ -110,7 +110,7 @@ flow Main(name: string) -> label: string
   Use existing fields and literal in-bounds indices. These are build-time prompt substitutions that can use
   example values. Use `\${name}` for a literal marker. Build runtime strings in a flow with `f"..."` or `+`.
 - A named test can bind setup values and have multiple assertions at the top level of the test body.
-  Test bodies can use `var`, `:=`, `while` and `if`. Each `expect` sees the current values.
+  Test bodies can use `var`, `:=`, `while`, `for` and `if`. Each `expect` sees the current values.
   Write any Boolean expression after `expect`. A single comparison such as `expect f(x) == 3` also reports
   both values when it fails, and can compare structs and arrays with `==`.
 - Block tests may call **only the enclosing block**, even in setup. Pure flow tests may call pure helpers.
@@ -194,6 +194,23 @@ flow Main(n: int) -> total: int
   while remaining > 0:
     acc := acc + remaining
     remaining := remaining - 1
+  total = acc
+
+  test sums through n
+    expect Main(4) == 10
+    expect Main(0) == 0
+```
+
+Use `for x in low..high:` to count. It covers `low` up to, but not including, `high`, so write `1..n + 1` to include `n`.
+Bounds are `int` or `long` and are evaluated once. The loop variable can't be updated and ends with the loop.
+Use `_` when the body doesn't need it. `for` has no step, and it can't go through an array directly. Like `while`,
+it can't be proven.
+
+```fz
+flow Main(n: int) -> total: int
+  var acc = 0
+  for x in 1..n + 1:
+    acc := acc + x
   total = acc
 
   test sums through n

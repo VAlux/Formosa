@@ -226,6 +226,29 @@ object FlowNormalizer:
           val loopEnv = currentEnv ++ names.zip(updated)
           val (test, condAtom) = normalizeAtom(cond, loopEnv)
           (stmts :+ OrderedStmt.Repeat(bindings, test, condAtom, normalizeBlock(body, loopEnv)), loopEnv)
+        case ((stmts, currentEnv), FlowStmt.For(name, low, high, names, body, _, tpe)) =>
+          def bound(expr: FlowExpr): (List[OrderedStmt], OrderedAtom) = normalizeAtom(expr, currentEnv) match
+            // Block tests keep literals as written.
+            case (prefix, OrderedAtom.Literal(v)) =>
+              prefix -> OrderedAtom.Literal(tpe.flatMap(FlowOperator.widen(v, _)).getOrElse(v))
+            case (prefix, atom) =>
+              val temp = freshTemp()
+              (prefix :+ OrderedStmt.Let(OrderedBinding(temp, OrderedValue.Atom(atom)))) -> OrderedAtom.Var(temp)
+          val (lowStmts, first) = bound(low)
+          val (highStmts, end) = bound(high)
+          val updated = names.map(reserveScopedName)
+          val counter = if name == "_" then freshTemp() else reserveScopedName(name)
+          val bindings = names.zip(updated).map { (name, target) =>
+            OrderedLoopBinding(target, OrderedAtom.Var(currentEnv.getOrElse(name, name)))
+          } :+ OrderedLoopBinding(counter, first)
+          val nextEnv = currentEnv ++ names.zip(updated)
+          val iteration = normalizeBlock(body, if name == "_" then nextEnv else nextEnv + (name -> counter))
+          val one = if tpe.contains(FormosaType.Int64) then FlowLiteral.Int64(1) else FlowLiteral.Int32(1)
+          // The counter stays below the upper bound before this step, so it can't overflow.
+          val step = OrderedAtom.Binary(FlowOperator.Add, OrderedAtom.Var(counter), OrderedAtom.Literal(one))
+          val test = OrderedAtom.Binary(FlowOperator.Lt, OrderedAtom.Var(counter), end)
+          val repeat = OrderedStmt.Repeat(bindings, Nil, test, iteration.copy(values = iteration.values :+ step))
+          (stmts ++ lowStmts ++ highStmts :+ repeat, nextEnv)
         case ((stmts, currentEnv), FlowStmt.Discard(expr)) =>
           val (valueStmts, value) = normalizeValue(expr, currentEnv)
           (stmts ++ valueStmts :+ OrderedStmt.Discard(value), currentEnv)

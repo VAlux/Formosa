@@ -137,11 +137,16 @@ descriptions keep their own rules: `{` is text in a string, and `${name}` is a p
 change. `EnumResolver` checks field names and types and records the struct. `FlowNormalizer` lowers the update to a full
 struct value. Block tests can use updates too.
 
-`if condition:` with optional `else if` and `else:` is a statement, and so is `while`. Flow lowering turns them into `Branch`
-and `Repeat` statements that list the outer `var` names they update, so nested updates reach the code after the block. Plain
+`if condition:` with optional `else if` and `else:` is a statement, and so are `while` and `for`. Flow lowering turns them into
+`Branch`, `Repeat` and `For` statements that list the outer `var` names they update, so nested updates reach the code after the block. Plain
 bindings end with their block. Variables keep the type of their first value, except that a literal takes the output type when
-the variable is the output. Branches can be verified. `while` can't, so use an annotated `loop` for proofs. `do:` and
-`loop` bodies accept statement `if` without variable updates. Expressions continue across lines inside any brackets.
+the variable is the output. Branches can be verified. `while` and `for` can't, so use an annotated `loop` for proofs. `do:` and
+`loop` bodies accept statement `if` and `for` without variable updates. Expressions continue across lines inside any brackets.
+
+`for x in low..high:` runs its body for each `int` or `long` from `low` up to, but not including, `high`. It doesn't run when
+`low >= high`. Bounds are evaluated once, before the first iteration. `x` can't be updated and ends with the loop. Use `_` when
+the body doesn't need the number. `EnumResolver` checks the bounds and records their type. `FlowNormalizer` lowers the loop to
+`OrderedStmt.Repeat` with a counter, so later stages have no separate case for it. Ranges exist only in this header.
 
 Use enums in ordinary flow ports, locals, tests and struct fields. Keep them out of `Main` ports,
 blocks, builtins, assets and derived codecs, including through aggregates. Decode external values

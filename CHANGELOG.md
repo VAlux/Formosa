@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Count through whole numbers with `for x in 0..10:`. The upper bound is excluded, and both bounds are `int` or `long`
+- Accept `_ = call()` inside `while` and `if` in test bodies
+
 ## v0.0.1.5 — 2026-12-25
 
 - Join strings with `+`, and put values into text with `f"{won} won of {played}"`. Braces accept any expression that gives a

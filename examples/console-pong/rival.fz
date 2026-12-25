@@ -136,12 +136,10 @@ flow playOut(rules: Rules, seed: int) -> game: Game
     expect playOut(rules, 42) == playOut(rules, 42)
 
 flow finishedMatches(level: Level, matches: int) -> finished: int
-  var seed = 1
   var count = 0
-  while seed <= matches:
+  for seed in 1..matches + 1:
     if playOut({level: level, target: 5}, seed).phase == Phase.Over:
       count := count + 1
-    seed := seed + 1
   finished = count
 
   test matches finish on every level

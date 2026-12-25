@@ -8,7 +8,7 @@ import lang.model.flow.{Flow, FlowBlock, FlowExpr, FlowLiteral, FlowStmt}
   *
   * Two transformations happen here:
   *   - Call sites receive a stable [[CallId]] derived from the flow name and the source-order index of the call.
-  *   - Sugared surface statements (`var`, `:=`, `while`) and `if` are lowered into statements that name the variables they update.
+  *   - Sugared surface statements (`var`, `:=`, `while`, `for`) and `if` are lowered into statements that name the variables they update.
   *
   * Lowering is per-flow; nothing depends on other flows or on the program builder.
   */
@@ -29,6 +29,7 @@ private[parser] object FlowLowering:
   /** Encapsulates the per-flow lowering state (the running call-site index). */
   private final class Lowering(raw: RawFlow):
     private var nextCallIdx = 0
+    private var loopVars = Set.empty[String]
     private var inlineLines = Option.empty[SourceLines]
 
     private def sourceOf(at: SourceOffset): Option[lang.SourceRef] = inlineLines.flatMap(_.at(at))
@@ -54,6 +55,8 @@ private[parser] object FlowLowering:
       case RawFlowStmt.If(cond, yes, no) =>
         def block(statements: List[RawFlowStmt]) = FlowBlock(statements.map(lowerRegionStmt), Nil)
         FlowStmt.Branch(Nil, lowerExpr(cond), block(yes), block(no))
+      case RawFlowStmt.For(name, low, high, body, source) =>
+        FlowStmt.For(name, lowerExpr(low), lowerExpr(high), Nil, FlowBlock(body.map(lowerRegionStmt), Nil), source)
 
     private def lowerExpr(expr: RawFlowExpr): FlowExpr = expr match
       case RawFlowExpr.Var(name)      => FlowExpr.Var(name)
@@ -126,10 +129,10 @@ private[parser] object FlowLowering:
     // ───── sugar lowering ────────────────────────────────────────────────────
 
     /** Whether `stmt` cannot be lowered with [[lowerCoreBind]] alone — i.e. uses `var`, `:=`,
-      * `while` or a statement `if`. */
+      * `while`, `for` or a statement `if`. */
     private def isSugared(stmt: RawFlowSurfaceStmt): Boolean = stmt match
       case RawFlowSurfaceStmt.Bind(_, _, isMutableDecl, isReassign, _) => isMutableDecl || isReassign
-      case _: RawFlowSurfaceStmt.While | _: RawFlowSurfaceStmt.If => true
+      case _: RawFlowSurfaceStmt.While | _: RawFlowSurfaceStmt.For | _: RawFlowSurfaceStmt.If => true
 
     /** Lowers a flow body that contains sugared constructs into a single [[FlowExpr.Do]] region. */
     private def lowerSugaredBody(): List[FlowStmt] =
@@ -153,6 +156,8 @@ private[parser] object FlowLowering:
 
       statements.map {
         case RawFlowSurfaceStmt.Bind(result, expr, isMutableDecl, isReassign, source) =>
+          if isReassign && loopVars(result) && !visible.contains(result) then
+            throw FlowTypeError(s"'$result' is a loop variable and can't be updated", source)
           enforceMutationRules(result, isMutableDecl, isReassign, visible)
           val lowered = if result == "_" then lowerExprAsStatement(expr) else lowerExpr(expr)
           if isMutableDecl then visible = visible :+ result
@@ -162,6 +167,12 @@ private[parser] object FlowLowering:
         case RawFlowSurfaceStmt.While(cond, body) =>
           val names = updated(body)
           FlowStmt.Repeat(names, lowerExpr(cond), block(body, names))
+        case RawFlowSurfaceStmt.For(name, low, high, body, source) =>
+          if visible.contains(name) then
+            throw FlowTypeError(s"'$name' is already declared with 'var'. Use another name for the loop variable", source)
+          loopVars += name
+          val names = updated(body)
+          FlowStmt.For(name, lowerExpr(low), lowerExpr(high), names, block(body, names), source)
         case RawFlowSurfaceStmt.If(cond, yes, no) =>
           val names = updated(yes, no)
           FlowStmt.Branch(names, lowerExpr(cond), block(yes, names), block(no, names))
@@ -170,12 +181,14 @@ private[parser] object FlowLowering:
     private def assigned(stmt: RawFlowSurfaceStmt): List[String] = stmt match
       case bind: RawFlowSurfaceStmt.Bind         => if bind.isReassign then List(bind.result) else Nil
       case RawFlowSurfaceStmt.While(_, body)     => body.flatMap(assigned)
+      case loop: RawFlowSurfaceStmt.For          => loop.body.flatMap(assigned)
       case RawFlowSurfaceStmt.If(_, yes, no)     => (yes ++ no).flatMap(assigned)
 
     /** A plain binding ends with its block, so the output would silently miss the value. */
     private def rejectLostOutput(body: List[RawFlowSurfaceStmt]): Unit =
       body.foreach {
-        case RawFlowSurfaceStmt.Bind(name, _, false, false, source) if name == raw.output.name =>
+        case RawFlowSurfaceStmt.Bind(name, _, false, false, source)
+            if name != "_" && name == raw.output.name =>
           throw FlowTypeError(
             s"Declare '$name' with 'var' before this block and update it with ':='. A binding ends with its block",
             source

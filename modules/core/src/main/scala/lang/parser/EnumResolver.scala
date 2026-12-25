@@ -266,6 +266,17 @@ private[parser] final class EnumResolver(
       FlowStmt.Branch(names, expr(cond, env, Some(Bool))._1, block(yes, env), block(no, env)) -> env
     case FlowStmt.Repeat(names, cond, body) =>
       FlowStmt.Repeat(names, expr(cond, env, Some(Bool))._1, block(body, env)) -> env
+    case loop @ FlowStmt.For(name, start, end, _, body, source, _) =>
+      val ((low, from), (high, to)) = settle(expr(start, env), expr(end, env))
+      def invalid(message: String): Nothing = throw FlowTypeError(message, source)
+      (from ++ to).find(t => t != Int32 && t != Int64).foreach { t =>
+        invalid(s"A 'for' range needs int or long bounds, found ${t.render}")
+      }
+      for a <- from; b <- to if a != b do
+        invalid(s"Both bounds of a 'for' range must have the same type, found ${a.render} and ${b.render}${conversion(a, b)}")
+      val tpe = from.orElse(to)
+      val inner = if name == "_" then env else tpe.fold(env - name)(t => env.updated(name, t))
+      loop.copy(low = low, high = high, body = block(body, inner), tpe = tpe) -> env
     case FlowStmt.Let(FlowBinding(name, v)) =>
       val target = output.filter(_.name == name).map(_.tpe)
       val (body, tpe) = adapt(expr(v, env, target), target)

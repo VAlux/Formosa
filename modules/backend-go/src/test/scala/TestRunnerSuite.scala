@@ -458,6 +458,77 @@ class TestRunnerSuite extends munit.FunSuite:
     )
     unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
 
+  test("for counts through a range that excludes its upper bound"):
+    val file = writeTempProgram(
+      """flow digits(low: int, high: int) -> out: string
+        |  var text = ""
+        |  for x in low..high:
+        |    text := text + f"{x} "
+        |  out = text
+        |
+        |  test bounds
+        |    expect digits(0, 4) == "0 1 2 3 "
+        |    expect digits(-2, 1) == "-2 -1 0 "
+        |    expect digits(3, 3) == ""
+        |    expect digits(5, 2) == ""
+        |    expect digits(2147483645, 2147483647) == "2147483645 2147483646 "
+        |
+        |flow table(rows: int) -> out: string
+        |  var text = ""
+        |  for row in 1..rows + 1:
+        |    for column in 1..row + 1:
+        |      if row != 2:
+        |        text := text + f"{row * column},"
+        |    text := text + ";"
+        |  out = text
+        |
+        |  test nested loops
+        |    expect table(3) == "1,;;3,6,9,;"
+        |
+        |flow longSum(low: long, count: int) -> sum: long
+        |  var total = low
+        |  for x in 1..low:
+        |    total := total + x
+        |  for _ in 0..count:
+        |    total := total * 2
+        |  sum = total
+        |
+        |  test long bounds and an unnamed counter
+        |    expect longSum(4, 3) == 80
+        |
+        |flow shrinking(n: int) -> runs: int
+        |  var left = n
+        |  var count = 0
+        |  for x in 0..left:
+        |    left := left - 1
+        |    count := count + 1
+        |  runs = count * 10 + left
+        |
+        |  test the upper bound is evaluated once
+        |    expect shrinking(4) == 40
+        |
+        |flow inRegion(n: int) -> out: int
+        |  out = do:
+        |    for x in 0..n:
+        |      if x > 1:
+        |        _ = digits(0, x)
+        |    yield n
+        |
+        |  test regions and test bodies
+        |    var sum = 0
+        |    for x in 0..5:
+        |      sum := sum + x
+        |    expect sum == 10
+        |    for x in 5..7:
+        |      sum := sum + x
+        |    expect sum == 21
+        |    for unused in 0..2:
+        |      _ = inRegion(1)
+        |    expect inRegion(3) == 3
+        |""".stripMargin
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
   test("a wrong assertion after an update fails and shows the current value"):
     val file = writeTempProgram(
       """flow same(n: int) -> out: int

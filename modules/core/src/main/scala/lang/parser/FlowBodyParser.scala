@@ -8,7 +8,7 @@ import lang.parser.FlowExpressionGrammar.{inlineCaseLiteral, inlineFlowExpr, loo
 /** Indent-based reader that turns a flow's raw text body into a list of [[RawFlowSurfaceStmt]].
   *
   * The reader walks `lines` once. At each step it inspects the leading keyword (or assignment operator) to dispatch
-  * to a parser for a single statement — assignment, mutable declaration, reassignment, `while`, or a discarded
+  * to a parser for a single statement — assignment, mutable declaration, reassignment, `while`, `for`, or a discarded
   * call/match. Multi-line expressions (`do:`, `loop ... :`, `if ... then` without inline `else`, scrutinee `match`)
   * are delegated to dedicated helpers that consume their indented bodies before returning the index of the next
   * line at the outer indent.
@@ -276,6 +276,10 @@ private[parser] final class FlowBodyParser(
         val (expr, after) = parseYield(line, idx + 1)
         resultExpr = Some(expr)
         idx = after
+      else if isForStatement(line.content) then
+        val (stmt, after) = parseFor(line, idx + 1)
+        statements = statements :+ regionStatement(line)(stmt)
+        idx = after
       else if isIfStatement(line.content) then
         val (stmt, after) = parseIfStatement(line, line.content, idx + 1)
         statements = statements :+ regionStatement(line)(stmt)
@@ -300,6 +304,9 @@ private[parser] final class FlowBodyParser(
     val result = resultExpr.getOrElse(sys.error(missingResultError))
     while idx < lines.length && lines(idx).content.isEmpty do idx += 1
     (RawFlowRegion(statements, result), idx)
+
+  private def isForStatement(text: String): Boolean =
+    text.startsWith("for ") && (text.endsWith(":") || text.matches("(?s)for\\s+\\w+\\s+in\\s.*"))
 
   /** `if condition:` starts a statement. An `if` expression has a `then` outside brackets. */
   private def isIfStatement(text: String): Boolean =
@@ -342,6 +349,8 @@ private[parser] final class FlowBodyParser(
     case RawFlowSurfaceStmt.Bind(name, expr, false, false, _) => RawFlowStmt.Let(name, expr)
     case RawFlowSurfaceStmt.If(cond, yes, no) =>
       RawFlowStmt.If(cond, yes.map(regionStatement(line)), no.map(regionStatement(line)))
+    case RawFlowSurfaceStmt.For(name, low, high, body, source) =>
+      RawFlowStmt.For(name, low, high, body.map(regionStatement(line)), source)
     case _ => syntaxError(line, "'var', ':=' and 'while' cannot be used inside do: or loop")
 
   private def parseWhile(line: FlowLine, nextIdx: Int): (RawFlowSurfaceStmt.While, Int) =
@@ -353,6 +362,22 @@ private[parser] final class FlowBodyParser(
     val bodyStart = nextNonBlank(nextIdx, line.indent).getOrElse(sys.error(s"Flow '$name' has an empty while body"))
     val (body, after) = parseSurfaceStatements(bodyStart, lines(bodyStart).indent)
     (RawFlowSurfaceStmt.While(condExpr, body), after)
+
+  /** `for x in low..high:` counts from `low` up to, but not including, `high`. */
+  private def parseFor(line: FlowLine, nextIdx: Int): (RawFlowSurfaceStmt.For, Int) =
+    val text = line.content
+    if !text.endsWith(":") then syntaxError(line, "Expected ':' at the end of the 'for' line")
+    def malformed(): Nothing = syntaxError(line, "Expected a range of whole numbers, such as 'for x in 0..10:'")
+    val header = "(?s)for\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+in\\s+(?=\\S)".r.findPrefixMatchOf(text).getOrElse(malformed())
+    val dots = code(text).indexOf("..", header.end)
+    if dots < 0 then malformed()
+    val (low, high) = (text.substring(header.end, dots).trim, text.substring(dots + 2, text.length - 1).trim)
+    if low.isEmpty || high.isEmpty then malformed()
+    val bounds = (parseInlineFlowExpr(low, nextIdx - 1), parseInlineFlowExpr(high, nextIdx - 1))
+    val bodyStart = nextNonBlank(nextIdx, line.indent).getOrElse(syntaxError(line, "Expected an indented 'for' body"))
+    val (body, after) = parseSurfaceStatements(bodyStart, lines(bodyStart).indent)
+    nextNonBlank(after, line.indent).foreach { idx => syntaxError(lines(idx), "A 'for' statement cannot use 'yield'") }
+    (RawFlowSurfaceStmt.For(header.group(1), bounds._1, bounds._2, body, sourceAt(nextIdx - 1)), after)
 
   // ───── statement parsers ───────────────────────────────────────────────────
 
@@ -419,6 +444,10 @@ private[parser] final class FlowBodyParser(
             else return (statements, idx)
           else if line.content.startsWith("while ") then
             val (stmt, after) = parseWhile(line, idx + 1)
+            statements = statements :+ stmt
+            idx = after
+          else if isForStatement(line.content) then
+            val (stmt, after) = parseFor(line, idx + 1)
             statements = statements :+ stmt
             idx = after
           else if isIfStatement(line.content) then

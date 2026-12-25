@@ -526,6 +526,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | Name a fixed value | `const Limit = 28000` | [Console pong rules](examples/console-pong/rules.fz) |
 | Group related fields | `struct` with typed fields | [Focus timer state](examples/focus-timer/timer.fz) |
 | Repeat work | `var`, `while` and `:=` | [Focus timer loop](examples/focus-timer/main.fz) |
+| Count through numbers | `for x in 0..10:` | [Console pong court](examples/console-pong/view.fz) |
 | Read input or print text | Import terminal functions | [Focus timer](examples/focus-timer/main.fz) |
 | Describe a side effect | `effect` with an `@effects` declaration | [Console snake](examples/console-snake.fz) |
 | Split a program into files | `@import` with a relative path | [Grade calculator](examples/grades.fz) |
@@ -540,6 +541,8 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 **Text.** Join strings with `+`, or write `f"{won} won of {played}"` to put values into text. Braces accept any expression that gives a number, `bool` or `string`. Write `{{` and `}}` for literal braces. Strings without the `f` stay as written.
 
 **Struct updates.** Write `{timer with paused: true}` to copy a struct and replace the named fields. The original value stays the same.
+
+**Ranges.** Write `for x in 0..10:` to run the lines below it for 0 to 9. The upper bound is excluded, and both bounds are `int` or `long`. Update variables declared with `var` inside the loop. Write `for _ in 0..3:` when you don't need the number.
 
 **Conditional steps.** Declare a variable with `var`, then update it in an `if` statement.
 

@@ -113,10 +113,8 @@ flow cell(top: Paint, bottom: Paint) -> s: string
 
 flow courtRow(game: Game, row: int) -> s: string
   var line = ""
-  var x = 0
-  while x < 72:
+  for x in 0..72:
     line := line + cell(pixelAt(game, x, row * 2), pixelAt(game, x, row * 2 + 1))
-    x := x + 1
   s = line
 
 flow levelName(level: Level) -> name: string
@@ -170,10 +168,8 @@ flow courtFrame(rules: Rules, game: Game, size: TerminalSize) -> frame: string
   side = colored(Paint.Faint, "│")
   var out = repeatString("\u001b[K\n", (size.rows - 23) / 2)
   out := out + placed(margin + 1, header(rules, game)) + placed(margin, border("┌", "┐"))
-  var row = 0
-  while row < 18:
+  for row in 0..18:
     out := out + placed(margin, side + courtRow(game, row) + side)
-    row := row + 1
   out := out + placed(margin, border("└", "┘")) + placed(margin + 1, status(rules, game))
   hints = "w/s or arrows move   space stop   a autopilot   p pause   q quit"
   frame = out + placed(margin + 1, colored(Paint.Faint, hints))
