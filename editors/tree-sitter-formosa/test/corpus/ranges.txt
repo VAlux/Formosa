@@ -1,0 +1,57 @@
+==================
+For over a range
+==================
+
+flow Main(n: int) -> sum: int
+  var sum = 0
+  for x in 0..n:
+    for _ in x - 1 .. size(x) * 2:
+      sum := sum + x
+  for x in 1..(n +
+    1):
+    sum := x
+
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (identifier)
+      (primitive_type))
+    (assignment
+      (identifier)
+      (number))
+    (for_statement
+      (identifier)
+      (number)
+      (identifier)
+      (for_statement
+        (identifier)
+        (binary
+          (identifier)
+          (number))
+        (binary
+          (call
+            (identifier)
+            (arguments
+              (identifier)))
+          (number))
+        (assignment
+          (identifier)
+          (binary
+            (identifier)
+            (identifier)))))
+    (for_statement
+      (identifier)
+      (number)
+      (binary
+        (identifier)
+        (number))
+      (assignment
+        (identifier)
+        (identifier)))))

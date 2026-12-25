@@ -61,3 +61,15 @@ flow won(n: int) -> s: string
   //             ^ variable
   //              ^ punctuation.special
   //                ^ string
+
+flow total(n: int) -> sum: int
+  var acc = 0
+  for x in 0..n:
+  // <- keyword
+  //  ^ variable
+  //    ^ operator
+  //       ^ number
+  //        ^ operator
+  //          ^ variable
+    acc := acc + x
+  sum = acc

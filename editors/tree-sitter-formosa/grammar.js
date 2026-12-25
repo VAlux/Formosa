@@ -60,10 +60,11 @@ module.exports = grammar({
     test_section: $ => seq($.test_keyword, $.test_name, $._newline, suite($, $._statement)),
     test_name: _ => /[^ \t\r\n][^\r\n]*/,
 
-    _statement: $ => choice($._comment_line, $.assignment, $.while_statement, $.if_statement,
+    _statement: $ => choice($._comment_line, $.assignment, $.while_statement, $.for_statement, $.if_statement,
       seq('expect', $._value), $._inline_value),
     assignment: $ => seq(optional('var'), $.identifier, choice('=', ':='), $._value),
     while_statement: $ => seq('while', $._expression, ':', $._suite),
+    for_statement: $ => seq('for', field('name', $.identifier), 'in', $._expression, '..', $._expression, ':', $._suite),
     if_statement: $ => seq('if', $._expression, ':', $._suite,
       optional(seq('else', choice(seq(':', $._suite), $.if_statement)))),
     _suite: $ => seq($._suite_newline, suite($, $._statement)),
