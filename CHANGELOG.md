@@ -2,13 +2,17 @@
 
 ## Unreleased
 
+- Write arithmetic and comparisons in flows with `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>` and `>=`. The verifier
+  understands all of them except `/` and `%`, so proofs no longer need helper blocks for arithmetic
+- Compare enums with `==` and `!=` in flows. Operand type errors point to the source line
+- In a test, `expect a == b and c` now means `(a == b) and c`. Before, it compared `a` with `b and c`
 - Add `formosa build`, which links a program from cached and bundled blocks and never calls a model
 - Show actual and expected values when a test comparison fails
 - Add `std/foundation/long.fz` and text functions such as `intToString`, `padLeft`, `lineCount` and `lineAt`. Importing
   `std/foundation.fz` includes both, so a program that already defines one of these names must rename its own
 - Add `terminalSize` and `formatLocalTime`
 - Support `\r` and `\uXXXX` in strings. Unknown escapes such as `\q` are now errors
-- Let small integer literals fill `long` parameters, fields and comparisons
+- Let integer literals fill `long`, `float` and `double` parameters and fields, and `long` comparisons
 - Restore the terminal when a program in raw mode is stopped by Ctrl-C or a termination signal
 - Keep `nowMs` moving forward when the system clock changes
 - Deliver long terminal writes in full while raw mode is on. Output beyond about 1 KB could be cut off

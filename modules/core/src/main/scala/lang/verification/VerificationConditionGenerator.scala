@@ -3,7 +3,7 @@ package lang.verification
 import lang.*
 import lang.model.{BlockKind, FormosaType, OrderedAtom, OrderedStmt, OrderedValue}
 import lang.model.FormosaType.{Bool, Int32, Int64}
-import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowOperator, FlowStmt}
 import lang.verification.Predicate.*
 import lang.verification.PropertyKind.*
 
@@ -243,6 +243,27 @@ private[verification] final class VerificationConditionGenerator(
           case (_, Number(n, Int32)) if left.tpe == Int64  => Binary(Operator.Eq, left, Number(n, Int64))
           case (_, Number(_, Int64)) if left.tpe == Int32  => Truth(false) // out-of-range case literal
           case _ => Binary(Operator.Eq, left, expect(right, left.tpe, "match"))
+      case OrderedAtom.Negate(arg) =>
+        val term = atom(arg, env)
+        if term.tpe != Int32 && term.tpe != Int64 then unsupported(target.name, s"negation of ${term.tpe}")
+        Neg(term)
+      case OrderedAtom.Binary(op, l, r) =>
+        val left = atom(l, env)
+        val right = expect(atom(r, env), left.tpe, s"right side of '${op.token}'")
+        if !ContractTypeChecker.supported(left.tpe) then
+          unsupported(target.name, s"operator '${op.token}' on ${left.tpe}")
+        val term = op match
+          case FlowOperator.Add => Operator.Add
+          case FlowOperator.Sub => Operator.Sub
+          case FlowOperator.Mul => Operator.Mul
+          case FlowOperator.Eq  => Operator.Eq
+          case FlowOperator.Ne  => Operator.Ne
+          case FlowOperator.Lt  => Operator.Lt
+          case FlowOperator.Le  => Operator.Le
+          case FlowOperator.Gt  => Operator.Gt
+          case FlowOperator.Ge  => Operator.Ge
+          case FlowOperator.Div | FlowOperator.Mod => unsupported(target.name, s"operator '${op.token}'")
+        Binary(term, left, right)
       case _ => unsupported(target.name, s"only int, long, bool and enum values are supported, found $value")
 
     private def read(items: List[Predicate], index: Predicate): Predicate =
@@ -261,7 +282,15 @@ private[verification] final class VerificationConditionGenerator(
 
     private def statements(stmts: List[OrderedStmt], initial: Bindings, stack: Set[String]): Bindings =
       stmts.foldLeft(initial) {
-        case (env, OrderedStmt.Let(OrderedBinding(name, rhs))) => env.updated(name, value(rhs, env, stack))
+        case (env, OrderedStmt.Let(OrderedBinding(name, rhs))) =>
+          val term = value(rhs, env, stack)
+          rhs match
+            // Name computed operands so that reusing them in later statements doesn't copy the whole term.
+            case OrderedValue.Atom(_: OrderedAtom.Binary | _: OrderedAtom.Negate) =>
+              val result = fresh(term.tpe)
+              facts = Binary(Operator.Eq, result, term) :: facts
+              env.updated(name, result)
+            case _ => env.updated(name, term)
         case (env, OrderedStmt.Discard(rhs)) =>
           value(rhs, env, stack)
           env

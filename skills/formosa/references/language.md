@@ -86,8 +86,8 @@ flow Main(name: string) -> label: string
   Use existing fields and literal in-bounds indices. These are build-time prompt substitutions that can use
   example values. Use `\${name}` for a literal marker. Construct runtime strings with `concatString` or a block.
 - A named test can bind setup values and have multiple assertions at the top level of the test body.
-  Write `expect predicate(x)`, `expect not predicate(x)`, or a single comparison using
-  `==`, `!=`, `<`, `<=`, `>`, `>=`. Use flow expressions on either side.
+  Write any Boolean expression after `expect`. A single comparison such as `expect f(x) == 3` also reports
+  both values when it fails, and can compare structs and arrays with `==`.
 - Block tests may call **only the enclosing block**, even in setup. Pure flow tests may call pure helpers.
   Tests cannot reach effects. For the example above, parsing works immediately. The flow test needs a
   built implementation of `initials`.
@@ -100,6 +100,11 @@ flow Main(name: string) -> label: string
   its own name as the implicit output label. Prefer a separate label. There is no top-level `return` or `yield`.
 - Call earlier helper flows, blocks or imported functions. Flow bodies cannot call `Main`. Direct recursion
   needs a [termination measure](verification.md). Avoid forward or mutually recursive flow calls.
+- Operators bind from tightest to loosest as unary `-`, then `* / %`, then `+ -`, then one comparison
+  (`== != < <= > >=`), then `not`, `and`, `or`. Comparisons cannot be chained. Both sides must have the same type.
+  An integer literal takes the type of the other side. Convert other values with `intToLong` or `longToInt`.
+  Integers wrap. Dividing or taking a remainder by zero gives zero. `==` and `!=` also work on `bool`, `string` and
+  enums, as in `phase == Phase.Focus`. Join strings with `concatString`.
 - `if condition then a else b` needs a Boolean condition and branches of the same type. Boolean operators
   bind in the order `not`, `and`, `or` and short-circuit. Use `do:` for a branch with local steps and a final
   `yield value`. Align a multiline `else` with the line containing `if`.

@@ -76,7 +76,7 @@ The source language currently supports these major concepts:
   assets support placeholder interpolation
 - struct-local `@derives <format> as <encoder>[, <decoder>]` directives for deterministic codec callables; `json`
   is currently the supported format
-- flow expressions including nested calls, field access, indexing, `if`, `do`, `loop`, boolean operators, and scalar-literal `match`
+- flow expressions including nested calls, field access, indexing, `if`, `do`, `loop`, arithmetic, comparison and boolean operators, and scalar-literal `match`
 - callable tests using flow-style setup plus top-level `expect ...` assertions
 - prompt interpolation inside block descriptions via `${input}`, `${input.field}`, and array indexing paths
 
@@ -100,6 +100,12 @@ Use `FlightStatus.Delayed` in expressions and tests. Pattern names and the membe
 `status in {Delayed, Departed}` resolve against the operand type. Membership takes a nonempty list
 of distinct variants, evaluates its operand once and binds more tightly than `not`, `and` and `or`.
 Every enum match lists each variant exactly once, without `default`. Scalar match rules are unchanged.
+
+Flow operators bind in the order unary `-`, `* / %`, `+ -`, one comparison, `not`, `and`, `or`. Operands share one type.
+`EnumResolver` checks them and gives an integer literal the type of the other side or its destination. Integers wrap, and
+dividing or taking a remainder by zero gives zero for every numeric type. `%` needs integers, ordering needs numbers, and
+equality also accepts `bool`, `string` and enums. `FlowNormalizer` folds constant arithmetic with the same rules. The
+verifier maps operators to contract terms and reports `/`, `%` and strings as unsupported.
 
 Use enums in ordinary flow ports, locals, tests and struct fields. Keep them out of `Main` ports,
 blocks, builtins, assets and derived codecs, including through aggregates. Decode external values

@@ -3,7 +3,7 @@ package lang.compiler
 import lang.*
 import _root_.backend.go.FormosaGoTypeMapping.quoteGoString
 import lang.model.flow.Flow.{CallableTest, FlowBinding, StructDef}
-import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt, OrderedFlow}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowOperator, FlowStmt, OrderedFlow}
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
 import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, Port}
 import _root_.backend.go.source.GoSourceTemplateEngine
@@ -77,6 +77,13 @@ object TestHarnessGenerator:
     FlowNormalizer
       .normalize(Flow(name, Nil, Port("_", FormosaType.Unit), statements))
       .fold(report => sys.error(report.diagnostics.map(_.message).mkString("\n")), identity)
+
+  private def foldLiteral(expr: FlowExpr): Option[FlowLiteral] = expr match
+    case FlowExpr.Literal(value)          => Some(value)
+    case FlowExpr.Negate(arg, _)          => foldLiteral(arg).flatMap(FlowOperator.negate)
+    case FlowExpr.Binary(op, left, right, _) =>
+      for a <- foldLiteral(left); b <- foldLiteral(right); result <- FlowOperator.fold(op, a, b) yield result
+    case _ => None
 
   private val ShowLimit = 2000
 
@@ -216,10 +223,9 @@ object TestHarnessGenerator:
             emitSynthetic(s"__assert_lhs_${idx}_$assertionIdx", List(FlowStmt.Let(FlowBinding("__assert_lhs", lhs))))
             val lhsName = env.names("__assert_lhs")
             val lhsType = env.types("__assert_lhs")
-            val rhs = rawRhs match
-              case FlowExpr.Literal(FlowLiteral.Int32(n)) if lhsType == FormosaType.Int64 =>
-                FlowExpr.Literal(FlowLiteral.Int64(n))
-              case other => other
+            val rhs = foldLiteral(rawRhs) match
+              case Some(n) => FlowExpr.Literal(FlowOperator.widen(n, lhsType).getOrElse(n))
+              case None    => rawRhs
             emitSynthetic(s"__assert_rhs_${idx}_$assertionIdx", List(FlowStmt.Let(FlowBinding("__assert_rhs", rhs))))
             val rhsName = env.names("__assert_rhs")
             val rhsType = env.types("__assert_rhs")

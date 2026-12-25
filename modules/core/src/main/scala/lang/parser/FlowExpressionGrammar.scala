@@ -2,7 +2,7 @@ package lang.parser
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.model.flow.FlowLiteral
+import lang.model.flow.{FlowLiteral, FlowOperator}
 import lang.parser.ParserKit.*
 
 /** fastparse grammar for Formosa flow *expressions* — the part of a flow body that fits on a single line.
@@ -15,7 +15,10 @@ import lang.parser.ParserKit.*
   *   - `or`
   *   - `and`
   *   - `not` (right-associative unary)
-  *   - enum membership `in {A, B}`
+  *   - one comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) or enum membership `in {A, B}`
+  *   - `+`, `-`
+  *   - `*`, `/`, `%`
+  *   - unary `-`
   *   - postfix `.field` / `[index]`
   *   - primary: call, literal, struct, array, parens, var
   *
@@ -153,8 +156,39 @@ private[parser] object FlowExpressionGrammar:
       }
     }
 
+  private def multiplicativeOp[$: P]: P[FlowOperator] =
+    P(CharIn("*/%").!).map {
+      case "*" => FlowOperator.Mul
+      case "/" => FlowOperator.Div
+      case _   => FlowOperator.Mod
+    }
+
+  private def additiveOp[$: P]: P[FlowOperator] =
+    P(CharIn("+\\-").!).map(token => if token == "+" then FlowOperator.Add else FlowOperator.Sub)
+
+  private def comparisonOp[$: P]: P[FlowOperator] =
+    P(StringIn("==", "!=", "<=", ">=", "<", ">").!).map(token => FlowOperator.values.find(_.token == token).get)
+
+  private def negateExpr[$: P]: P[RawFlowExpr] =
+    P(postfixExpr | ("-" ~ ws.rep ~ negateExpr).map(RawFlowExpr.Negate.apply))
+
+  private def infixChain(parsed: (RawFlowExpr, Seq[(FlowOperator, RawFlowExpr)])): RawFlowExpr =
+    parsed._2.foldLeft(parsed._1) { case (left, (op, right)) => RawFlowExpr.Binary(op, left, right) }
+
+  private def multiplicativeExpr[$: P]: P[RawFlowExpr] =
+    P(negateExpr ~ (ws.rep ~ multiplicativeOp ~ ws.rep ~ negateExpr).rep).map(infixChain)
+
+  private def additiveExpr[$: P]: P[RawFlowExpr] =
+    P(multiplicativeExpr ~ (ws.rep ~ additiveOp ~ ws.rep ~ multiplicativeExpr).rep).map(infixChain)
+
+  private def comparisonExpr[$: P]: P[RawFlowExpr] =
+    P(additiveExpr ~ (ws.rep ~ comparisonOp ~ ws.rep ~ additiveExpr).rep).map { (left, rest) =>
+      if rest.size > 1 then sys.error("Comparisons cannot be chained. Combine them with 'and' or add parentheses")
+      infixChain(left, rest)
+    }
+
   private def membershipExpr[$: P]: P[RawFlowExpr] =
-    P(postfixExpr ~ (ws.rep(1) ~ flowKeyword("in") ~/ ws.rep ~ "{" ~ ws.rep ~
+    P(comparisonExpr ~ (ws.rep(1) ~ flowKeyword("in") ~/ ws.rep ~ "{" ~ ws.rep ~
       ident.rep(1, sep = ws.rep ~ "," ~ ws.rep) ~ ws.rep ~ "}").?).map {
       case (target, None) => target
       case (target, Some(names)) =>
@@ -179,7 +213,7 @@ private[parser] object FlowExpressionGrammar:
 
   /** Accepts named (`name=expr`) or positional argument forms; named labels are currently discarded. */
   private def callArg[$: P]: P[RawFlowExpr] =
-    P((ident ~ ws.rep ~ "=" ~ ws.rep ~ flowExpr).map(_._2) | flowExpr)
+    P((ident ~ ws.rep ~ "=" ~ !"=" ~ ws.rep ~ flowExpr).map(_._2) | flowExpr)
 
   /** Parses a comma-separated list of flow expressions inside parens: `(a, 1, add(b, 2))` or `()`. */
   private def exprList[$: P]: P[List[RawFlowExpr]] =

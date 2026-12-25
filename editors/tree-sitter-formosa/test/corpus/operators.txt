@@ -1,0 +1,71 @@
+==================
+operators in flow expressions
+==================
+flow f(a: long, b: long) -> out: bool
+  c = a -1
+  d = -a * b + (c / 2) % 3
+  out = not a == b and d >= f(a != b)
+  test compares
+    expect f(1, 2) == true and a < b
+
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type))
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (identifier)
+      (primitive_type))
+    (assignment
+      (identifier)
+      (binary
+        (identifier)
+        (number)))
+    (assignment
+      (identifier)
+      (binary
+        (binary
+          (unary
+            (identifier))
+          (identifier))
+        (binary
+          (binary
+            (identifier)
+            (number))
+          (number))))
+    (assignment
+      (identifier)
+      (binary
+        (unary
+          (binary
+            (identifier)
+            (identifier)))
+        (binary
+          (identifier)
+          (call
+            (identifier)
+            (arguments
+              (binary
+                (identifier)
+                (identifier)))))))
+    (test_section
+      (test_keyword)
+      (test_name)
+      (binary
+        (binary
+          (call
+            (identifier)
+            (arguments
+              (number)
+              (number)))
+          (boolean))
+        (binary
+          (identifier)
+          (identifier))))))

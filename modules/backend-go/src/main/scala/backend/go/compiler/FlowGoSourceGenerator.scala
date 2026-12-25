@@ -4,7 +4,7 @@ import lang.*
 import _root_.backend.go.FormosaGoTypeMapping.{fieldName, literalToGo, literalType, mapType, sanitizeName, sanitizeTypeName}
 import lang.model.*
 import lang.model.flow.Flow.{OrderedBinding, OrderedLoopBinding, OrderedRegion, StructDef}
-import lang.model.flow.{FlowLiteral, OrderedFlow}
+import lang.model.flow.{FlowLiteral, FlowOperator, OrderedFlow}
 
 object FlowGoSourceGenerator:
   private val LoopRecurTypePlaceholder = FormosaType.Named("<loop-recur>")
@@ -192,6 +192,12 @@ object FlowGoSourceGenerator:
     case OrderedAtom.Equal(left, right) =>
       inferMatchComparableType(left, right, env)
       FormosaType.Bool
+    case OrderedAtom.Binary(op, left, right) =>
+      op.resultType(operandType(op, left, right, env)).fold(sys.error, identity)
+    case OrderedAtom.Negate(arg) =>
+      val tpe = inferAtomType(arg, None, env)
+      if !isNumeric(tpe) then sys.error(s"Operator '-' supports numbers, found ${tpe.render}")
+      tpe
     case OrderedAtom.Struct(fields) =>
       inferStructLiteralType(fields, expectedType, env)
     case OrderedAtom.Field(target, name) =>
@@ -203,6 +209,39 @@ object FlowGoSourceGenerator:
       inferAtomType(target, None, env) match
         case FormosaType.Array(elementType, _) => elementType
         case other                             => sys.error(s"Indexing requires an array type, got '${other.render}'")
+
+  /** Shared operand type. Block tests keep literals as written, so an integer literal may still need widening. */
+  private def operandType(op: FlowOperator, left: OrderedAtom, right: OrderedAtom, env: Env): FormosaType =
+    val leftType = inferAtomType(left, None, env)
+    val rightType = inferAtomType(right, None, env)
+    if leftType == rightType then leftType
+    else if literalWidens(left, rightType) then rightType
+    else if literalWidens(right, leftType) then leftType
+    else
+      sys.error(
+        s"Both sides of '${op.token}' must have the same type, found ${leftType.render} and ${rightType.render}"
+      )
+
+  private def literalWidens(atom: OrderedAtom, target: FormosaType): Boolean = atom match
+    case OrderedAtom.Literal(value) => FlowOperator.widen(value, target).isDefined
+    case _                          => false
+
+  private def renderBinary(op: FlowOperator, left: OrderedAtom, right: OrderedAtom, env: Env): String =
+    val tpe = operandType(op, left, right, env)
+    val goType = mapType(tpe)
+    val l = renderAtom(left, Some(tpe), env)
+    val r = renderAtom(right, Some(tpe), env)
+    val nonzero = right match
+      case OrderedAtom.Literal(FlowLiteral.Int32(n)) => n != 0
+      case OrderedAtom.Literal(FlowLiteral.Int64(n)) => n != 0
+      case _                                         => false
+    op match
+      case FlowOperator.Div | FlowOperator.Mod if !nonzero =>
+        s"func(a, b $goType) $goType { if b == 0 { return 0 }; return a ${op.token} b }($l, $r)"
+      case _ if op.arithmetic && (tpe == FormosaType.Float32 || tpe == FormosaType.Float64) =>
+        // The conversion rounds each step, so Go cannot fuse operations on some processors.
+        s"$goType($l ${op.token} $r)"
+      case _ => s"($l ${op.token} $r)"
 
   private def inferRegionType(region: OrderedRegion, expectedType: Option[FormosaType], env: Env): FormosaType =
     val (_, regionEnv) = inferStatements(region.statements, env)
@@ -257,11 +296,8 @@ object FlowGoSourceGenerator:
         args.zipAll(inputPorts, null, null).foreach {
           case (arg, port) if arg != null && port != null =>
             val argType = inferAtomType(arg, Some(port.tpe), env)
-            // Go integer constants are untyped, so an int literal can fill a long parameter.
-            val widened = arg match
-              case OrderedAtom.Literal(FlowLiteral.Int32(_)) => port.tpe == FormosaType.Int64
-              case _                                         => false
-            if argType != port.tpe && !widened then
+            // Block tests keep literals as written. Rendering converts them to the parameter type.
+            if argType != port.tpe && !literalWidens(arg, port.tpe) then
               sys.error(s"Call to '$callee' expected '${port.tpe.render}' for '${port.name}', got '${argType.render}'")
           case _ => ()
         }
@@ -327,6 +363,8 @@ object FlowGoSourceGenerator:
       case OrderedAtom.Equal(left, right) =>
         inferMatchComparableType(left, right, env) match
           case commonType => s"(${renderAtom(left, Some(commonType), env)} == ${renderAtom(right, Some(commonType), env)})"
+      case OrderedAtom.Binary(op, left, right) => renderBinary(op, left, right, env)
+      case OrderedAtom.Negate(arg)             => s"(-${renderAtom(arg, None, env)})"
       case OrderedAtom.Struct(fields) =>
         val structType = inferStructLiteralType(fields, expectedType, env)
         val fieldValues = fields.toMap

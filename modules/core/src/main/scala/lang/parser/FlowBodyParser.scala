@@ -52,19 +52,27 @@ private[parser] final class FlowBodyParser(
 
   // ───── inline parsing via FlowExpressionGrammar ────────────────────────────
 
-  private def parseInlineFlowExpr(text: String): RawFlowExpr =
+  private def parseInlineFlowExpr(text: String, lineIdx: Int): RawFlowExpr =
     parse(text, inlineFlowExpr(using _)) match
-      case Parsed.Success(value, _) => value
+      case Parsed.Success(value, _) => located(value, lineIdx)
       case failure: Parsed.Failure  => sys.error(failure.trace().longAggregateMsg)
+
+  private def located(expr: RawFlowExpr, lineIdx: Int): RawFlowExpr =
+    var operators = false
+    lang.TypeDependencies.visit(expr) { case _: RawFlowExpr.Binary | _: RawFlowExpr.Negate => operators = true }
+    if operators then sourceAt(lineIdx).fold(expr)(RawFlowExpr.Located(expr, _)) else expr
+
+  /** `name = value`, as opposed to an expression that contains `=` in a comparison, label or string. */
+  private def isAssignment(text: String): Boolean = text.matches("(?s)[A-Za-z0-9_]+[ \\t]*=(?!=).*")
 
   private def parseBareCallExpr(text: String): Option[RawFlowExpr.Call] =
     parse(text, inlineFlowExpr(using _)) match
       case Parsed.Success(call: RawFlowExpr.Call, _) => Some(call)
       case _                                         => None
 
-  private def parseLoopBindings(text: String): List[(String, RawFlowExpr)] =
+  private def parseLoopBindings(text: String, lineIdx: Int): List[(String, RawFlowExpr)] =
     parse(text, loopHeaderExpr(using _)) match
-      case Parsed.Success(value, _) => value
+      case Parsed.Success(value, _) => value.map((name, expr) => name -> located(expr, lineIdx))
       case failure: Parsed.Failure  => sys.error(failure.trace().longAggregateMsg)
 
   private def parseCaseLiteral(text: String): FlowLiteral =
@@ -83,7 +91,7 @@ private[parser] final class FlowBodyParser(
     else if trimmed.startsWith("loop ") then parseLoopExpr(trimmed, currentIndent, nextIdx)
     else if trimmed.startsWith("if ") && !trimmed.contains(" else ") then parseIfExpr(trimmed, currentIndent, nextIdx)
     else if isMatchHeader(trimmed) then parseMatchExpr(trimmed, currentIndent, nextIdx)
-    else (parseInlineFlowExpr(trimmed), nextIdx)
+    else (parseInlineFlowExpr(trimmed, nextIdx - 1), nextIdx)
 
   private def parseDoBlock(nextIdx: Int, currentIndent: Int): (RawFlowExpr, Int) =
     val (region, after) = parseDoRegion(nextIdx, currentIndent)
@@ -101,7 +109,7 @@ private[parser] final class FlowBodyParser(
         else if line.content.startsWith("if ") then parseIfExpr(line.content, line.indent, idx + 1)
         else if isMatchHeader(line.content) then parseMatchExpr(line.content, line.indent, idx + 1)
         else if List("yield", "recur", "{", "[").exists(line.content.startsWith(_)) then
-          (parseInlineFlowExpr(line.content), idx + 1)
+          (parseInlineFlowExpr(line.content, idx), idx + 1)
         else syntaxError(line, s"Expected an indented block expression after '=', found '${line.content}'")
       case None => sys.error(s"Flow '$name' has an incomplete multiline expression")
 
@@ -112,7 +120,7 @@ private[parser] final class FlowBodyParser(
     else if content.startsWith("loop ") then parseLoopExpr(content, line.indent, nextIdx)
     else if isMatchHeader(content) then parseMatchExpr(content, line.indent, nextIdx)
     else if content == "do:" then parseDoBlock(nextIdx, line.indent)
-    else (parseInlineFlowExpr(content), nextIdx)
+    else (parseInlineFlowExpr(content, nextIdx - 1), nextIdx)
 
   // ───── if / match / loop / while expressions ───────────────────────────────
 
@@ -122,7 +130,7 @@ private[parser] final class FlowBodyParser(
     if thenIdx < 0 then sys.error(s"Flow '$name' has malformed if expression: '$header'")
     val condText = header.substring(2, thenIdx).trim
     if condText.isEmpty then sys.error(s"Flow '$name' has empty if condition")
-    val condExpr = parseInlineFlowExpr(condText)
+    val condExpr = parseInlineFlowExpr(condText, nextIdx - 1)
     val (thenExpr, afterThen) = parseExpr(header.substring(thenIdx + thenMarker.length), currentIndent, nextIdx)
     val elseLineIdx = nextNonBlank(afterThen, currentIndent - 1).getOrElse {
       sys.error(s"Flow '$name' if expression is missing else branch")
@@ -135,7 +143,7 @@ private[parser] final class FlowBodyParser(
 
   private def parseMatchExpr(header: String, matchIndent: Int, nextIdx: Int): (RawFlowExpr, Int) =
     if !isMatchHeader(header) then sys.error(s"Flow '$name' has malformed match expression: '$header'")
-    val scrutineeExpr = parseInlineFlowExpr(header.stripSuffix(" match").trim)
+    val scrutineeExpr = parseInlineFlowExpr(header.stripSuffix(" match").trim, nextIdx - 1)
     val bodyStart = nextNonBlank(nextIdx, matchIndent).getOrElse {
       sys.error(s"Flow '$name' has an empty match body")
     }
@@ -186,7 +194,7 @@ private[parser] final class FlowBodyParser(
     parseExpr(rest.stripPrefix(":"), line.indent, nextIdx)
 
   private def parseLoopExpr(header: String, loopIndent: Int, nextIdx: Int): (RawFlowExpr, Int) =
-    val bindings = parseLoopBindings(header)
+    val bindings = parseLoopBindings(header, nextIdx - 1)
     val (region, after) = parseRegionBody(
       nextIdx = nextIdx,
       enclosingIndent = loopIndent,
@@ -248,7 +256,7 @@ private[parser] final class FlowBodyParser(
         else
           resultExpr = Some(expr)
           idx = after
-      else if line.content.contains("=") && !line.content.startsWith("if ") && !line.content.startsWith("loop ") then
+      else if isAssignment(line.content) then
         val (stmt, after) = parseRegionStmt(line, idx + 1)
         statements = statements :+ stmt
         idx = after
@@ -266,7 +274,7 @@ private[parser] final class FlowBodyParser(
     if !suffix.endsWith(":") then syntaxError(line, s"Malformed while statement: '${line.content}'")
     val condText = suffix.dropRight(1).trim
     if condText.isEmpty then syntaxError(line, "While condition is empty")
-    val condExpr = parseInlineFlowExpr(condText)
+    val condExpr = parseInlineFlowExpr(condText, nextIdx - 1)
     val bodyStart = nextNonBlank(nextIdx, line.indent).getOrElse(sys.error(s"Flow '$name' has an empty while body"))
     val (body, after) = parseSurfaceStatements(bodyStart, lines(bodyStart).indent)
     (RawFlowSurfaceStmt.While(condExpr, body), after)
@@ -314,6 +322,7 @@ private[parser] final class FlowBodyParser(
     val target = line.content.substring(0, eq).trim
     val rhs = line.content.substring(eq + 1)
     if target.isEmpty then syntaxError(line, s"$label target is empty")
+    if rhs.startsWith("=") then syntaxError(line, "The result of this comparison is not used")
     (target, rhs)
 
   /** Top-level loop over flow surface statements at a fixed `indent`. Each branch advances `idx` past whatever it

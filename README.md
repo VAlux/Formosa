@@ -210,6 +210,8 @@ formosa verify examples/verification-precondition.fz
 
 The first reports `x = 2147483647` and `result = -2147483648`. Add `@requires x < 2147483647` to its flow to exclude overflow. In the second, add `@requires limit >= 0` to the flow to establish the block precondition.
 
+Flow bodies use the same arithmetic, comparison and Boolean operators, plus `/` and `%`, as in `next = stock + incoming`. `implies` is only for contracts. The verifier knows what the operators mean, so they add no assumptions. It can't yet check `/` and `%`. Both sides need the same type, and dividing by zero gives zero.
+
 ### Verify a finite policy
 
 The [flight lifecycle](examples/flight-control-system/domain.fz) defines seven allowed moves across

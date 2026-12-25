@@ -32,6 +32,12 @@ object FlowExpr:
   /** Zero-based indexing into a fixed-size array value. */
   final case class Index(target: FlowExpr, index: FlowExpr) extends FlowExpr
 
+  /** Arithmetic or comparison on two operands of one type. */
+  final case class Binary(op: FlowOperator, left: FlowExpr, right: FlowExpr, source: Option[SourceRef] = None)
+      extends FlowExpr
+
+  final case class Negate(arg: FlowExpr, source: Option[SourceRef] = None) extends FlowExpr
+
   /** Produces the final value of a loop expression. Only valid as loop control. */
   final case class Yield(expr: FlowExpr) extends FlowExpr
 

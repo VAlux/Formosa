@@ -312,7 +312,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
         val contract = FlowContracts.check(flow, rawFlow.clauses, structMap, domains, rawFlow.outputLabel)
         Some(flow.copy(contract = contract))
       catch
-        case error: EnumMatchError =>
+        case error: FlowTypeError =>
           add(error.message, error.source.orElse(flowSource(rawFlow.name)))
           None
         case error: ContractTypeChecker.Error =>

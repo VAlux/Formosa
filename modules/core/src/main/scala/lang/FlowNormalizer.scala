@@ -1,7 +1,7 @@
 package lang
 
 import lang.model.flow.Flow.{FlowBinding, FlowRegion, MatchArm, OrderedBinding, OrderedLoopBinding, OrderedRegion, LoopBinding}
-import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt, OrderedFlow}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowOperator, FlowStmt, OrderedFlow}
 import lang.model.{OrderedAtom, OrderedStmt, OrderedValue}
 
 import scala.collection.mutable
@@ -94,6 +94,20 @@ object FlowNormalizer:
         val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
         val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
         (targetPrefix ++ indexPrefix, OrderedAtom.Index(normalizedTarget, normalizedIndex))
+      case FlowExpr.Binary(op, left, right, _) =>
+        val (leftPrefix, normalizedLeft) = normalizeAtom(left, env)
+        val (rightPrefix, normalizedRight) = normalizeAtom(right, env)
+        val folded = (normalizedLeft, normalizedRight) match
+          case (OrderedAtom.Literal(a), OrderedAtom.Literal(b)) => FlowOperator.fold(op, a, b)
+          case _                                                => None
+        val atom = folded.fold(OrderedAtom.Binary(op, normalizedLeft, normalizedRight))(OrderedAtom.Literal.apply)
+        (leftPrefix ++ rightPrefix, atom)
+      case FlowExpr.Negate(arg, _) =>
+        val (prefix, normalizedArg) = normalizeAtom(arg, env)
+        val folded = normalizedArg match
+          case OrderedAtom.Literal(value) => FlowOperator.negate(value)
+          case _                          => None
+        (prefix, folded.fold(OrderedAtom.Negate(normalizedArg))(OrderedAtom.Literal.apply))
       case FlowExpr.Call(_, _, _) | FlowExpr.Do(_) | FlowExpr.IfThenElse(_, _, _) | FlowExpr.Match(_, _, _, _) |
           FlowExpr.Loop(_, _) =>
         val (prefix, value) = normalizeValue(expr, env)
@@ -163,6 +177,9 @@ object FlowNormalizer:
         val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
         val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
         (targetPrefix ++ indexPrefix, OrderedValue.Atom(OrderedAtom.Index(normalizedTarget, normalizedIndex)))
+      case _: FlowExpr.Binary | _: FlowExpr.Negate =>
+        val (prefix, atom) = normalizeAtom(expr, env)
+        (prefix, OrderedValue.Atom(atom))
       case FlowExpr.Call(callId, callee, args) =>
         val (prefix, normalizedArgs) =
           args.foldLeft((List.empty[OrderedStmt], List.empty[OrderedAtom])) { case ((stmts, acc), arg) =>

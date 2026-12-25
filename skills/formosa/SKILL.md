@@ -24,10 +24,8 @@ input assets. Formosa generates the implementation and build artifacts under `.f
 ## Start with a runnable shape
 
 ```fz
-@import std/foundation/int.fz
-
 flow Main(items: int, price: int) -> total: int
-  total = if gt(items, 0) then mul(items, price) else 0
+  total = if items > 0 then items * price else 0
 
   test three items
     expect Main(3, 7) == 21
@@ -39,8 +37,8 @@ flow Main(items: int, price: int) -> total: int
 Start declarations in column one. Indent by **two spaces** per level. Put imports first, metadata before
 the body and named tests after it. Declare helper flows before their callers. Give executable programs
 one `flow Main` with scalar CLI inputs. Assign the named output in each value-producing flow.
-Use `-> unit` for actions. Write calls in parameter order. Arithmetic and comparisons in flow expressions
-use functions like `add(a, b)` and `gt(a, b)`. Infix comparisons work in assertions and contracts.
+Use `-> unit` for actions. Write calls in parameter order. Use operators for arithmetic and comparisons,
+such as `(a + 1) * b` and `a >= b`. Both sides need the same type.
 
 ## Embed a policy
 

@@ -36,6 +36,47 @@ class FlowVerificationSuite extends munit.FunSuite:
     assertEquals(report.flows.map(_.name), List("id", "constant", "logic"))
     assertEquals(report.assumedBlocks, Nil)
 
+  test("proves a stock rule written with operators without assumptions"):
+    val src =
+      """flow restock(stock: int, incoming: int, limit: int) -> next: int
+        |  @requires stock >= 0 and stock <= limit and incoming >= 0
+        |  @ensures result >= stock and result <= limit
+        |  @ensures incoming <= limit - stock implies result == stock + incoming
+        |  space = limit - stock
+        |  next = stock + (if incoming <= space then incoming else space)"""
+    assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+    val message = failure(src.replace("incoming <= space then", "stock + incoming <= limit then"))
+    assert(message.contains("incoming = "), message)
+
+  test("operators in flows mean the same as in contracts"):
+    val src =
+      """flow all(a: long, b: long, p: bool) -> out: bool
+        |  @ensures result == ((a * 3 - -b != a + b) == p)
+        |  out = (a * 3 - -b != a + b) == p
+        |flow double(a: int) -> out: int
+        |  @ensures result == a * 16
+        |  b = a + a
+        |  c = b + b
+        |  d = c + c
+        |  out = d + d
+        |flow sum(n: int) -> out: int
+        |  @requires n >= 0
+        |  @ensures result == n
+        |  @invariant i >= 0 and i <= n
+        |  @decreases n - i
+        |  out =
+        |    loop (i = 0):
+        |      if i < n then recur(i + 1) else yield i"""
+    assertEquals(unwrap(verify(src)).flows.size, 3)
+
+  test("reports division as unsupported in proofs"):
+    val message = failure(
+      """flow half(a: int) -> out: int
+        |  @ensures result <= a or a < 0
+        |  out = a / 2"""
+    )
+    assert(message.contains("operator '/'"), message)
+
   test("signed overflow fails exactly at both integer maxima and is excluded by a precondition"):
     for (tpe, min, max) <- List(
         ("int", Int.MinValue.toString, Int.MaxValue.toString),

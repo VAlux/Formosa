@@ -43,6 +43,68 @@ class TestRunnerSuite extends munit.FunSuite:
     val program = unwrap(Parser.parseProgramDef(file))
     unwrap(TestRunner.run(core)(program))
 
+  test("runs arithmetic, comparisons and equality operators"):
+    val file = writeTempProgram(
+      """enum Phase
+        |  Focus
+        |  Break
+        |
+        |struct Timer
+        |  left: long
+        |  phase: Phase
+        |
+        |flow mix(a: int, b: int) -> out: int
+        |  out = (a + 999) / b - a % b * 2
+        |
+        |  test divides by zero to zero
+        |    expect mix(5, 0) == 0
+        |    expect mix(1001, 1000) == 0
+        |    expect mix(-2147483648, -1) == 2147482649
+        |
+        |flow wrap(a: int, l: long) -> out: bool
+        |  out = a + 1 < a and l + 1 < l and -a == a * -1
+        |
+        |  test wraps at the maximum
+        |    expect wrap(2147483647, 9223372036854775807)
+        |    expect not wrap(1, 1)
+        |
+        |flow scale(d: double, by: double) -> out: double
+        |  out = d * 2 / by + 1.5 / 2
+        |
+        |  test decimals
+        |    expect scale(1.5, 2.0) == 2.25
+        |    expect scale(1.5, 0.0) == 0.75
+        |
+        |flow change(t: Timer, s: string) -> out: bool
+        |  next: long
+        |  out = t.left - 1 >= 0 and t.phase == Phase.Focus and s != "x" and (s == "a") == true
+        |
+        |  test compares fields
+        |    expect change({left: 1, phase: Phase.Focus}, "a")
+        |    expect not change({left: 0, phase: Phase.Focus}, "a")
+        |    expect not change({left: 1, phase: Phase.Break}, "a") and 1 + 1 == 2
+        |
+        |flow constants() -> out: long
+        |  out = 2147483647 + 1 - 10 / 0
+        |
+        |  test constants
+        |    expect constants() == 2147483647 + 1
+        |    expect constants() - 1 == 2147483647
+        |
+        |flow count(n: int) -> out: int
+        |  var i = 0
+        |  var sum = 0
+        |  while i < n:
+        |    i := i + 1
+        |    sum := sum + i
+        |  out = sum
+        |
+        |  test loops
+        |    expect count(4) == 10
+        |""".stripMargin.replace("  next: long\n", "")
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
   test("fails when a flow test reaches a fluid block dependency"):
     val program = unwrap(Parser.parseProgramDef(
       """block add1(x: int) -> result: int

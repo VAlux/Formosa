@@ -40,7 +40,8 @@ private[parser] object TestParser:
     val exprText = source.stripPrefix("expect").trim
     if exprText.isEmpty then sys.error(s"$ownerName test '$testName' has an empty expect statement")
 
-    val assertion = ExpectSplitter.split(exprText) match
+    val comparison = if ExpectSplitter.isLogical(exprText) then None else ExpectSplitter.split(exprText)
+    val assertion = comparison match
       case Some(ExpectSplit(lhsText, op, rhsText)) =>
         if lhsText.isEmpty || rhsText.isEmpty then
           sys.error(s"$ownerName test '$testName' has malformed expect comparison: '$source'")
@@ -62,6 +63,21 @@ private[parser] object TestParser:
     * struct literals, parenthesised sub-expressions or string contents are deliberately ignored.
     */
   private object ExpectSplitter:
+    private val word = "\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z0-9_]+|[()\\[\\]{}]".r
+
+    /** Whether the top level is a conditional or joins operands with `and` or `or`, which bind looser than a
+      * comparison. The branches of a conditional on the right of a comparison belong to that operand.
+      */
+    def isLogical(input: String): Boolean =
+      var depth = 0
+      val top = word.findAllIn(input).filter { token =>
+        if "([{".contains(token) then depth += 1
+        else if ")]}".contains(token) then depth -= 1
+        depth == 0
+      }.toList
+      top.headOption.exists(t => t == "if" || t == "not") ||
+        top.takeWhile(_ != "if").exists(t => t == "and" || t == "or")
+
     def split(input: String): Option[ExpectSplit] =
       var depth = 0
       var inString = false

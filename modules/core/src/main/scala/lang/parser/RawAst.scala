@@ -3,7 +3,7 @@ package lang.parser
 import lang.*
 import lang.model.*
 import lang.model.flow.Flow.CallableTest
-import lang.model.flow.FlowLiteral
+import lang.model.flow.{FlowLiteral, FlowOperator}
 
 /** Source-flow expression captured by the body parser before lowering and type checking.
   *
@@ -28,6 +28,11 @@ private[lang] object RawFlowExpr:
   final case class Index(target: RawFlowExpr, index: RawFlowExpr) extends RawFlowExpr
   final case class Do(region: RawFlowRegion) extends RawFlowExpr
   final case class IfThenElse(cond: RawFlowExpr, thenBranch: RawFlowExpr, elseBranch: RawFlowExpr) extends RawFlowExpr
+  final case class Binary(op: FlowOperator, left: RawFlowExpr, right: RawFlowExpr) extends RawFlowExpr
+  final case class Negate(arg: RawFlowExpr) extends RawFlowExpr
+
+  /** Records the source line for type errors in the operators of an inline expression. */
+  final case class Located(expr: RawFlowExpr, source: SourceRef) extends RawFlowExpr
   final case class Yield(expr: RawFlowExpr) extends RawFlowExpr
   final case class Recur(args: List[RawFlowExpr]) extends RawFlowExpr
   final case class Loop(bindings: List[(String, RawFlowExpr)], body: RawFlowRegion) extends RawFlowExpr

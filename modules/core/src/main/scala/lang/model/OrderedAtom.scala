@@ -1,6 +1,6 @@
 package lang.model
 
-import lang.model.flow.FlowLiteral
+import lang.model.flow.{FlowLiteral, FlowOperator}
 
 /** Atomic value in the normalized ordered IR.
   *
@@ -12,6 +12,8 @@ object OrderedAtom:
   final case class Var(name: String) extends OrderedAtom
   final case class Literal(value: FlowLiteral) extends OrderedAtom
   final case class Equal(left: OrderedAtom, right: OrderedAtom) extends OrderedAtom
+  final case class Binary(op: FlowOperator, left: OrderedAtom, right: OrderedAtom) extends OrderedAtom
+  final case class Negate(arg: OrderedAtom) extends OrderedAtom
   final case class Struct(fields: List[(String, OrderedAtom)]) extends OrderedAtom
   final case class Field(target: OrderedAtom, name: String) extends OrderedAtom
 

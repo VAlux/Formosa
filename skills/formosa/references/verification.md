@@ -20,8 +20,8 @@ both. The timeout defaults to ten seconds per solver query. This command needs n
 - Flow inputs may also be a single level of scalar struct fields or fixed arrays of 1–256 supported scalars.
   Use literal projections such as `point.x` and `data[0]` in contracts. Executable dynamic indices need a
   proof of bounds on every reachable path. Keep results scalar.
-- Executable flows still use calls and control flow. The verifier can reason about scalar bindings,
-  Boolean logic, conditionals, matches, pure calls and annotated loops or recursion. Effects, assets and
+- Write arithmetic in flows with operators. The verifier knows their meaning, so no helper block is assumed.
+  It reports `/`, `%` and strings as unsupported. It can also reason about scalar bindings, Boolean logic, conditionals, matches, pure calls and annotated loops or recursion. Effects, assets and
   generated codecs are outside this proof fragment. Keep these in a separate caller.
 
 ```fz

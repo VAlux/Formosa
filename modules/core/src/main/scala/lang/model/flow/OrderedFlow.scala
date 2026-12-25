@@ -25,6 +25,8 @@ object OrderedFlow:
     def atomCallees(atom: OrderedAtom): Set[String] = atom match
       case OrderedAtom.Var(_) | OrderedAtom.Literal(_) => Set.empty
       case OrderedAtom.Equal(left, right)              => atomCallees(left) ++ atomCallees(right)
+      case OrderedAtom.Binary(_, left, right)          => atomCallees(left) ++ atomCallees(right)
+      case OrderedAtom.Negate(arg)                     => atomCallees(arg)
       case OrderedAtom.Struct(fields)                  => fields.flatMap { case (_, value) => atomCallees(value) }.toSet
       case OrderedAtom.Field(target, _)                => atomCallees(target)
       case OrderedAtom.Array(items)                    => items.flatMap(atomCallees).toSet
@@ -67,6 +69,9 @@ object OrderedFlow:
     case OrderedAtom.Literal(value) => renderLiteral(value)
     case OrderedAtom.Equal(left, right) =>
       s"${renderAtom(left)} == ${renderAtom(right)}"
+    case OrderedAtom.Binary(op, left, right) =>
+      s"(${renderAtom(left)} ${op.token} ${renderAtom(right)})"
+    case OrderedAtom.Negate(arg) => s"(-${renderAtom(arg)})"
     case OrderedAtom.Struct(fields) =>
       fields.map { case (name, value) => s"$name = ${renderAtom(value)}" }.mkString("{ ", ", ", " }")
     case OrderedAtom.Field(target, name) =>

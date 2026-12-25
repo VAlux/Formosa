@@ -129,6 +129,9 @@ object GoGenerationPrompt extends FormosaPrompt:
       items.map(renderExpr).mkString("[", ", ", "]")
     case FlowExpr.Index(target, index) =>
       s"${renderExpr(target)}[${renderExpr(index)}]"
+    case FlowExpr.Binary(op, left, right, _) =>
+      s"(${renderExpr(left)} ${op.token} ${renderExpr(right)})"
+    case FlowExpr.Negate(arg, _) => s"(-${renderExpr(arg)})"
     case FlowExpr.Yield(inner) =>
       s"yield ${renderExpr(inner)}"
     case FlowExpr.Recur(args) =>

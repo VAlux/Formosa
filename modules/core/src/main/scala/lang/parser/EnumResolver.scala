@@ -7,11 +7,11 @@ import lang.model.flow.Flow.*
 import lang.model.flow.FlowExpr.*
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
 
-private[parser] final case class EnumMatchError(message: String, source: Option[lang.SourceRef])
+private[parser] final case class FlowTypeError(message: String, source: Option[lang.SourceRef])
     extends RuntimeException(message)
 
-/** Resolve contextual variant names before normalization, including in test expressions. Track the types needed for
-  * enum checking without changing scalar coercion rules.
+/** Resolve contextual variant names before normalization, including in test expressions. Check operator operands and
+  * settle the types of integer literals. Other scalar mismatches are reported during code generation.
   */
 private[parser] final class EnumResolver(
     domains: Map[String, Finite],
@@ -31,6 +31,51 @@ private[parser] final class EnumResolver(
     if !domain.variants.contains(name) then sys.error(s"Unknown variant '${domain.id}.$name'")
     FlowLiteral.Variant(domain, name)
 
+  private def numeric(tpe: FormosaType): Boolean = tpe == Int32 || tpe == Int64 || tpe == Float32 || tpe == Float64
+
+  private def widens(from: FormosaType, to: FormosaType): Boolean =
+    (from == Int32 && numeric(to) && to != Int32) || (from == Int64 && (to == Float32 || to == Float64))
+
+  /** Whether an integer expression consists of literals, so its type can follow its context. */
+  private def flexible(value: FlowExpr): Boolean = value match
+    case Literal(FlowLiteral.Int32(_) | FlowLiteral.Int64(_)) => true
+    case Negate(arg, _)                                       => flexible(arg)
+    case Binary(op, l, r, _)                                  => op.arithmetic && flexible(l) && flexible(r)
+    case IfThenElse(_, yes, no)                               => flexible(yes) && flexible(no)
+    case _                                                    => false
+
+  private def widen(value: FlowExpr, target: FormosaType): FlowExpr = value match
+    case Literal(literal)           => Literal(FlowOperator.widen(literal, target).getOrElse(literal))
+    case Negate(arg, source)        => Negate(widen(arg, target), source)
+    case Binary(op, l, r, source)   => Binary(op, widen(l, target), widen(r, target), source)
+    case IfThenElse(test, yes, no)  => IfThenElse(test, widen(yes, target), widen(no, target))
+    case other                      => other
+
+  private def adapt(typed: Typed, target: Option[FormosaType]): Typed = (typed, target) match
+    case ((value, Some(from)), Some(to)) if flexible(value) && widens(from, to) =>
+      (if widenLiterals then widen(value, to) else value) -> Some(to)
+    case _ => typed
+
+  /** Give integer literals on one side the type of the other side. */
+  private def settle(left: Typed, right: Typed): (Typed, Typed) =
+    val l = adapt(left, right._2)
+    l -> adapt(right, l._2)
+
+  private def operatorResult(
+      op: String,
+      result: Either[String, FormosaType],
+      expected: Option[FormosaType],
+      source: Option[lang.SourceRef]
+  ): FormosaType =
+    val tpe = result.fold(message => throw FlowTypeError(message, source), identity)
+    expected.filter(_ != tpe).foreach { e =>
+      throw FlowTypeError(s"Expected ${e.render}, but '$op' gives ${tpe.render}${conversion(tpe, e)}", source)
+    }
+    tpe
+
+  private def conversion(from: FormosaType, to: FormosaType): String =
+    if Set(from, to) == Set(Int32, Int64) then ". Convert with intToLong or longToInt" else ""
+
   private def expr(value: FlowExpr, env: Env, expected: Option[FormosaType] = None): Typed =
     val result = resolve(value, env, expected)
     expected.foreach(_ => check(result._2, expected))
@@ -39,7 +84,27 @@ private[parser] final class EnumResolver(
   private def resolve(value: FlowExpr, env: Env, expected: Option[FormosaType]): Typed = value match
     case Var(name) => value -> env.get(name)
     // An integer literal is an int by default and takes the long type when its destination asks for it.
-    case Literal(FlowLiteral.Int32(n)) if widenLiterals && expected.contains(Int64) => Literal(FlowLiteral.Int64(n)) -> Some(Int64)
+    case Literal(literal) if widenLiterals && expected.exists(FlowOperator.widen(literal, _).isDefined) =>
+      Literal(FlowOperator.widen(literal, expected.get).get) -> expected
+    case Binary(op, l, r, source) =>
+      val (left, right) = settle(expr(l, env), expr(r, env))
+      val ((a, t), (b, u)) =
+        if op.arithmetic && flexible(left._1) && flexible(right._1) then (adapt(left, expected), adapt(right, expected))
+        else (left, right)
+      for x <- t; y <- u if x != y do
+        throw FlowTypeError(
+          s"Both sides of '${op.token}' must have the same type, found ${x.render} and ${y.render}${conversion(x, y)}",
+          source
+        )
+      val result = t.orElse(u).map(tpe => operatorResult(op.token, op.resultType(tpe), expected, source))
+      Binary(op, a, b, source) -> result.orElse(Option.when(!op.arithmetic)(Bool))
+    case Negate(arg, source) =>
+      val (inner, tpe) = adapt(expr(arg, env), expected)
+      val result = tpe.map { t =>
+        val checked = if numeric(t) then Right(t) else Left(s"Operator '-' supports numbers, found ${t.render}")
+        operatorResult("-", checked, expected, source)
+      }
+      Negate(inner, source) -> result
     case Literal(v) =>
       val tpe = v match
         case FlowLiteral.Int32(_)         => Int32
@@ -89,8 +154,7 @@ private[parser] final class EnumResolver(
       val (target, tpe) = expr(base, env)
       Index(target, expr(offset, env, Some(Int32))._1) -> tpe.collect { case Array(t, _) => t }
     case IfThenElse(condition, yes, no) =>
-      val (a, t) = expr(yes, env, expected)
-      val (b, u) = expr(no, env, expected)
+      val ((a, t), (b, u)) = settle(expr(yes, env, expected), expr(no, env, expected))
       check(u, t)
       IfThenElse(expr(condition, env, Some(Bool))._1, a, b) -> t.orElse(u)
     case Match(base, arms, fallback, unit) =>
@@ -100,7 +164,7 @@ private[parser] final class EnumResolver(
         case Some(domain: Finite) =>
           val named = patterns.collect { case p: FlowLiteral.Pattern => p }
           val membership = named.headOption.exists(_.membership)
-          def invalid(message: String): Nothing = throw EnumMatchError(message, named.headOption.flatMap(_.source))
+          def invalid(message: String): Nothing = throw FlowTypeError(message, named.headOption.flatMap(_.source))
           if !membership && fallback.isDefined then invalid(s"Enum match on $domain cannot use default")
           if named.size != patterns.size then invalid(s"Expected a variant of $domain")
           val names = named.map(_.name)
@@ -170,14 +234,19 @@ private[parser] final class EnumResolver(
       case TestStmt.Expect(TestAssertion.Bool(v), source) =>
         TestStmt.Expect(TestAssertion.Bool(expr(v, env, Some(Bool))._1), source)
       case TestStmt.Expect(TestAssertion.Compare(lhs, op, rhs), source) =>
-        val (a, t) = expr(lhs, env)
-        val (b, u) = expr(rhs, env, t)
+        val left = expr(lhs, env)
+        val ((a, t), (b, u)) = settle(left, expr(rhs, env, left._2.filter(_ => !flexible(left._1))))
         check(u, t)
         if t.exists(_.isInstanceOf[Finite]) && op != TestCompareOp.Eq && op != TestCompareOp.Neq then
           sys.error("Enum values do not support ordering")
         TestStmt.Expect(TestAssertion.Compare(a, op, b), source)
     }
     c.copy(statements = stmts)
+
+  private def flowTest(c: CallableTest): CallableTest =
+    try test(c)
+    catch
+      case error: FlowTypeError => throw error.copy(message = s"Test '${c.name}': ${error.message}")
 
   def validateBlockTest(c: CallableTest): Unit =
     // Enum names are the only thing this pass rewrites once literals keep their written type.
@@ -186,4 +255,4 @@ private[parser] final class EnumResolver(
   def apply(flow: Flow): Flow =
     val env = flow.inputs.map(p => p.name -> p.tpe).toMap
     val (body, _) = statements(flow.statements, env, Some(flow.output))
-    flow.copy(statements = body, tests = flow.tests.map(test))
+    flow.copy(statements = body, tests = flow.tests.map(flowTest))

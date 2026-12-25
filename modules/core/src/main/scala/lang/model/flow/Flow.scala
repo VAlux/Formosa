@@ -89,6 +89,9 @@ object Flow:
       items.map(renderExpr).mkString("[", ", ", "]")
     case FlowExpr.Index(target, index) =>
       s"${renderExpr(target)}[${renderExpr(index)}]"
+    case FlowExpr.Binary(op, left, right, _) =>
+      s"(${renderExpr(left)} ${op.token} ${renderExpr(right)})"
+    case FlowExpr.Negate(arg, _) => s"(-${renderExpr(arg)})"
     case FlowExpr.Yield(expr) =>
       s"yield ${renderExpr(expr)}"
     case FlowExpr.Recur(args) =>

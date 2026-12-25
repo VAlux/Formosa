@@ -3,7 +3,7 @@
 Building the [focus timer](../../examples/focus-timer/README.md) showed where ordinary Formosa code takes too much
 work. This plan fixes those problems in small steps that can each be released alone.
 
-**Status.** Steps 1 to 5 are implemented. Steps 6 to 8 are next. The raw mode bug found at the same time is already fixed, with a regression test in
+**Status.** Steps 1 to 6 are implemented. Steps 7 and 8 are next. The raw mode bug found at the same time is already fixed, with a regression test in
 `TerminalRuntimeSuite`.
 
 **Outcome.** The timer builds without a model, has no hand-written number or text helpers, and draws through
