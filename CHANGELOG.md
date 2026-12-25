@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.1.5 — 2026-12-25
 
 - Join strings with `+`, and put values into text with `f"{won} won of {played}"`. Braces accept any expression that gives a
   number, Boolean or string. Plain strings keep `{` and `${` unchanged

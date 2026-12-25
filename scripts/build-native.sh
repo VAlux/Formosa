@@ -14,7 +14,7 @@ case "${1:-}" in
   --skip-agent) ;;
   "")
     sbt cli/assembly
-    jar="$ROOT/modules/cli/target/scala-3.7.2/Formosa-0.0.1.4-all.jar"
+    jar="$ROOT/modules/cli/target/scala-3.7.2/Formosa-0.0.1.5-all.jar"
     config="$ROOT/modules/cli/src/main/resources/META-INF/native-image"
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
