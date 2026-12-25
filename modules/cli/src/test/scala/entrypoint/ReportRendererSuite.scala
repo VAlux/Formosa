@@ -27,13 +27,13 @@ class ReportRendererSuite extends munit.FunSuite:
     assertEquals(
       json.obj.keys.toList,
       List(
-        "schemaVersion",
         "program",
         "summary",
         "callables",
         "trustedInfrastructure",
         "diagnostics",
         "requirements",
+        "export",
         "success"
       )
     )

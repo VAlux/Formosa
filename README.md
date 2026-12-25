@@ -410,7 +410,7 @@ Keep the snapshot as a comparison artifact. It contains names, relative location
 dependency metadata. It cannot restore source or supply proof evidence.
 
 Neither command contacts a model or runs Go. The default preview needs no solver. It reads local
-cache records without changing them. JSON schema version 1 exposes `changes`, `review`, `tests`,
+cache records without changing them. The JSON output has `changes`, `review`, `tests`,
 `proofs`, `artifacts`, `relink`, `verification`, `diagnostics` and `summary`. Follow each finding's
 `path` from cause to consumer. A null `verification` means no recheck ran. Check `complete` before
 using predictions. Invalid input, missing or incompatible baselines and failed or inconclusive checks
@@ -458,9 +458,9 @@ Otherwise the report exits 0, even with assumptions or unchecked code. Each `--r
 adds a condition for success. Every named callable must be reachable and `PROVEN`. An unrelated
 unchecked callable does not fail this check. The report retains all results when a requirement fails.
 
-### JSON schema version 1
+### JSON report
 
-`--json` writes one document to stdout, including on failure. Check `schemaVersion` before consuming it.
+`--json` writes one document to stdout, including on failure.
 
 | Field | Contents |
 |---|---|
@@ -470,6 +470,7 @@ unchecked callable does not fail this check. The report retains all results when
 | `trustedInfrastructure` | Components outside the proof. |
 | `diagnostics` | Errors with their domain, message, source and details. |
 | `requirements` | One entry per requested name, with `satisfied` and a failure `reason` when applicable. |
+| `export` | The release checked with `--export DIR`, otherwise `null`. |
 | `success` | True exactly when the command exits 0. |
 
 Each property includes its `kind`, `description`, `outcome` and source location (`path`, `line`, `column`).
@@ -483,13 +484,11 @@ resolved contracts, solver or timeout can make evidence stale. Inspect `proof.ex
 `proof.replay` separately. `tests` gives the declared names, count, harness evidence state and
 `confirmed` flag. Unavailable optional fields use `null`.
 
-### Export report JSON schema version 2
-
-`report --export DIR --json` retains the v1 fields and adds an `export` object with `backend`,
+With `report --export DIR --json`, the `export` object has `backend`,
 `root`, `name`, `digest` and nullable `replaced`. The selected root appears first. Confirmed
 examples refer to the export run. A replacement has origin `replacement`. The digest identifies
 the released source files, target and exporter versions. If the bundle cannot be validated, the
-command exits 1 with diagnostics and omits the export identity.
+command exits 1 with diagnostics and `export` is `null`.
 
 ## Verify generated blocks
 

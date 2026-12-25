@@ -32,7 +32,7 @@ class ReportCliSuite extends munit.FunSuite:
     assertEquals(exit, expected, output)
     val result = ujson.read(output)
     assertEquals(result("success").bool, expected == 0)
-    assertEquals(result("schemaVersion").num, 1.0)
+    assert(result("export").isNull)
     result
 
   private def snapshot(root: Path) =

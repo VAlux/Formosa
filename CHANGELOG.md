@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add a [console pong](examples/console-pong/README.md) example with a computer player, proven movement rules and a verified block
+- **Breaking.** Remove `schemaVersion` from JSON output. Every `report --json` now has the same layout, with `export` set to
+  `null` unless you use `--export`
+- Tell agents that packaged Formosa includes Go and Z3, so they don't look for them first
+
 ## v0.0.1.4 — 2026-12-25
 
 - Add `formosa implement`, which lists blocks that need code, then checks and stores code you or an agent wrote. It never

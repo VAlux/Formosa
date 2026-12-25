@@ -18,7 +18,6 @@ object ImpactRenderer:
 
   def json(r: ImpactReport): String =
     Obj(
-      "schemaVersion" -> 1,
       "program" -> r.entry,
       "baseline" -> r.baseline,
       "complete" -> r.complete,

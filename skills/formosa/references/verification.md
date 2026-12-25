@@ -4,7 +4,7 @@
 
 Run `formosa verify main.fz` to check all resolved flows with postconditions, including imports.
 Use `formosa verify main.fz --flow select --timeout 30` for one contracted flow and its dependencies.
-Z3 is bundled in the Apple Silicon package. Source builds use `z3` on PATH. `FORMOSA_Z3_PATH` overrides
+Z3 and Go are bundled in the Apple Silicon package. Source builds use `z3` on PATH. `FORMOSA_Z3_PATH` overrides
 both. The timeout defaults to ten seconds per solver query. This command needs no model, Go or prior build.
 
 - Put each Boolean `@requires` and `@ensures` on its own line before the body of a pure flow or pure block.
@@ -111,7 +111,7 @@ capitalized or reserved in Go. Export runs the selected code and examples, so us
 and a dedicated output directory.
 
 Check `formosa report rules.fz --export service/policy --require-proven decide --json`.
-Export reports use schema v2. The proof gate rejects a replacement even if its examples pass.
+The proof gate rejects a replacement even if its examples pass.
 Save the complete directory with the report. To restore on a clean machine, use
 `formosa export rules.fz --from saved-policy --out service/policy` and repeat the report.
 These commands require no model access.
@@ -125,7 +125,7 @@ Run `formosa report main.fz --json` to inspect the program reachable from `Main`
 and test-only dependencies. It reads local evidence without running tests, Go or a model, and leaves
 the cache unchanged. Use the same `--timeout` and `--proofs` options as for `verify`.
 
-- In schema version 1, read `callables` and each entry's `status`, `assumptions`, `properties`, `proof`
+- In the JSON report, read `callables` and each entry's `status`, `assumptions`, `properties`, `proof`
   and `tests`. Look for the failing property's source and signed counterexample values. Report
   `conditional` guarantees with the assumed blocks. A proof applies only under its preconditions.
 - Only matching implementation evidence replayed successfully can discharge a block assumption.

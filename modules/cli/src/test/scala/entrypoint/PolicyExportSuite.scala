@@ -42,7 +42,6 @@ class PolicyExportSuite extends munit.FunSuite:
   private def report(base: Path, path: String, out: Path, status: Int, target: String, flags: String*): ujson.Value =
     val args = List("report", path, "--export", out.toString, "--require-proven", target, "--json") ++ flags
     val result = ujson.read(invoke(base, status, args*))
-    assertEquals(result("schemaVersion").num, 2.0)
     assertEquals(result("success").bool, status == 0)
     result
 

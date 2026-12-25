@@ -30,7 +30,6 @@ class ImpactCliSuite extends munit.FunSuite:
       val millis = (System.nanoTime() - start) / 1000000L
       val edits = result("changes").arr.map(_("name").str).mkString(",")
       println(s"impact ${file.getFileName} $flags $edits ${millis}ms ${result("summary").render()}")
-    assertEquals(result("schemaVersion").num, 1.0)
     assertEquals(result("success").bool, code == 0)
     result
 

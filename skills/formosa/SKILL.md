@@ -58,6 +58,10 @@ Use `--json` for dependency paths and `--recheck` for current proof results. Ins
 
 Run commands from the project directory. Substitute the actual entry path for `main.fz`.
 
+The packaged `formosa` includes its own Go and Z3 and uses them even when neither is on `PATH`. Don't look for `go`, `gofmt`
+or `z3` first. Run the command, and look into tools only if it reports one missing. Source builds, run through `sbt`, use
+the tools on `PATH`.
+
 1. Run `formosa parse main.fz` after editing. Fix the first source diagnostic and recheck imports, indentation,
    calls and effects. Some type, argument and output errors only surface during testing or linking.
 2. Run `formosa test main.fz` for pure flow tests, including those in imported modules even when `Main`

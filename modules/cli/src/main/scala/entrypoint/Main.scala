@@ -48,9 +48,7 @@ object Main:
         println(ImpactRenderer.json(ImpactReport(reportPath, "", false, false, diagnostics = errors.diagnostics.toList)))
       else if args.headOption.contains("report") && args.contains("--json") then
         val report = GuaranteeReport(reportPath, Nil, Nil, errors.diagnostics.toList, Nil)
-        val json = ReportRenderer.value(report)
-        if args.exists(a => a == "--export" || a.startsWith("--export=")) then json("schemaVersion") = 2
-        println(json.render())
+        println(ReportRenderer.json(report))
       else if args.headOption.contains("implement") && args.contains("--json") then
         println(ImplementRenderer.error(errors))
       else Console.err.println(DiagnosticRenderer.render(errors))

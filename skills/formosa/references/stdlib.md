@@ -1,7 +1,7 @@
 # Standard library
 
 Import the module with `@import` and its exact path. Call functions without a module prefix. The
-compiler includes the sources. To inspect declarations for your installed version, parse a small
+compiler includes the sources. To inspect declarations, parse a small
 `.fz` file that imports the module and read the signatures, descriptions and effects in the output.
 
 ## Pure foundation

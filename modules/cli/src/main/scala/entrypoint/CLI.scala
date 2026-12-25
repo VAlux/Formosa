@@ -66,7 +66,7 @@ class CLI(val context: CliContext):
 
   private val impactCommand = Command("impact", "Preview changes since a saved snapshot offline") {
     val baseline = Opts.option[Path]("baseline", help = "Read a specific snapshot file").orNone
-    val json = Opts.flag("json", help = "Print a versioned JSON report").orFalse
+    val json = Opts.flag("json", help = "Print a JSON report").orFalse
     val recheck = Opts.flag("recheck", help = "Check current guarantees with the local verifier").orFalse
     val timeout = Opts.option[Int]("timeout", help = "Seconds per solver query with --recheck (default 10)").orNone
     (file, baseline, json, recheck, timeout, proofs).mapN(ImpactOptions.apply).map(context.impact)
@@ -84,7 +84,7 @@ class CLI(val context: CliContext):
 
   private val reportCommand: Command[Result[Unit]] =
     Command("report", "Show guarantees, assumptions and evidence for an application or export") {
-      val json = Opts.flag("json", help = "Print a versioned JSON report").orFalse
+      val json = Opts.flag("json", help = "Print a JSON report").orFalse
       val required = Opts.options[String]("require-proven", help = "Require proof of a reachable callable").orEmpty
       val exported = Opts.option[Path]("export", help = "Check a specific exported library").orNone
       (file, solverTimeout, proofs, json, required, exported).mapN(ReportOptions.apply).map(context.report.run)
@@ -118,7 +118,7 @@ class CLI(val context: CliContext):
     Command("implement", "List blocks that need code, or check and store code you wrote. Never calls a model") {
       val sources = Opts.arguments[String](metavar = "NAME=FILE").orEmpty
       val verified = Opts.flag("verified", help = "Read files as scalar IR and prove their contracts with Z3").orFalse
-      val json = Opts.flag("json", help = "Print a versioned JSON result").orFalse
+      val json = Opts.flag("json", help = "Print a JSON result").orFalse
       (file, sources, verified, solverTimeout, json).mapN(ImplementOptions.apply).map(context.implement)
     }
 

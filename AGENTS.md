@@ -41,7 +41,8 @@ The C/clang backend, C templates/fragments, and packaged runtime provider manife
 
 ## Commands
 
-Run SBT from the repository root. Generated programs and Go-backed tests need `go` and `gofmt` on `PATH`.
+Run SBT from the repository root. CLI commands run through SBT and Go-backed tests need `go` and `gofmt` on `PATH`, and
+proofs need `z3`. The installed `formosa` CLI includes its own Go and Z3, so use it for examples without checking for either.
 
 ```bash
 sbt compile

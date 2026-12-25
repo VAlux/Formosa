@@ -178,14 +178,14 @@ provider settings. Neither updates the local cache. Treat the bundle as trusted 
 `formosa report file.fz --export DIR` validates the release and reproduces its sources offline.
 Only matching IR proofs that pass solver replay can discharge pinned block assumptions. A
 hand-written replacement remains assumed and its original body cannot establish a caller proof.
-The JSON schema is v2 for exports. The source-only commands retain their existing behavior.
+The JSON report has the same layout as for a source program, with the release described in `export`.
 See the [flight walkthrough](examples/flight-control-system/verification.md#export-swap-and-restore).
 
 ## Offline change impact
 
 `formosa snapshot file.fz [--output FILE]` captures a valid resolved program. The default baseline
 lives under `.formosa/snapshots/` keyed by the normalized entry path relative to the working directory.
-The versioned JSON contains declaration fingerprints, dependency edges, source locations, match coverage
+The JSON contains declaration fingerprints, dependency edges, source locations, match coverage
 and local pin references. Write a new baseline explicitly after accepting an edit.
 
 `formosa impact file.fz [--baseline FILE] [--json] [--recheck [--timeout seconds] [--proofs FILE]]`
@@ -215,7 +215,7 @@ blocks can be replayed even under an uncontracted entry flow. Only matching evid
 discharge an assumption. Missing, stale and corrupt evidence carry explanations. The verified generation
 harness can confirm block tests. Ordinary artifacts and flow tests provide no durable test receipt.
 
-The [versioned report](README.md#json-schema-version-1) separates classification, proof, test evidence
+The [JSON report](README.md#json-report) separates classification, proof, test evidence
 and origin. `PROVEN` covers the supported semantics under declared preconditions. `CONDITIONAL` flows
 list their remaining assumptions. `ASSUMED`, `UNCHECKED`, `TESTED` and `TRUSTED` do not satisfy a proof
 requirement. `FAILED` and `INCONCLUSIVE` always fail CI. Every repeated `--require-proven` target must be

@@ -122,8 +122,7 @@ object ReportRenderer:
   private[entrypoint] def value(report: GuaranteeReport): Obj =
     val counts = Obj("reachable" -> report.callables.size)
     GuaranteeStatus.values.foreach(status => counts(id(status)) = report.summary(status))
-    val rendered = Obj(
-      "schemaVersion" -> 1,
+    Obj(
       "program" -> report.program,
       "summary" -> counts,
       "callables" -> Arr.from(report.callables.map(callable)),
@@ -139,11 +138,14 @@ object ReportRenderer:
       "requirements" -> Arr.from(report.requirements.map { r =>
         Obj("name" -> r.name, "satisfied" -> r.satisfied, "reason" -> string(r.reason))
       }),
+      "export" -> report.exported.fold[Value](ujson.Null)(e =>
+        Obj(
+          "backend" -> e.backend,
+          "name" -> e.name,
+          "root" -> e.root,
+          "digest" -> e.digest,
+          "replaced" -> string(e.replaced)
+        )
+      ),
       "success" -> report.success
     )
-    report.exported.foreach { e =>
-      rendered("schemaVersion") = 2
-      rendered("export") = Obj("backend" -> e.backend, "name" -> e.name, "root" -> e.root,
-        "digest" -> e.digest, "replaced" -> string(e.replaced))
-    }
-    rendered

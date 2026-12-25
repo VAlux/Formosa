@@ -102,16 +102,15 @@ private[entrypoint] object ImplementRenderer:
   def json(result: Response): String = (result match
     case Response.Listed(program, blocks, sources) =>
       Obj(
-        "schemaVersion" -> 1,
         "program" -> program,
         "backend" -> GoBackend.id.value,
         "blocks" -> Arr.from(blocks.map(pending(_, sources)))
       )
-    case Response.Checked(outcomes) => Obj("schemaVersion" -> 1, "results" -> Arr.from(outcomes.map(outcome)))
+    case Response.Checked(outcomes) => Obj("results" -> Arr.from(outcomes.map(outcome)))
   ).render()
 
   def error(report: DiagnosticReport): String =
-    Obj("schemaVersion" -> 1, "diagnostics" -> diagnostics(report)).render()
+    Obj("diagnostics" -> diagnostics(report)).render()
 
   private def diagnostics(report: DiagnosticReport): Arr = Arr.from(report.diagnostics.map { d =>
     Obj("message" -> d.message, "source" -> ReportRenderer.source(d.source))
