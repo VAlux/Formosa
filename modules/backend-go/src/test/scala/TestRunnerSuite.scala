@@ -529,6 +529,146 @@ class TestRunnerSuite extends munit.FunSuite:
     )
     unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
 
+  test("lists grow, transform and keep their values"):
+    val file = writeTempProgram(
+      """struct Point
+        |  x: int
+        |  tags: list<string>
+        |
+        |enum Side
+        |  Left
+        |  Right
+        |
+        |flow evens(xs: list<int>) -> out: list<int>
+        |  out = xs.filter(x => x % 2 == 0).map(x => x * 10)
+        |
+        |  test literals follow the other side
+        |    expect evens([1, 2, 3, 4]) == [20, 40]
+        |    expect [20] == evens([2])
+        |    expect evens([1]) == []
+        |    expect evens([]).length == 0
+        |    expect list<int>[20] == evens([2, 3])
+        |    expect evens([2]) != [20, 20]
+        |
+        |flow intoLong(n: int) -> out: long
+        |  out = if n > 0 then 2 else 1
+        |
+        |flow collect(n: int) -> out: list<long>
+        |  var out = []
+        |  for x in 0..n:
+        |    out := out + [intoLong(x)]
+        |
+        |  test an empty output takes its type
+        |    expect collect(3) == [1, 2, 2]
+        |
+        |flow words(xs: list<string>) -> out: string
+        |  out = xs.fold("", (text, x) => if text == "" then x else f"{text} {x}")
+        |
+        |  test joins in order
+        |    expect words(["a", "b", "c"]) == "a b c"
+        |    expect words([]) == ""
+        |
+        |flow branches(n: int) -> out: list<int>
+        |  base = list<int>[1] + [2]
+        |  left = base + [3]
+        |  right = base + [4]
+        |  var grown = left
+        |  for x in right.drop(1):
+        |    grown := grown + [x + n]
+        |  kept = grown.take(3) + [9]
+        |  out = left + right + grown + kept
+        |
+        |  test values that share memory stay apart
+        |    expect branches(0) == [1, 2, 3, 1, 2, 4, 1, 2, 3, 2, 4, 1, 2, 3, 9]
+        |
+        |flow queue(n: int) -> total: int
+        |  var waiting = list<int>[]
+        |  var sum = 0
+        |  for x in 0..n:
+        |    waiting := waiting + [x]
+        |    if waiting.length > 3:
+        |      sum := sum + waiting[0]
+        |      waiting := waiting.drop(1)
+        |  total = sum
+        |
+        |  test a queue drops its first item
+        |    expect queue(100000) == queue(100000)
+        |    expect queue(6) == 3
+        |
+        |flow tagged(points: list<Point>) -> out: list<Point>
+        |  out = points.map(p => {p with tags: p.tags + ["seen"]})
+        |
+        |  test structs and nested lists
+        |    before = {x: 1, tags: ["a"]}
+        |    expect tagged([before, {x: 2, tags: []}]) == [{x: 1, tags: ["a", "seen"]}, {x: 2, tags: ["seen"]}]
+        |    expect before.tags == ["a"]
+        |
+        |flow grid(rows: int) -> out: list<list<int>>
+        |  var out = []
+        |  for y in 0..rows:
+        |    var row = list<int>[]
+        |    for x in 0..y:
+        |      row := row + [x * y]
+        |    out := out + [row]
+        |
+        |  test lists of lists
+        |    expect grid(3) == [[], [0], [0, 2]]
+        |    expect grid(3)[2][1] == 2
+        |    expect grid(3).map(row => row.fold(0, (sum, x) => sum + x)).fold(0, (sum, x) => sum + x) == 2
+        |
+        |flow sides(n: int) -> out: int
+        |  order = list<Side>[Side.Left, Side.Right, Side.Left]
+        |  var lefts = 0
+        |  for side in order:
+        |    if side == Side.Left:
+        |      lefts := lefts + 1
+        |  for x in [1, 2, 3]:
+        |    lefts := lefts + x
+        |  out = lefts + order.map(_ => n).length + [1, 2].length
+        |
+        |  test enums, arrays and unused items
+        |    expect sides(7) == 13
+        |
+        |flow parts(xs: list<double>) -> out: list<double>
+        |  out = xs.take(2) + xs.drop(2)
+        |
+        |  test counts are limited to the list
+        |    expect parts([1, 2.5, 3]) == [1.0, 2.5, 3.0]
+        |    expect parts([1]) == [1]
+        |    xs = list<int>[1, 2]
+        |    expect xs.take(-1) == []
+        |    expect xs.drop(-1) == xs
+        |    expect xs.take(9) == xs
+        |    expect xs.drop(9) == []
+        |    var i = 0
+        |    for x in xs.map(x => x * 2):
+        |      i := i + x
+        |    expect i == 6
+        |
+        |flow empty(on: bool, xs: list<int>) -> out: list<int>
+        |  a = if on then xs else []
+        |  b =
+        |    on match
+        |      case true: []
+        |      default: xs
+        |  out = a + b + (if xs.length > 0 and xs[0] > 5 then [0] else [])
+        |
+        |  test empty branches
+        |    expect empty(true, [7]) == [7, 0]
+        |    expect empty(false, []) == []
+        |""".stripMargin
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
+  test("list failures show values and source lines"):
+    def failure(body: String): String =
+      val file = writeTempProgram(s"flow item(xs: list<string>, i: int) -> out: string\n  out = xs[i]\n\n  test case\n    $body\n")
+      render(expectFailure(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file)))))
+    val differs = failure("expect list<string>[item([\"a\"], 0), \"b\"] == [\"a\"]")
+    assert(differs.contains("actual   [\"a\", \"b\"]") && differs.contains("expected [\"a\"]"), differs)
+    val outside = failure("expect item([\"a\"], 3) == \"\"")
+    assert(outside.contains(":2: index 3 is out of range for a list of length 1"), outside)
+
   test("a wrong assertion after an update fails and shows the current value"):
     val file = writeTempProgram(
       """flow same(n: int) -> out: int

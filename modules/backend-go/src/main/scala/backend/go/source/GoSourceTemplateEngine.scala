@@ -39,7 +39,7 @@ object GoSourceTemplateEngine:
       case asset: Asset if asset.templated => renderTemplatedAsset(asset, structs)
       case asset: Asset                    => renderAsset(asset)
       case encoder: DerivedEncoder if encoder.format == DeriveFormat.Json =>
-        GoJsonSerialization.renderJsonEncoder(encoder)
+        GoJsonSerialization.renderJsonEncoder(encoder, structs)
       case decoder: DerivedDecoder if decoder.format == DeriveFormat.Json =>
         GoJsonSerialization.renderJsonDecoder(decoder, structs)
       case other =>
@@ -96,7 +96,9 @@ object GoSourceTemplateEngine:
       case TemplateToken.Json(path) =>
         imports += "encoding/json"
         val varName = "__fm_json_" + path.mkString("_")
-        bodyLines += s"$varName, _ := json.Marshal(${renderPath(path)})"
+        val structMap = structs.map(s => s.name -> s).toMap
+        val tpe = SourceTemplateEngine.validatePath(path, asset.inputs, structMap).fold(sys.error, identity)
+        bodyLines += s"$varName, _ := json.Marshal(${copyLists(renderPath(path), tpe, structMap)})"
         bodyLines += s"__fm_sb.Write($varName)"
     }
     val params = renderGeneratedParams(asset.inputs)
@@ -127,6 +129,7 @@ object GoSourceTemplateEngine:
     def domains(tpe: FormosaType): List[FormosaType.Finite] = tpe match
       case d: FormosaType.Finite => List(d)
       case FormosaType.Array(elem, _) => domains(elem)
+      case FormosaType.ListOf(elem) => domains(elem)
       case _ => Nil
     val enums = (extraTypes.toList ++ structs.flatMap(_.fields.map(_.tpe))).flatMap(domains).distinct
     val declarations = enums.map { domain =>
@@ -263,6 +266,15 @@ object GoSourceTemplateEngine:
       }
       lines += """fmt.Print("]")"""
       lines.toList
+    case FormosaType.ListOf(elementType) =>
+      List(
+        """fmt.Print("[")""",
+        s"for __fm_i, __fm_item := range $src {",
+        "  _ = __fm_item",
+        "  if __fm_i > 0 {",
+        """    fmt.Print(", ")""",
+        "  }"
+      ) ++ renderPrintValue(elementType, "__fm_item", structMap).map("  " + _) ++ List("}", """fmt.Print("]")""")
     case _ =>
       List(s"fmt.Print($src)")
 

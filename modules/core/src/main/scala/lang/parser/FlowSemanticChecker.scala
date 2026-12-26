@@ -36,8 +36,11 @@ private[parser] final class FlowSemanticChecker(
     case FlowExpr.StructUpdate(base, fields, _, _) =>
       validateExpr(base, flowName, visibleFlows, insideLoop) ++
         fields.toVector.flatMap((_, value) => validateExpr(value, flowName, visibleFlows, insideLoop))
-    case FlowExpr.ArrayLiteral(items) =>
+    case FlowExpr.ArrayLiteral(items, _, _) =>
       items.toVector.flatMap(validateExpr(_, flowName, visibleFlows, insideLoop))
+    case FlowExpr.Method(target, _, args, _, _) =>
+      (target :: args).toVector.flatMap(validateExpr(_, flowName, visibleFlows, insideLoop))
+    case FlowExpr.Lambda(_, body) => validateExpr(body, flowName, visibleFlows)
     case FlowExpr.Field(target, _) => validateExpr(target, flowName, visibleFlows, insideLoop)
     case FlowExpr.Index(target, index, _) =>
       validateExpr(target, flowName, visibleFlows, insideLoop) ++

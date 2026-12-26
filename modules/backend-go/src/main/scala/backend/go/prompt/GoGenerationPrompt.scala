@@ -63,12 +63,18 @@ object GoGenerationPrompt extends FormosaPrompt:
     val typesSection = GoSourceTemplateEngine.renderTypeDefinitions(structs, block.inputs.map(_.tpe) :+ block.output.tpe)
     val renderedDescription = PromptInterpolation.renderBlockDescription(block, structs)
 
-    val header =
+    val types =
       if typesSection.isBlank then ""
       else s"""|Available Go types:
                |$typesSection
                |
                |""".stripMargin
+    val structMap = structs.map(s => s.name -> s).toMap
+    val lists =
+      if (block.output :: block.inputs).exists(p => FormosaType.containsList(p.tpe, structMap)) then
+        "A Formosa list maps to a Go slice and can be empty.\n\n"
+      else ""
+    val header = types + lists
 
     if block.output.tpe == FormosaType.Unit then
       s"""|${header}Effect block specification:
@@ -137,8 +143,10 @@ object GoGenerationPrompt extends FormosaPrompt:
       fields.map { case (name, value) => s"$name: ${renderExpr(value)}" }.mkString("{ ", ", ", " }")
     case FlowExpr.StructUpdate(base, fields, _, _) =>
       fields.map { case (name, value) => s"$name: ${renderExpr(value)}" }.mkString(s"{ ${renderExpr(base)} with ", ", ", " }")
-    case FlowExpr.ArrayLiteral(items) =>
-      items.map(renderExpr).mkString("[", ", ", "]")
+    case FlowExpr.ArrayLiteral(items, element, _) => FlowExpr.showArray(items, element, renderExpr)
+    case FlowExpr.Method(target, name, args, _, _) =>
+      s"${renderExpr(target)}.$name(${args.map(renderExpr).mkString(", ")})"
+    case FlowExpr.Lambda(params, body) => FlowExpr.showLambda(params, body, renderExpr)
     case FlowExpr.Index(target, index, _) =>
       s"${renderExpr(target)}[${renderExpr(index)}]"
     case FlowExpr.Binary(op, left, right, _) =>

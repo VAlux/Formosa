@@ -12,6 +12,7 @@ object TypeDependencies:
     case FormosaType.Named(name)       => Set(name)
     case FormosaType.Finite(id, _)     => Set(id)
     case FormosaType.Array(element, _) => names(element)
+    case FormosaType.ListOf(element)   => names(element)
     case _                             => Set.empty
 
   /** Visit nested expression regions, match arms, setup statements and both sides of assertions. */
@@ -27,6 +28,7 @@ object TypeDependencies:
     val result = mutable.Set.empty[String]
     visit(tree) {
       case FlowLiteral.Variant(domain, _) => result += domain.id
+      case FlowExpr.ArrayLiteral(_, Some(element), _) => result ++= names(element)
       case FlowExpr.StructUpdate(_, _, _, struct) => result ++= struct.fold(structs)(List(_)).map(_.name)
       case FlowExpr.StructLiteral(fields) =>
         val keys = fields.map(_._1).toSet

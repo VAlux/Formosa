@@ -1,0 +1,15 @@
+func ${name}(raw json.RawMessage) error {
+  var items []json.RawMessage
+  if err := json.Unmarshal(raw, &items); err != nil {
+    return err
+  }
+  if items == nil {
+    return fmt.Errorf("expected a list, got null")
+  }
+  for idx, item := range items {
+    if err := ${elementValidator}(item); err != nil {
+      return fmt.Errorf("index %d: %w", idx, err)
+    }
+  }
+  return nil
+}

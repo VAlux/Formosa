@@ -40,8 +40,8 @@ flow canEdit(role: Access) -> allowed: bool
 - Use `unit` only for no value. Use `bytes` for binary I/O between flows and runtime calls. Generated
   block signatures cannot contain `bytes`, including inside aggregates. Pass only scalars via CLI arguments.
 - Declare a `struct` with one typed field per line. Supply all fields in a literal. When shapes overlap, pass
-  the literal directly to a typed parameter to disambiguate it. Arrays are fixed-size and homogeneous.
-  Index from zero with an `int`. Guard dynamic indices before reading.
+  the literal directly to a typed parameter to disambiguate it. An array such as `[int: 4]` has a fixed size.
+  Use a [list](#lists) for any other number of items. Index from zero with an `int`. Guard dynamic indices before reading.
 - Copy a struct with some fields replaced using `{timer with paused: true}`. Nest updates for inner structs, as in
   `{timer with clock: {timer.clock with left: 0}}`. The original value stays the same.
 
@@ -60,6 +60,48 @@ flow selected(order: Order) -> price: int
 flow Main(regular: int, sale: int, useSale: bool) -> price: int
   price = selected({prices: [regular, sale], discounted: useSale})
 ```
+
+## Lists
+
+Use `list<T>` for any number of items. `T` can be any type except `unit`, including structs and other lists. Lists never
+change, so each operation returns a new one.
+
+```fz
+struct Task
+  title: string
+  minutes: int
+
+flow short(tasks: list<Task>, limit: int) -> titles: list<string>
+  titles = tasks.filter(t => t.minutes <= limit).map(t => t.title)
+
+  test selects short tasks
+    expect short([{title: "Call", minutes: 5}, {title: "Report", minutes: 90}], 10) == ["Call"]
+    expect short([], 10) == []
+
+flow total(tasks: list<Task>) -> minutes: int
+  minutes = tasks.fold(0, (sum, t) => sum + t.minutes)
+
+  test adds minutes
+    expect total([{title: "Call", minutes: 5}, {title: "Report", minutes: 90}]) == 95
+
+flow countdown(from: int) -> steps: list<int>
+  var left = list<int>[]
+  for x in 0..from:
+    left := left + [from - x]
+  steps = left
+
+  test counts down
+    expect countdown(3) == [3, 2, 1]
+```
+
+- `[1, 2]` is a list where one is expected: an output, argument, struct field, or the other side of `+` or `==`. In a plain
+  binding it's a fixed array, so write `xs = list<int>[1, 2]`. An empty list in a binding also needs its type.
+- Available: `xs + ys`, `xs[i]`, `xs.length`, `map`, `filter`, `fold(start, (total, x) => ...)`, `take(n)`, `drop(n)`. There is no
+  sort or search. Write them with these functions, or use a block.
+- An index out of range stops the program. `take` and `drop` accept any count.
+- Functions such as `x => x + 1` hold one inline expression and work only as arguments of `map`, `filter` and `fold`. Call a
+  helper flow for longer logic, and use `for` for actions without a result.
+- `==` between lists works in tests only. Lists can't be `Main` inputs, and flows that use them can't be proven.
 
 ## Constants
 
@@ -112,7 +154,7 @@ flow Main(name: string) -> label: string
 - A named test can bind setup values and have multiple assertions at the top level of the test body.
   Test bodies can use `var`, `:=`, `while`, `for` and `if`. Each `expect` sees the current values.
   Write any Boolean expression after `expect`. A single comparison such as `expect f(x) == 3` also reports
-  both values when it fails, and can compare structs and arrays with `==`.
+  both values when it fails, and can compare structs, arrays and lists with `==`.
 - Block tests may call **only the enclosing block**, even in setup. Pure flow tests may call pure helpers.
   Tests cannot reach effects. For the example above, parsing works immediately. The flow test needs a
   built implementation of `initials`.
@@ -203,8 +245,8 @@ flow Main(n: int) -> total: int
 
 Use `for x in low..high:` to count. It covers `low` up to, but not including, `high`, so write `1..n + 1` to include `n`.
 Bounds are `int` or `long` and are evaluated once. The loop variable can't be updated and ends with the loop.
-Use `_` when the body doesn't need it. `for` has no step, and it can't go through an array directly. Like `while`,
-it can't be proven.
+Use `_` when the body doesn't need it. `for` has no step. Use `for x in xs:` for the items of a list or array.
+Like `while`, it can't be proven.
 
 ```fz
 flow Main(n: int) -> total: int

@@ -19,7 +19,7 @@ Don't edit files there. Supply block code with `formosa implement`.
   configured model generate it. Specify edge cases in the body too.
 - Isolate I/O in a thin flow such as `Main`. Import runtime **builtins** for supported effects. Use an **effect**
   for a custom generated action returning `unit`. Put testable decisions in pure helpers.
-- Read [language and tests](references/language.md) for declarations, structs, arrays, control flow,
+- Read [language and tests](references/language.md) for declarations, structs, arrays, lists, control flow,
   interpolation, effects and test syntax. Read [web and JSON](references/web.md) for codecs, HTTP and browser
   assets, or [verification](references/verification.md) for contracts, induction and proof diagnostics.
 

@@ -88,6 +88,8 @@ object PromptInterpolation:
         .mkString("{", ", ", "}")
     case FormosaType.Array(elementType, size) =>
       s"""{"size": $size, "items": [${renderValue(elementType, s"$path[*]", structMap)}]}"""
+    case FormosaType.ListOf(elementType) =>
+      s"[${renderValue(elementType, s"$path[*]", structMap)}, ...]"
     case scalar =>
       s"<$path:${scalar.render}>"
 
@@ -133,8 +135,12 @@ object PromptInterpolation:
       }
     case FlowExpr.StructUpdate(base, fields, _, _) =>
       (base :: fields.map(_._2)).iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
-    case FlowExpr.ArrayLiteral(items) =>
+    case FlowExpr.ArrayLiteral(items, _, _) =>
       items.iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
+    case FlowExpr.Method(target, _, args, _, _) =>
+      (target :: args).iterator.map(findInvocationArgs(name, _)).collectFirst { case Some(found) => found }
+    case FlowExpr.Lambda(_, body) =>
+      findInvocationArgs(name, body)
     case FlowExpr.Index(target, index, _) =>
       findInvocationArgs(name, target).orElse(findInvocationArgs(name, index))
     case FlowExpr.Binary(_, left, right, _) =>
@@ -188,9 +194,9 @@ object PromptInterpolation:
         case FlowExpr.StructLiteral(fields) <- materializeConcreteExpr(base, env)
         case FlowExpr.StructLiteral(changed) <- materializeConcreteExpr(FlowExpr.StructLiteral(updates), env)
       yield FlowExpr.StructLiteral(fields.map((name, value) => name -> changed.toMap.getOrElse(name, value)))
-    case FlowExpr.ArrayLiteral(items) =>
+    case FlowExpr.ArrayLiteral(items, element, _) =>
       val resolved = items.map(materializeConcreteExpr(_, env))
-      Option.when(resolved.forall(_.nonEmpty))(FlowExpr.ArrayLiteral(resolved.flatten))
+      Option.when(resolved.forall(_.nonEmpty))(FlowExpr.ArrayLiteral(resolved.flatten, element))
     case FlowExpr.Field(target, fieldName) =>
       materializeConcreteExpr(target, env).flatMap {
         case FlowExpr.StructLiteral(fields) => fields.find(_._1 == fieldName).flatMap { case (_, value) => Some(value) }
@@ -198,12 +204,12 @@ object PromptInterpolation:
       }
     case FlowExpr.Index(target, FlowExpr.Literal(FlowLiteral.Int32(index)), _) =>
       materializeConcreteExpr(target, env).flatMap {
-        case FlowExpr.ArrayLiteral(items) => items.lift(index)
+        case FlowExpr.ArrayLiteral(items, _, _) => items.lift(index)
         case _                            => None
       }
     case FlowExpr.Index(target, FlowExpr.Literal(FlowLiteral.Int64(index)), _) =>
       materializeConcreteExpr(target, env).flatMap {
-        case FlowExpr.ArrayLiteral(items) => items.lift(index.toInt)
+        case FlowExpr.ArrayLiteral(items, _, _) => items.lift(index.toInt)
         case _                            => None
       }
     case _ =>
@@ -220,7 +226,7 @@ object PromptInterpolation:
             None
       case InterpPathSegment.Index(index) :: tail =>
         expr match
-          case FlowExpr.ArrayLiteral(items) =>
+          case FlowExpr.ArrayLiteral(items, _, _) =>
             items.lift(index).flatMap(resolveConcretePath(_, tail))
           case _ =>
             None
@@ -243,8 +249,10 @@ object PromptInterpolation:
             s""""${field.name}": ${renderConcreteValue(value, field.tpe, structMap)}"""
           }
           .mkString("{", ", ", "}")
-      case (FlowExpr.ArrayLiteral(items), arrayType: FormosaType.Array) =>
+      case (FlowExpr.ArrayLiteral(items, _, _), arrayType: FormosaType.Array) =>
         items.map(renderConcreteValue(_, arrayType.elementType, structMap)).mkString("[", ", ", "]")
+      case (FlowExpr.ArrayLiteral(items, _, _), FormosaType.ListOf(elementType)) =>
+        items.map(renderConcreteValue(_, elementType, structMap)).mkString("[", ", ", "]")
       case _ =>
         renderValue(tpe, "<example>", structMap)
 

@@ -9,12 +9,13 @@ import lang.model.GeneratedCallableDef.{DerivedDecoder, DerivedEncoder}
 import scala.collection.mutable
 
 object GoJsonSerialization:
-  def renderJsonEncoder(encoder: DerivedEncoder): String =
+  def renderJsonEncoder(encoder: DerivedEncoder, structs: List[StructDef]): String =
+    val value = copyLists("in_value", FormosaType.Named(encoder.targetType), structs.map(s => s.name -> s).toMap)
     GoSourceTemplateEngine.renderGoFile(
       List("encoding/json"),
       ResourceLoader.renderTemplate(
         "json_encoder.go.tmpl",
-        Map("name" -> sanitizeName(encoder.name), "targetType" -> sanitizeTypeName(encoder.targetType))
+        Map("name" -> sanitizeName(encoder.name), "targetType" -> sanitizeTypeName(encoder.targetType), "value" -> value)
       )
     )
 
@@ -75,6 +76,11 @@ object GoJsonSerialization:
             ResourceLoader.renderTemplate(
               "json_validator_array.go.tmpl",
               Map("name" -> fnName, "size" -> size.toString, "elementValidator" -> emit(elementType))
+            )
+          case FormosaType.ListOf(elementType) =>
+            ResourceLoader.renderTemplate(
+              "json_validator_list.go.tmpl",
+              Map("name" -> fnName, "elementValidator" -> emit(elementType))
             )
           case FormosaType.Unit =>
             sys.error("JSON serialization does not support unit")

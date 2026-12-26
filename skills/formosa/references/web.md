@@ -5,7 +5,7 @@
 Place `@derives json as encoder, decoder` before a struct's fields. Omit the comma and decoder for
 encoding only. These are pure, compiler-generated functions. The decoder creates a type named
 `<Struct>JsonResult` with `ok: bool`, `value: <Struct>` and `error: string`. Check `ok` before accessing
-`value`. Decoding checks for required fields and fixed array lengths. The Go decoder can accept JSON
+`value`. Decoding checks for required fields and fixed array lengths, and rejects `null` for a list. The Go decoder can accept JSON
 `null` for a scalar and leave its zero value, such as `""` or `0`. If the application must distinguish
 null from zero, validate the raw input before decoding. Test malformed input as well.
 

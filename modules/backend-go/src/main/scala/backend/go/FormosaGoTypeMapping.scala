@@ -97,6 +97,7 @@ object FormosaGoTypeMapping:
     case d: FormosaType.Finite => enumName(d)
     case FormosaType.Named(name)      => sanitizeTypeName(name)
     case FormosaType.Array(elem, len) => s"[$len]${mapType(elem)}"
+    case FormosaType.ListOf(elem)     => s"[]${mapType(elem)}"
 
   def mapType(formosaType: FormosaType, knownStructs: Set[String]): String =
     mapType(formosaType)
@@ -128,6 +129,27 @@ object FormosaGoTypeMapping:
     case d: FormosaType.Finite => enumName(d)
     case FormosaType.Named(name)      => sanitizeName(name)
     case FormosaType.Array(elem, len) => s"a_${sanitizeTypeToken(elem)}_$len"
+    case FormosaType.ListOf(elem)     => s"l_${sanitizeTypeToken(elem)}"
+
+  /** Copy of a value in which no list shares memory with `src` and no list is nil. Generated code shares lists freely
+    * because it never changes them, but block code can change its arguments, and Go encodes a nil slice as JSON null.
+    */
+  def copyLists(src: String, tpe: FormosaType, structMap: Map[String, StructDef]): String =
+    val goType = mapType(tpe)
+    def nested(inner: FormosaType): Boolean = FormosaType.containsList(inner, structMap)
+    tpe match
+      case FormosaType.ListOf(elem) if nested(elem) =>
+        s"func(v $goType) $goType { r := make($goType, len(v)); for i := range v { r[i] = ${copyLists("v[i]", elem, structMap)} }; return r }($src)"
+      case FormosaType.ListOf(_) => s"append($goType{}, $src...)"
+      case FormosaType.Array(elem, _) if nested(elem) =>
+        s"func(v $goType) $goType { for i := range v { v[i] = ${copyLists("v[i]", elem, structMap)} }; return v }($src)"
+      case FormosaType.Named(name) if nested(tpe) =>
+        val fields = structMap(name).fields.filter(f => nested(f.tpe)).map { field =>
+          val target = s"v.${fieldName(field.name)}"
+          s"$target = ${copyLists(target, field.tpe, structMap)}"
+        }
+        s"func(v $goType) $goType { ${fields.mkString("; ")}; return v }($src)"
+      case _ => src
 
   def literalType(value: FlowLiteral): FormosaType = value match
     case Int32(_)         => FormosaType.Int32
@@ -200,6 +222,8 @@ object FormosaGoTypeMapping:
             )
           val items = values.map(jsonToGoLiteral(arrayType.elementType, _, structMap)).mkString(", ")
           s"${mapType(arrayType)}{$items}"
+        case list: FormosaType.ListOf =>
+          s"${mapType(list)}{${values.map(jsonToGoLiteral(list.elementType, _, structMap)).mkString(", ")}}"
         case other =>
           throw new IllegalArgumentException(s"Received JSON array for non-array type '$other'")
     case other => throw new IllegalArgumentException(s"Unsupported example value: $other")

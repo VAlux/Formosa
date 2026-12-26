@@ -52,8 +52,7 @@ private[parser] final class ConstantInliner(constants: Map[String, FlowLiteral])
     case FlowStmt.Repeat(names, cond, body) =>
       FlowStmt.Repeat(names, expr(cond, bound), block(body, bound)) -> bound
     case loop: FlowStmt.For =>
-      val (low, high) = (expr(loop.low, bound), expr(loop.high, bound))
-      loop.copy(low = low, high = high, body = block(loop.body, bound + loop.name)) -> bound
+      loop.copy(over = loop.over.map(expr(_, bound)), body = block(loop.body, bound + loop.name)) -> bound
 
   private def block(value: FlowBlock, bound: Bound): FlowBlock =
     val (stmts, scope) = statements(value.statements, bound)
@@ -69,7 +68,9 @@ private[parser] final class ConstantInliner(constants: Map[String, FlowLiteral])
       case Field(target, name)                 => Field(in(target), name)
       case StructLiteral(values)               => StructLiteral(fields(values))
       case StructUpdate(base, values, src, st) => StructUpdate(in(base), fields(values), src, st)
-      case ArrayLiteral(items)                 => ArrayLiteral(items.map(in))
+      case ArrayLiteral(items, element, src)   => ArrayLiteral(items.map(in), element, src)
+      case Method(target, name, args, src, t)  => Method(in(target), name, args.map(in), src, t)
+      case Lambda(params, body)                => Lambda(params, expr(body, bound ++ params))
       case Index(target, index, source)        => Index(in(target), in(index), source)
       case Binary(op, left, right, source)     => Binary(op, in(left), in(right), source)
       case Negate(arg, source)                 => Negate(in(arg), source)

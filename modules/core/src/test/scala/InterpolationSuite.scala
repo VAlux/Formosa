@@ -71,7 +71,7 @@ class InterpolationSuite extends munit.FunSuite:
   test("reports the line and reason of a wrong type or malformed string"):
     assert(rejected("string", "s + n").contains("""found string and int. Put a number into text with f"{value}""""))
     assert(!render(expectFailure(Parser.parseProgramDef(source("int", "s")))).contains("Put a number"))
-    assert(rejected("string", "p + p").contains("Operator '+' supports numbers and string, found Phase"))
+    assert(rejected("string", "p + p").contains("Operator '+' supports numbers, string and lists, found Phase"))
     assert(rejected("string", """f"{p}"""").contains("""f"..." accepts numbers, bool and string in braces, found Phase"""))
     assert(rejected("string", """f"{t}"""").contains("found Timer"))
     assert(rejected("int", """f"{n}"""").contains("Expected int"))

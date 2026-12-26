@@ -219,6 +219,7 @@ private[verification] final class VerificationConditionGenerator(
       case OrderedAtom.Literal(FlowLiteral.Bool(b))  => Truth(b)
       case OrderedAtom.Field(owner, field) =>
         atom(owner, env) match
+          case Ref(_, FormosaType.Array(_, size)) if field == "length" => Number(size, Int32)
           case Ref(name, tpe: FormosaType.Named) =>
             val key = s"$name.$field"
             fields(Port(name, tpe)).find(_.name == key).map(p => Ref(key, p.tpe))
@@ -227,7 +228,7 @@ private[verification] final class VerificationConditionGenerator(
       case OrderedAtom.Index(array, index, _) =>
         val offset = expect(atom(index, env), Int32, "array index")
         val items = array match
-          case OrderedAtom.Array(values) => values.map(atom(_, env))
+          case OrderedAtom.Array(values, _) => values.map(atom(_, env))
           case _ =>
             atom(array, env) match
               case Ref(name, tpe: FormosaType.Array) => fields(Port(name, tpe)).map(p => Ref(p.name, p.tpe))
@@ -265,6 +266,7 @@ private[verification] final class VerificationConditionGenerator(
           case FlowOperator.Ge  => Operator.Ge
           case FlowOperator.Div | FlowOperator.Mod => unsupported(target.name, s"operator '${op.token}'")
         Binary(term, left, right)
+      case OrderedAtom.Array(_, Some(_)) | _: OrderedAtom.Part => unsupported(target.name, "lists")
       case _ => unsupported(target.name, s"only int, long, bool and enum values are supported, found $value")
 
     private def read(items: List[Predicate], index: Predicate): Predicate =
@@ -338,7 +340,7 @@ private[verification] final class VerificationConditionGenerator(
             val local = statements(block.statements, env, stack)
             block.values.map(atom(_, local))
           env ++ names.zip(fork(test, results(yes), results(no)))
-        case (_, _: OrderedStmt.Repeat) => unsupported(target.name, "'while' and 'for' loops, use an annotated 'loop'")
+        case (_, _: OrderedStmt.Repeat) => unsupported(target.name, "'while', 'for' and list functions, use an annotated 'loop'")
         case (env, OrderedStmt.Discard(rhs)) =>
           value(rhs, env, stack)
           env

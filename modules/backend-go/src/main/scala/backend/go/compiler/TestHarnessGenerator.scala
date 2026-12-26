@@ -117,6 +117,11 @@ object TestHarnessGenerator:
         group("{", fields, "}")
       case array: FormosaType.Array =>
         group("[", (0 until array.size).toList.map(i => renderShown(s"$src[$i]", array.elementType, structMap)), "]")
+      case list: FormosaType.ListOf =>
+        val item = renderShown("item", list.elementType, structMap).mkString(", ")
+        val items = s"for _, item := range v { shown = append(shown, strings.Join([]string{$item}, \"\")) }"
+        val goType = _root_.backend.go.FormosaGoTypeMapping.mapType(list)
+        List(s"func(v $goType) string { shown := []string{}; $items; return \"[\" + strings.Join(shown, \", \") + \"]\" }($src)")
       case _ => List(s"fmt.Sprint($src)")
 
   private def renderFailure(
@@ -152,6 +157,13 @@ object TestHarnessGenerator:
         renderEquality(s"$lhsSrc[$idx]", s"$rhsSrc[$idx]", arrayType.elementType, structMap)
       }
       RenderedCondition.combine(checks, "&&")
+    case list: FormosaType.ListOf =>
+      val goType = _root_.backend.go.FormosaGoTypeMapping.mapType(list)
+      val item = renderEquality("a[i]", "b[i]", list.elementType, structMap)
+      val items = s"for i := range a { if !(${item.condition}) { return false } }"
+      item.copy(condition =
+        s"func(a, b $goType) bool { if len(a) != len(b) { return false }; $items; return true }($lhsSrc, $rhsSrc)"
+      )
     case FormosaType.Unit =>
       sys.error("Cannot compare unit in tests")
     case _ =>

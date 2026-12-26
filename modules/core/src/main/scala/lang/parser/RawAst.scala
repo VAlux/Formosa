@@ -3,7 +3,7 @@ package lang.parser
 import lang.*
 import lang.model.*
 import lang.model.flow.Flow.CallableTest
-import lang.model.flow.{FlowLiteral, FlowOperator}
+import lang.model.flow.{FlowLiteral, FlowOperator, LoopSource}
 
 /** Source-flow expression captured by the body parser before lowering and type checking.
   *
@@ -25,8 +25,14 @@ private[lang] object RawFlowExpr:
   final case class StructUpdate(base: RawFlowExpr, fields: List[(String, RawFlowExpr)], at: SourceOffset)
       extends RawFlowExpr
 
-  /** Source array literal before contextual type inference has assigned a concrete fixed-size array type. */
-  final case class ArrayLiteral(items: List[RawFlowExpr]) extends RawFlowExpr
+  /** Source array or list literal before contextual type inference. `element` is set for `list<int>[1, 2]`. */
+  final case class ArrayLiteral(items: List[RawFlowExpr], element: Option[FormosaType], at: SourceOffset)
+      extends RawFlowExpr
+
+  /** List function such as `xs.map(x => x + 1)`. Only its arguments can contain a [[Lambda]]. */
+  final case class Method(target: RawFlowExpr, name: String, args: List[RawFlowExpr], at: SourceOffset)
+      extends RawFlowExpr
+  final case class Lambda(params: List[String], body: RawFlowExpr) extends RawFlowExpr
 
   /** Source postfix indexing operation before it is lowered into the typed flow AST. */
   final case class Index(target: RawFlowExpr, index: RawFlowExpr, at: SourceOffset) extends RawFlowExpr
@@ -53,8 +59,7 @@ private[lang] object RawFlowStmt:
   final case class If(cond: RawFlowExpr, yes: List[RawFlowStmt], no: List[RawFlowStmt]) extends RawFlowStmt
   final case class For(
       name: String,
-      low: RawFlowExpr,
-      high: RawFlowExpr,
+      over: LoopSource[RawFlowExpr],
       body: List[RawFlowStmt],
       source: Option[SourceRef]
   ) extends RawFlowStmt
@@ -82,8 +87,7 @@ private[lang] object RawFlowSurfaceStmt:
   final case class While(cond: RawFlowExpr, body: List[RawFlowSurfaceStmt]) extends RawFlowSurfaceStmt
   final case class For(
       name: String,
-      low: RawFlowExpr,
-      high: RawFlowExpr,
+      over: LoopSource[RawFlowExpr],
       body: List[RawFlowSurfaceStmt],
       source: Option[SourceRef]
   ) extends RawFlowSurfaceStmt

@@ -527,6 +527,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | Group related fields | `struct` with typed fields | [Focus timer state](examples/focus-timer/timer.fz) |
 | Repeat work | `var`, `while` and `:=` | [Focus timer loop](examples/focus-timer/main.fz) |
 | Count through numbers | `for x in 0..10:` | [Console pong court](examples/console-pong/view.fz) |
+| Keep any number of values | `list<int>` with `map`, `filter`, `fold` and `for x in xs:` | [Leaderboard](examples/leaderboard.fz) |
 | Read input or print text | Import terminal functions | [Focus timer](examples/focus-timer/main.fz) |
 | Describe a side effect | `effect` with an `@effects` declaration | [Console snake](examples/console-snake.fz) |
 | Split a program into files | `@import` with a relative path | [Grade calculator](examples/grades.fz) |
@@ -534,7 +535,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 
 **Comments.** Use standalone `//` lines in code. Inside a block description or literal asset, those lines become part of the content.
 
-**Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
+**Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers, `list<int>` for a list of any length and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
 
 **Constants.** Write `const Limit = 28000` at the top level to name a number, string, `true` or `false`. Use the name in flows, contracts and tests, also from files that import it. A number takes the type it needs, just like a literal.
 
@@ -543,6 +544,17 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 **Struct updates.** Write `{timer with paused: true}` to copy a struct and replace the named fields. The original value stays the same.
 
 **Ranges.** Write `for x in 0..10:` to run the lines below it for 0 to 9. The upper bound is excluded, and both bounds are `int` or `long`. Update variables declared with `var` inside the loop. Write `for _ in 0..3:` when you don't need the number.
+
+**Lists.** Write `list<int>[1, 2]` for a list, or just `[1, 2]` where a list is expected. An empty list needs its type unless the context gives it. Lists never change. Each operation returns a new one.
+
+| To do this | Write |
+| --- | --- |
+| Add an item or join lists | `scores + [n]`, `first + second` |
+| Read one item or the length | `scores[0]`, `scores.length` |
+| Change or select items | `scores.map(x => x * 2)`, `scores.filter(x => x > 10)` |
+| Combine all items | `scores.fold(0, (sum, x) => sum + x)` |
+| Keep or skip the first items | `scores.take(3)`, `scores.drop(1)` |
+| Run steps for each item | `for x in scores:` |
 
 **Conditional steps.** Declare a variable with `var`, then update it in an `if` statement.
 
@@ -556,7 +568,7 @@ else if score > 50:
 
 **Long expressions.** Put an expression in parentheses to continue it on the next line. Indent continued lines by two spaces.
 
-**Multiline literals.** In flows and tests, indent each level of a JSON-style struct or array by two spaces. Align the closing brace or bracket with the line that opened it. Keep commas between fields and elements. You can also use `items = [...]` for a struct field.
+**Multiline literals.** In flows and tests, indent each level of a JSON-style struct, array or list by two spaces. Align the closing brace or bracket with the line that opened it. Keep commas between fields and elements. You can also use `items = [...]` for a struct field.
 
 ```fz
 struct Data

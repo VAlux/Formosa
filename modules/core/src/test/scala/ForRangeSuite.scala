@@ -1,6 +1,6 @@
 import lang.model.FormosaType.{Int32, Int64}
 import lang.model.flow.Flow.FlowBinding
-import lang.model.flow.{FlowExpr, FlowLiteral, FlowStmt}
+import lang.model.flow.{FlowExpr, FlowLiteral, FlowStmt, LoopSource}
 import lang.parser.Parser
 import testsupport.TestSupport.*
 import versioning.Fingerprint.hash
@@ -23,10 +23,10 @@ class ForRangeSuite extends munit.FunSuite:
   test("reads bounds, updated variables and the type of the range"):
     val plain = loop("0..n")
     assertEquals((plain.name, plain.names, plain.tpe), ("x", List("sum"), Some(Int32)))
-    assertEquals(plain.low, FlowExpr.Literal(FlowLiteral.Int32(0)))
-    assertEquals(plain.high, FlowExpr.Var("n"))
+    assertEquals(plain.over, LoopSource.Range(FlowExpr.Literal(FlowLiteral.Int32(0)), FlowExpr.Var("n")))
     val wide = loop("-2..big")
-    assertEquals((wide.low, wide.tpe), (FlowExpr.Literal(FlowLiteral.Int64(-2)), Some(Int64)))
+    assertEquals(wide.over, LoopSource.Range(FlowExpr.Literal(FlowLiteral.Int64(-2)), FlowExpr.Var("big")))
+    assertEquals(wide.tpe, Some(Int64))
     assertEquals(loop("n - 1 .. (n +\n    2) * 3").tpe, Some(Int32))
 
   test("bounds use constants, and the loop variable hides a constant in the body"):
@@ -55,8 +55,9 @@ class ForRangeSuite extends munit.FunSuite:
 
   test("reports malformed headers and bodies on their line"):
     rejects("  for x in 0..n\n    sum := x", "Expected ':' at the end of the 'for' line", 3)
-    for header <- List("n", "0..", "..n", "") do
-      rejects(s"  for x in $header:\n    sum := 1", "Expected a range of whole numbers", 3)
+    for header <- List("0..", "..n", "") do
+      rejects(s"  for x in $header:\n    sum := 1", "Expected a range such as", 3)
+    rejects("  for x in n:\n    sum := 1", "'for' needs a range such as 0..10, a list or an array, found int", 3)
     rejects("  for x in 0..n:", "Expected an indented 'for' body", 3)
     rejects("  for x in 0..n:\n    yield x", "A 'for' statement cannot use 'yield'", 4)
 

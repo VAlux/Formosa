@@ -34,6 +34,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
   private def resolve(tpe: FormosaType): FormosaType = tpe match
     case FormosaType.Named(name) => domains.getOrElse(name, tpe)
     case FormosaType.Array(element, size) => FormosaType.Array(resolve(element), size)
+    case FormosaType.ListOf(element) => FormosaType.ListOf(resolve(element))
     case other => other
   private def port(p: Port): Port = p.copy(tpe = resolve(p.tpe))
   private val rawFlows = raw.rawFlows.map(f => f.copy(inputs = f.inputs.map(port), output = port(f.output)))
@@ -102,6 +103,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     def containsEnum(t: FormosaType, seen: Set[String] = Set.empty): Boolean = resolve(t) match
       case _: FormosaType.Finite => true
       case FormosaType.Array(elem, _) => containsEnum(elem, seen)
+      case FormosaType.ListOf(elem) => containsEnum(elem, seen)
       case FormosaType.Named(id) if !seen(id) =>
         allStructMap.get(id).exists(_.fields.exists(f => containsEnum(f.tpe, seen + id)))
       case _ => false

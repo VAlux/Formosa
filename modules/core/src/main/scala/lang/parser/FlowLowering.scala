@@ -55,8 +55,8 @@ private[parser] object FlowLowering:
       case RawFlowStmt.If(cond, yes, no) =>
         def block(statements: List[RawFlowStmt]) = FlowBlock(statements.map(lowerRegionStmt), Nil)
         FlowStmt.Branch(Nil, lowerExpr(cond), block(yes), block(no))
-      case RawFlowStmt.For(name, low, high, body, source) =>
-        FlowStmt.For(name, lowerExpr(low), lowerExpr(high), Nil, FlowBlock(body.map(lowerRegionStmt), Nil), source)
+      case RawFlowStmt.For(name, over, body, source) =>
+        FlowStmt.For(name, over.map(lowerExpr), Nil, FlowBlock(body.map(lowerRegionStmt), Nil), source)
 
     private def lowerExpr(expr: RawFlowExpr): FlowExpr = expr match
       case RawFlowExpr.Var(name)      => FlowExpr.Var(name)
@@ -86,7 +86,11 @@ private[parser] object FlowLowering:
           fields.map((name, value) => name -> lowerExpr(value)),
           sourceOf(at)
         )
-      case RawFlowExpr.ArrayLiteral(items)  => FlowExpr.ArrayLiteral(items.map(lowerExpr))
+      case RawFlowExpr.ArrayLiteral(items, element, at) =>
+        FlowExpr.ArrayLiteral(items.map(lowerExpr), element, sourceOf(at))
+      case RawFlowExpr.Method(target, name, args, at) =>
+        FlowExpr.Method(lowerExpr(target), name, args.map(lowerExpr), sourceOf(at))
+      case RawFlowExpr.Lambda(params, body) => FlowExpr.Lambda(params, lowerExpr(body))
       case RawFlowExpr.Field(target, name)  => FlowExpr.Field(lowerExpr(target), name)
       case RawFlowExpr.Index(target, index, at) => FlowExpr.Index(lowerExpr(target), lowerExpr(index), sourceOf(at))
       case RawFlowExpr.Binary(op, left, right, at) =>
@@ -167,12 +171,12 @@ private[parser] object FlowLowering:
         case RawFlowSurfaceStmt.While(cond, body) =>
           val names = updated(body)
           FlowStmt.Repeat(names, lowerExpr(cond), block(body, names))
-        case RawFlowSurfaceStmt.For(name, low, high, body, source) =>
+        case RawFlowSurfaceStmt.For(name, over, body, source) =>
           if visible.contains(name) then
             throw FlowTypeError(s"'$name' is already declared with 'var'. Use another name for the loop variable", source)
           loopVars += name
           val names = updated(body)
-          FlowStmt.For(name, lowerExpr(low), lowerExpr(high), names, block(body, names), source)
+          FlowStmt.For(name, over.map(lowerExpr), names, block(body, names), source)
         case RawFlowSurfaceStmt.If(cond, yes, no) =>
           val names = updated(yes, no)
           FlowStmt.Branch(names, lowerExpr(cond), block(yes, names), block(no, names))

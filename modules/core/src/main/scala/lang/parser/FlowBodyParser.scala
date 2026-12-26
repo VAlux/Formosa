@@ -2,7 +2,7 @@ package lang.parser
 
 import fastparse.*
 import lang.model.{EffectSet, FormosaType, Port}
-import lang.model.flow.FlowLiteral
+import lang.model.flow.{FlowLiteral, LoopSource}
 import lang.parser.FlowExpressionGrammar.{inlineCaseLiteral, inlineFlowExpr, loopHeaderExpr}
 
 /** Indent-based reader that turns a flow's raw text body into a list of [[RawFlowSurfaceStmt]].
@@ -80,7 +80,7 @@ private[parser] final class FlowBodyParser(
     var checked = false
     lang.TypeDependencies.visit(expr) {
       case _: RawFlowExpr.Binary | _: RawFlowExpr.Negate | _: RawFlowExpr.StructUpdate | _: RawFlowExpr.Index |
-          _: RawFlowExpr.Format =>
+          _: RawFlowExpr.Format | _: RawFlowExpr.ArrayLiteral | _: RawFlowExpr.Method =>
         checked = true
     }
     if !checked then expr
@@ -349,8 +349,8 @@ private[parser] final class FlowBodyParser(
     case RawFlowSurfaceStmt.Bind(name, expr, false, false, _) => RawFlowStmt.Let(name, expr)
     case RawFlowSurfaceStmt.If(cond, yes, no) =>
       RawFlowStmt.If(cond, yes.map(regionStatement(line)), no.map(regionStatement(line)))
-    case RawFlowSurfaceStmt.For(name, low, high, body, source) =>
-      RawFlowStmt.For(name, low, high, body.map(regionStatement(line)), source)
+    case RawFlowSurfaceStmt.For(name, over, body, source) =>
+      RawFlowStmt.For(name, over, body.map(regionStatement(line)), source)
     case _ => syntaxError(line, "'var', ':=' and 'while' cannot be used inside do: or loop")
 
   private def parseWhile(line: FlowLine, nextIdx: Int): (RawFlowSurfaceStmt.While, Int) =
@@ -363,21 +363,25 @@ private[parser] final class FlowBodyParser(
     val (body, after) = parseSurfaceStatements(bodyStart, lines(bodyStart).indent)
     (RawFlowSurfaceStmt.While(condExpr, body), after)
 
-  /** `for x in low..high:` counts from `low` up to, but not including, `high`. */
+  /** `for x in low..high:` counts from `low` up to, but not including, `high`. `for x in xs:` goes through items. */
   private def parseFor(line: FlowLine, nextIdx: Int): (RawFlowSurfaceStmt.For, Int) =
     val text = line.content
     if !text.endsWith(":") then syntaxError(line, "Expected ':' at the end of the 'for' line")
-    def malformed(): Nothing = syntaxError(line, "Expected a range of whole numbers, such as 'for x in 0..10:'")
+    def malformed(): Nothing = syntaxError(line, "Expected a range such as 'for x in 0..10:' or a list such as 'for x in items:'")
     val header = "(?s)for\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+in\\s+(?=\\S)".r.findPrefixMatchOf(text).getOrElse(malformed())
     val dots = code(text).indexOf("..", header.end)
-    if dots < 0 then malformed()
-    val (low, high) = (text.substring(header.end, dots).trim, text.substring(dots + 2, text.length - 1).trim)
-    if low.isEmpty || high.isEmpty then malformed()
-    val bounds = (parseInlineFlowExpr(low, nextIdx - 1), parseInlineFlowExpr(high, nextIdx - 1))
+    def part(start: Int, end: Int): RawFlowExpr =
+      val source = text.substring(start, end).trim
+      if source.isEmpty then malformed()
+      parseInlineFlowExpr(source, nextIdx - 1)
+    val end = text.length - 1
+    val over =
+      if dots < 0 then LoopSource.Items(part(header.end, end))
+      else LoopSource.Range(part(header.end, dots), part(dots + 2, end))
     val bodyStart = nextNonBlank(nextIdx, line.indent).getOrElse(syntaxError(line, "Expected an indented 'for' body"))
     val (body, after) = parseSurfaceStatements(bodyStart, lines(bodyStart).indent)
     nextNonBlank(after, line.indent).foreach { idx => syntaxError(lines(idx), "A 'for' statement cannot use 'yield'") }
-    (RawFlowSurfaceStmt.For(header.group(1), bounds._1, bounds._2, body, sourceAt(nextIdx - 1)), after)
+    (RawFlowSurfaceStmt.For(header.group(1), over, body, sourceAt(nextIdx - 1)), after)
 
   // ───── statement parsers ───────────────────────────────────────────────────
 

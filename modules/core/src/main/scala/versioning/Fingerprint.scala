@@ -25,6 +25,10 @@ object Fingerprint:
     case FlowExpr.Binary(op, left, right, _)      => Arr("Binary", op.token, canonical(left), canonical(right))
     case FlowExpr.StructUpdate(base, fields, _, _) => Arr("StructUpdate", canonical(base), canonical(fields))
     case FlowExpr.Index(target, index, _)         => Arr("Index", Arr(canonical(target), canonical(index)))
+    // Arrays keep the shape from before lists existed, so stored blocks stay valid.
+    case FlowExpr.ArrayLiteral(items, None, _)    => Arr("ArrayLiteral", Arr(canonical(items)))
+    case FlowExpr.ArrayLiteral(items, Some(t), _) => Arr("ListLiteral", canonical(t), canonical(items))
+    case FlowExpr.Method(target, name, args, _, _) => Arr("Method", name, canonical(target), canonical(args))
     case FlowExpr.Negate(arg, _)                  => Arr("Negate", canonical(arg))
     case FlowExpr.Format(parts, _, _)             => Arr("Format", canonical(parts))
     case TestStmt.Expect(assertion, _)            => Arr("Expect", canonical(assertion))

@@ -3,6 +3,12 @@
 ## Unreleased
 
 - Count through whole numbers with `for x in 0..10:`. The upper bound is excluded, and both bounds are `int` or `long`
+- Add lists of any length with `list<int>`. A literal such as `[1, 2]` becomes a list where one is expected, and
+  `list<int>[1, 2]` always is one. Join lists with `+`, read them with `xs[0]` and `xs.length`, and use `map`, `filter`,
+  `fold`, `take` and `drop`. Lists work in structs, blocks, tests and derived JSON
+- Go through the items of a list or array with `for x in xs:`
+- Read the size of an array with `.length`
+- Add a [leaderboard](examples/leaderboard.fz) example that keeps the ten best scores in a file
 - Accept `_ = call()` inside `while` and `if` in test bodies
 
 ## v0.0.1.5 — 2026-12-25

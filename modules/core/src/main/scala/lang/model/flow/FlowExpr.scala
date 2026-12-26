@@ -35,10 +35,28 @@ object FlowExpr:
       struct: Option[StructDef] = None
   ) extends FlowExpr
 
-  /** Homogeneous array literal whose concrete fixed-size type is inferred from context or element values. */
-  final case class ArrayLiteral(items: List[FlowExpr]) extends FlowExpr
+  /** Homogeneous array or list literal. The concrete fixed-size type of an array is inferred from context or element
+    * values. `element` is set for a list, either by the source form `list<int>[1, 2]` or by the typing pass.
+    */
+  final case class ArrayLiteral(
+      items: List[FlowExpr],
+      element: Option[FormosaType] = None,
+      source: Option[SourceRef] = None
+  ) extends FlowExpr
 
-  /** Zero-based indexing into a fixed-size array value. */
+  /** List function such as `xs.map(x => x + 1)`. The typing pass checks the arguments and sets `result`. */
+  final case class Method(
+      target: FlowExpr,
+      name: String,
+      args: List[FlowExpr],
+      source: Option[SourceRef] = None,
+      result: Option[FormosaType] = None
+  ) extends FlowExpr
+
+  /** Function given to a [[Method]]. It isn't a value and can't appear anywhere else. */
+  final case class Lambda(params: List[String], body: FlowExpr) extends FlowExpr
+
+  /** Zero-based indexing into an array or list value. */
   final case class Index(target: FlowExpr, index: FlowExpr, source: Option[SourceRef] = None) extends FlowExpr
 
   /** Arithmetic or comparison on two operands of one type. */
@@ -75,6 +93,14 @@ object FlowExpr:
 
   /** Loop expression with explicit loop-carried bindings and a `yield`/`recur` body result. */
   final case class Loop(bindings: List[LoopBinding], body: LoopBody) extends FlowExpr
+
+  def showArray(items: List[FlowExpr], element: Option[FormosaType], show: FlowExpr => String): String =
+    items.map(show).mkString(element.fold("[")(t => s"list<${t.render}>["), ", ", "]")
+
+  def showLambda(params: List[String], body: FlowExpr, show: FlowExpr => String): String =
+    params match
+      case List(param) => s"$param => ${show(body)}"
+      case _           => s"${params.mkString("(", ", ", ")")} => ${show(body)}"
 
   /** Source form of an interpolated string, given a renderer for the inserted expressions. */
   def showFormat(parts: List[FlowExpr], show: FlowExpr => String): String =

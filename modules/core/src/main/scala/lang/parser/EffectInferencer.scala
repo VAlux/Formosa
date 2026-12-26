@@ -26,8 +26,11 @@ private[parser] final class EffectInferencer(
       fields.foldLeft(EffectSet.empty)((acc, kv) => acc ++ inferExpr(kv._2))
     case FlowExpr.StructUpdate(base, fields, _, _) =>
       fields.foldLeft(inferExpr(base))((acc, kv) => acc ++ inferExpr(kv._2))
-    case FlowExpr.ArrayLiteral(items) =>
+    case FlowExpr.ArrayLiteral(items, _, _) =>
       items.foldLeft(EffectSet.empty)((acc, item) => acc ++ inferExpr(item))
+    case FlowExpr.Method(target, _, args, _, _) =>
+      args.foldLeft(inferExpr(target))((acc, arg) => acc ++ inferExpr(arg))
+    case FlowExpr.Lambda(_, body) => inferExpr(body)
     case FlowExpr.Field(target, _)     => inferExpr(target)
     case FlowExpr.Index(target, index, _) => inferExpr(target) ++ inferExpr(index)
     case FlowExpr.Binary(_, left, right, _) => inferExpr(left) ++ inferExpr(right)

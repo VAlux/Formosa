@@ -1,7 +1,7 @@
 package lang.compiler
 
 import lang.*
-import _root_.backend.go.FormosaGoTypeMapping.{fieldName, literalToGo, literalType, mapType, quoteGoString, sanitizeName, sanitizeTypeName}
+import _root_.backend.go.FormosaGoTypeMapping.{copyLists, fieldName, literalToGo, literalType, mapType, quoteGoString, sanitizeName, sanitizeTypeName}
 import lang.model.*
 import lang.model.flow.Flow.{OrderedBinding, OrderedLoopBinding, OrderedRegion, StructDef}
 import lang.model.flow.{FlowLiteral, FlowOperator, OrderedFlow}
@@ -32,8 +32,8 @@ object FlowGoSourceGenerator:
       allFlows: Map[String, OrderedFlow],
       loop: Option[LoopContext],
       callableName: String => String = sanitizeName,
-      /** Checks array indexes and names this callable if the source line is unknown. Exported libraries have no failure
-        * runtime, so they leave the check to Go.
+      /** Checks indexes and names this callable if the source line is unknown. Exported libraries have no failure
+        * runtime, so they leave the check to Go and always copy a list to join it.
         */
       indexOwner: Option[String] = None
   )
@@ -231,6 +231,12 @@ object FlowGoSourceGenerator:
       env: Env
   ): FormosaType =
     expectedType match
+      case Some(list @ FormosaType.ListOf(elementType)) =>
+        items.foreach { item =>
+          val tpe = inferAtomType(item, Some(elementType), env)
+          if tpe != elementType then sys.error(s"A ${list.render} can't hold ${tpe.render}")
+        }
+        list
       case Some(arrayType @ FormosaType.Array(elementType, size)) if !expectedType.contains(LoopRecurTypePlaceholder) =>
         if items.length != size then
           sys.error(
@@ -244,7 +250,7 @@ object FlowGoSourceGenerator:
       case Some(tpe) if tpe != LoopRecurTypePlaceholder =>
         sys.error(s"Expected array type for array literal, got '${tpe.render}'")
       case _ =>
-        if items.isEmpty then sys.error("Could not infer empty array literal type without an expected type")
+        if items.isEmpty then sys.error("Could not infer empty array literal type without an expected type. Write a type for an empty list, such as list<int>[]")
         val elementType = inferAtomType(items.head, None, env)
         items.tail.foreach { item =>
           val itemType = inferAtomType(item, Some(elementType), env)
@@ -273,14 +279,20 @@ object FlowGoSourceGenerator:
     case OrderedAtom.Struct(fields, tpe) =>
       inferStructLiteralType(fields, tpe.orElse(expectedType), env)
     case OrderedAtom.Field(target, name) =>
-      lookupStructFieldType(inferAtomType(target, None, env), name, env)
-    case OrderedAtom.Array(items) =>
-      inferArrayLiteralType(items, expectedType, env)
+      inferAtomType(target, None, env) match
+        case _: (FormosaType.ListOf | FormosaType.Array) if name == "length" => FormosaType.Int32
+        case tpe => lookupStructFieldType(tpe, name, env)
+    case OrderedAtom.Array(items, element) =>
+      inferArrayLiteralType(items, element.map(FormosaType.ListOf(_)).orElse(expectedType), env)
+    case OrderedAtom.Part(target, count, _) =>
+      if inferAtomType(count, Some(FormosaType.Int32), env) != FormosaType.Int32 then sys.error("Item count must be int")
+      inferAtomType(target, None, env)
     case OrderedAtom.Index(target, index, _) =>
       if inferAtomType(index, Some(FormosaType.Int32), env) != FormosaType.Int32 then sys.error("Array index must be int")
       inferAtomType(target, None, env) match
         case FormosaType.Array(elementType, _) => elementType
-        case other                             => sys.error(s"Indexing requires an array type, got '${other.render}'")
+        case FormosaType.ListOf(elementType)   => elementType
+        case other                             => sys.error(s"Indexing requires an array or list type, got '${other.render}'")
 
   /** Shared operand type. Block tests keep literals as written, so an integer literal may still need widening. */
   private def operandType(op: FlowOperator, left: OrderedAtom, right: OrderedAtom, env: Env): FormosaType =
@@ -308,6 +320,8 @@ object FlowGoSourceGenerator:
       case OrderedAtom.Literal(FlowLiteral.Int64(n)) => n != 0
       case _                                         => false
     op match
+      case _ if tpe.isInstanceOf[FormosaType.ListOf] =>
+        if env.indexOwner.isDefined then s"__formosa_join($l, $r...)" else s"append(append($goType{}, $l...), $r...)"
       case FlowOperator.Div | FlowOperator.Mod if !nonzero =>
         s"func(a, b $goType) $goType { if b == 0 { return 0 }; return a ${op.token} b }($l, $r)"
       case _ if op.arithmetic && (tpe == FormosaType.Float32 || tpe == FormosaType.Float64) =>
@@ -476,19 +490,45 @@ object FlowGoSourceGenerator:
         s"${sanitizeTypeName(structName)}{$initializers}"
       case OrderedAtom.Field(target, name) =>
         val targetType = inferAtomType(target, None, env)
-        s"${renderAtom(target, Some(targetType), env)}.${fieldName(name)}"
-      case OrderedAtom.Array(items) =>
-        val arrayType = inferArrayLiteralType(items, expectedType, env).asInstanceOf[FormosaType.Array]
-        val renderedItems = items.map(item => renderAtom(item, Some(arrayType.elementType), env)).mkString(", ")
-        s"${mapType(arrayType)}{$renderedItems}"
+        val value = renderAtom(target, Some(targetType), env)
+        targetType match
+          case _: (FormosaType.ListOf | FormosaType.Array) => s"int32(len($value))"
+          case _                                           => s"$value.${fieldName(name)}"
+      case OrderedAtom.Array(items, _) =>
+        val elementType = actualType match
+          case FormosaType.Array(element, _) => element
+          case FormosaType.ListOf(element)   => element
+          case other                         => sys.error(s"Expected an array or list type, got '${other.render}'")
+        s"${mapType(actualType)}{${items.map(renderAtom(_, Some(elementType), env)).mkString(", ")}}"
+      case OrderedAtom.Part(target, count, keep) =>
+        val list = mapType(actualType)
+        val part = if keep then "v[:n]" else "v[n:]"
+        val limited = s"func(v $list, n int32) $list { n = max(0, min(n, int32(len(v)))); return $part }"
+        s"$limited(${renderAtom(target, Some(actualType), env)}, ${renderAtom(count, Some(FormosaType.Int32), env)})"
       case OrderedAtom.Index(target, index, source) =>
         inferAtomType(target, None, env) match
           case arrayType: FormosaType.Array =>
             val position = renderIndex(index, arrayType.size, source, env)
             s"${renderAtom(target, Some(arrayType), env)}[$position]"
+          case list: FormosaType.ListOf =>
+            val items = renderAtom(target, Some(list), env)
+            val position = renderAtom(index, Some(FormosaType.Int32), env)
+            env.indexOwner match
+              case Some(owner) => s"__formosa_item($items, $position, ${quoteGoString(renderPlace(source, owner))})"
+              case None        => s"$items[$position]"
           case other =>
-            sys.error(s"Indexing requires an array type, got '${other.render}'")
+            sys.error(s"Indexing requires an array or list type, got '${other.render}'")
     maybeCast(rendered, actualType, expectedType)
+
+  private def renderArguments(callee: String, args: List[OrderedAtom], env: Env): String =
+    callableInputPorts(callee, env)
+      .zip(args)
+      .map { (port, arg) =>
+        val value = renderAtom(arg, Some(port.tpe), env)
+        // Block code isn't generated here, and it can change its arguments.
+        if env.blockDefs.contains(callee) then copyLists(value, port.tpe, env.structMap) else value
+      }
+      .mkString(", ")
 
   private def renderIndex(index: OrderedAtom, size: Int, source: Option[SourceRef], env: Env): String =
     val rendered = renderAtom(index, Some(FormosaType.Int32), env)
@@ -497,9 +537,11 @@ object FlowGoSourceGenerator:
       case _                                         => false
     env.indexOwner match
       case Some(owner) if !known =>
-        val place = source.fold(owner)(ref => s"${displayPath(ref.path)}:${ref.line}")
-        s"__formosa_index($rendered, $size, ${quoteGoString(place)})"
+        s"__formosa_index($rendered, $size, ${quoteGoString(renderPlace(source, owner))})"
       case _ => rendered
+
+  private def renderPlace(source: Option[SourceRef], owner: String): String =
+    source.fold(owner)(ref => s"${displayPath(ref.path)}:${ref.line}")
 
   /** Relative to the working directory where possible, so that builds do not depend on where a project is stored. */
   private def displayPath(path: String): String =
@@ -575,10 +617,7 @@ object FlowGoSourceGenerator:
     case OrderedValue.Call(_, callee, args) =>
       val retType = callableOutputType(callee, env)
       val goName = env.callableName(callee)
-      val argExprs = callableInputPorts(callee, env)
-        .zip(args)
-        .map { case (port, arg) => renderAtom(arg, Some(port.tpe), env) }
-        .mkString(", ")
+      val argExprs = renderArguments(callee, args, env)
       if retType == FormosaType.Unit then List(s"$goName($argExprs)")
       else List(s"_ = $goName($argExprs)")
     case OrderedValue.Condition(_, _, _, _) | OrderedValue.Loop(_, _) =>
@@ -618,10 +657,7 @@ object FlowGoSourceGenerator:
         assign(renderAtom(atom, Some(targetType), env))
       case OrderedValue.Call(_, callee, args) =>
         val goName = env.callableName(callee)
-        val argExprs = callableInputPorts(callee, env)
-          .zip(args)
-          .map { case (port, arg) => renderAtom(arg, Some(port.tpe), env) }
-          .mkString(", ")
+        val argExprs = renderArguments(callee, args, env)
         assign(s"$goName($argExprs)")
       case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
         val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)

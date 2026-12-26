@@ -19,7 +19,7 @@ import lang.parser.ParserKit.*
   *   - `+`, `-`
   *   - `*`, `/`, `%`
   *   - unary `-`
-  *   - postfix `.field` / `[index]`
+  *   - postfix `.field` / `[index]` / `.function(x => ...)`
   *   - primary: interpolated string, call, literal, struct, array, parens, var
   *
   * Loop-control expressions (`yield`, `recur`) are also accepted at the top of [[flowExpr]] so that they can appear
@@ -105,16 +105,16 @@ private[parser] object FlowExpressionGrammar:
         ws.rep ~ "}"
     ).map((at, base, fields) => RawFlowExpr.StructUpdate(base, fields, at))
 
-  /** Parses a source array literal. The concrete array type is inferred later from context or element values. */
+  /** Parses an array or list literal. Without `list<...>` the type is inferred later from context or element values. */
   private def arrayLiteralExpr[$: P]: P[RawFlowExpr] =
     P(
-      "[" ~ ws.rep ~
+      offset ~ listType.map(_.elementType).? ~ "[" ~ ws.rep ~
         (flowExpr ~ (ws.rep ~ "," ~ ws.rep ~ flowExpr).rep).?.map {
           case None            => Nil
           case Some((h, tail)) => h :: tail.toList
         } ~
         ws.rep ~ "]"
-    ).map(RawFlowExpr.ArrayLiteral.apply)
+    ).map((at, element, items) => RawFlowExpr.ArrayLiteral(items, element, at))
 
   private def parenExpr[$: P]: P[RawFlowExpr] = P("(" ~ ws.rep ~ flowExpr ~ ws.rep ~ ")")
 
@@ -134,14 +134,14 @@ private[parser] object FlowExpressionGrammar:
   private def primaryExpr[$: P]: P[RawFlowExpr] =
     P(
       formatExpr |
-      callExpr |
+        arrayLiteralExpr |
+        callExpr |
         boolLiteral.map(RawFlowExpr.Literal.apply) |
         unitLiteral.map(RawFlowExpr.Literal.apply) |
         numberLiteral.map(RawFlowExpr.Literal.apply) |
         stringLiteral.map(s => RawFlowExpr.Literal(FlowLiteral.Str(s))) |
         structLiteralExpr |
         structUpdateExpr |
-        arrayLiteralExpr |
         parenExpr |
         varExpr
     )
@@ -165,17 +165,30 @@ private[parser] object FlowExpressionGrammar:
   private def recurExpr[$: P]: P[RawFlowExpr] =
     P("recur" ~ ws.rep ~ exprList).map(RawFlowExpr.Recur.apply)
 
-  /** Parses left-associative field access and zero-based indexing chains such as `state.items[0].x`. */
+  /** `x => x + 1` or `(sum, x) => sum + x`, accepted only as an argument of a list function. */
+  private def lambdaExpr[$: P]: P[RawFlowExpr] =
+    P(
+      (flowIdent.map(List(_)) |
+        ("(" ~ ws.rep ~ flowIdent.rep(1, sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~ ws.rep ~ ")")) ~
+        ws.rep ~ "=>" ~/ ws.rep ~ (ifExpr | orExpr)
+    ).map(RawFlowExpr.Lambda(_, _))
+
+  private def methodArgs[$: P]: P[List[RawFlowExpr]] =
+    P("(" ~ ws.rep ~ (lambdaExpr | flowExpr).rep(sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~ ws.rep ~ ")")
+
+  /** Parses left-associative field access, indexing and list function chains such as `state.items[0].x`. */
   private def postfixExpr[$: P]: P[RawFlowExpr] =
     P(
       primaryExpr ~ (
-        (ws.rep ~ "." ~ ws.rep ~ ident).map(RawPostfix.Field.apply) |
+        (ws.rep ~ "." ~ ws.rep ~ offset ~ ident ~ methodArgs).map(RawPostfix.Method(_, _, _)) |
+          (ws.rep ~ "." ~ ws.rep ~ ident).map(RawPostfix.Field.apply) |
           (ws.rep ~ offset ~ "[" ~ ws.rep ~ flowExpr ~ ws.rep ~ "]").map(RawPostfix.Index(_, _))
       ).rep
     ).map { case (base, postfixes) =>
       postfixes.foldLeft(base) {
         case (target, RawPostfix.Field(fieldName)) => RawFlowExpr.Field(target, fieldName)
         case (target, RawPostfix.Index(at, indexExpr)) => RawFlowExpr.Index(target, indexExpr, at)
+        case (target, RawPostfix.Method(at, name, args)) => RawFlowExpr.Method(target, name, args, at)
       }
     }
 
@@ -255,3 +268,4 @@ private[parser] object FlowExpressionGrammar:
   private object RawPostfix:
     final case class Field(name: String) extends RawPostfix
     final case class Index(at: SourceOffset, expr: RawFlowExpr) extends RawPostfix
+    final case class Method(at: SourceOffset, name: String, args: List[RawFlowExpr]) extends RawPostfix

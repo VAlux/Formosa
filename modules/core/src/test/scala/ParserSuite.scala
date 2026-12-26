@@ -1825,21 +1825,10 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
 
     val flow = parse(src).flows.head
-    assertEquals(
-      flow.statements.head,
-      FlowStmt.Let(
-        lang.FlowBinding(
-          "values",
-          FlowExpr.ArrayLiteral(
-            List(
-              FlowExpr.Literal(FlowLiteral.Int32(1)),
-              FlowExpr.Literal(FlowLiteral.Int32(2)),
-              FlowExpr.Literal(FlowLiteral.Int32(3))
-            )
-          )
-        )
-      )
-    )
+    flow.statements.head match
+      case FlowStmt.Let(lang.FlowBinding("values", FlowExpr.ArrayLiteral(items, None, _))) =>
+        assertEquals(items, List(1, 2, 3).map(n => FlowExpr.Literal(FlowLiteral.Int32(n))))
+      case other => fail(s"unexpected statement: $other")
     assertEquals(
       parse(src).orderedFlows.head.statements.head,
       OrderedStmt.Let(

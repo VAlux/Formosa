@@ -1,0 +1,61 @@
+// Keeps the ten best scores in leaderboard.json in the current directory.
+// Run: formosa run examples/leaderboard.fz Ada 120
+
+@import std/foundation/string.fz
+@import std/runtime/fs.fz
+@import std/runtime/terminal.fz
+
+const Places = 10
+const BoardFile = "leaderboard.json"
+
+struct Entry
+  name: string
+  score: int
+
+struct Board
+  @derives json as boardToJson, boardFromJson
+  entries: list<Entry>
+
+// An entry goes below earlier entries with the same score.
+flow record(board: Board, entry: Entry) -> updated: Board
+  ahead = board.entries.filter(e => e.score >= entry.score)
+  behind = board.entries.filter(e => e.score < entry.score)
+  updated = {entries: (ahead + [entry] + behind).take(Places)}
+
+  test keeps scores in order
+    first = {name: "Ada", score: 120}
+    second = {name: "Grace", score: 90}
+    tied = {name: "Alan", score: 120}
+    board = record(record(record({entries: []}, second), first), tied)
+    expect board.entries == [first, tied, second]
+
+  test drops entries after the last place
+    var board = {entries: list<Entry>[]}
+    for score in 0..Places + 5:
+      board := record(board, {name: "Player", score: score})
+    expect board.entries.length == Places
+    expect board.entries.map(e => e.score).take(2) == [14, 13]
+    expect record(board, {name: "Late", score: 1}) == board
+
+flow rows(board: Board) -> lines: list<string>
+  var lines = []
+  for entry in board.entries:
+    place = padLeft(f"{lines.length + 1}", 2)
+    lines := lines + [f"{place}. {padRight(entry.name, 16)}{padLeft(f"{entry.score}", 8)}"]
+
+  test numbers the places
+    board = {entries: list<Entry>[{name: "Ada", score: 120}, {name: "Grace", score: 90}]}
+    expect rows(board) == [" 1. Ada                  120", " 2. Grace                 90"]
+
+flow Main(name: string, score: int) -> unit
+  file = fsReadText(BoardFile)
+  saved = boardFromJson(if file.ok then file.content else boardToJson({entries: []}))
+  if saved.ok:
+    board = record(saved.value, {name: name, score: score})
+    written = fsWriteText(BoardFile, boardToJson(board))
+    for line in rows(board):
+      printLine(line)
+    if not written.ok:
+      printLine(f"Could not write {BoardFile}")
+  else:
+    printLine(f"Could not read {BoardFile}: {saved.error}")

@@ -62,6 +62,88 @@ private[parser] final class EnumResolver(
     val l = adapt(left, right._2)
     l -> adapt(right, l._2)
 
+  /** Resolve expressions that share one type. An array literal becomes a list if another expression is one. */
+  private def together(values: List[FlowExpr], env: Env, expected: Option[FormosaType]): List[Typed] =
+    def open(value: FlowExpr): Boolean = value match
+      case ArrayLiteral(_, None, _) => true
+      case _                        => false
+    val known = values.map(v => Option.unless(open(v))(expr(v, env, expected)))
+    val target = known.flatten.flatMap(_._2).collectFirst { case list: ListOf => list }.orElse(expected)
+    values.zip(known).map((v, typed) => typed.getOrElse(expr(v, env, target)))
+
+  private def pair(left: FlowExpr, right: FlowExpr, env: Env, expected: Option[FormosaType]): (Typed, Typed) =
+    val typed = together(List(left, right), env, expected)
+    settle(typed(0), typed(1))
+
+  /** Type written in a list literal. */
+  private def written(tpe: FormosaType, source: Option[lang.SourceRef]): FormosaType = tpe match
+    case Named(id) if domains.contains(id) => domains(id)
+    case Array(element, size)              => Array(written(element, source), size)
+    case ListOf(element)                   => ListOf(written(element, source))
+    case FormosaType.Unit                  => throw FlowTypeError("A list can't hold unit values", source)
+    case Named(id) if !structs.contains(id) => throw FlowTypeError(s"Unknown type '$id' in a list literal", source)
+    case known                             => known
+
+  private def listLiteral(items: List[FlowExpr], element: FormosaType, source: Option[lang.SourceRef], env: Env): Typed =
+    val values = items.map { item =>
+      val (value, tpe) = adapt(expr(item, env, Some(element)), Some(element))
+      tpe.filter(_ != element).foreach { t =>
+        throw FlowTypeError(s"A ${ListOf(element)} can't hold ${t.render}${conversion(t, element)}", source)
+      }
+      value
+    }
+    ArrayLiteral(values, Some(element), source) -> Some(ListOf(element))
+
+  private val listFunctions = List("map", "filter", "fold", "take", "drop")
+
+  private def method(call: Method, env: Env, expected: Option[FormosaType]): Typed =
+    val Method(base, name, args, source, _) = call
+    def invalid(message: String): Nothing = throw FlowTypeError(message, source)
+    if !listFunctions.contains(name) then
+      invalid(s"Unknown list function '$name'. Lists have length, ${listFunctions.mkString(", ")}")
+    val (target, element) = expr(base, env) match
+      case (value, Some(ListOf(t)))                             => value -> t
+      case (ArrayLiteral(items, None, at), Some(Array(t, _)))   => ArrayLiteral(items, Some(t), at) -> t
+      case (_, Some(other)) => invalid(s"'$name' needs a list, found ${other.render}")
+      case (_, None)        => invalid(s"Cannot determine the type of the value before '.$name'")
+
+    def function(arg: FlowExpr, params: List[FormosaType], result: Option[FormosaType]): (FlowExpr, FormosaType) =
+      val sample = if params.size == 1 then "x => ..." else "(total, x) => ..."
+      arg match
+        case Lambda(names, body) if names.size == params.size =>
+          val named = names.filter(_ != "_")
+          named.diff(named.distinct).headOption.foreach(n => invalid(s"'$name' uses the name '$n' twice"))
+          val scope = env ++ names.zip(params).filter(_._1 != "_")
+          val (value, tpe) = adapt(expr(body, scope, result), result)
+          val actual = tpe.getOrElse(invalid(s"Cannot determine the type that the function in '$name' gives"))
+          Lambda(names, value) -> actual
+        case _ => invalid(s"'$name' needs a function such as '$sample'")
+
+    val (resolved, result) = (name, args) match
+      case ("map", List(f)) =>
+        val (body, tpe) = function(f, List(element), expected.collect { case ListOf(t) => t })
+        if tpe == FormosaType.Unit then invalid("The function in 'map' gives no value. Use 'for' to run steps")
+        List(body) -> ListOf(tpe)
+      case ("filter", List(f)) =>
+        val (body, tpe) = function(f, List(element), Some(Bool))
+        if tpe != Bool then invalid(s"The function in 'filter' must give bool, found ${tpe.render}")
+        List(body) -> ListOf(element)
+      case ("fold", List(start, f)) =>
+        val (initial, first) = adapt(expr(start, env, expected), expected)
+        val total = first.getOrElse(invalid("Cannot determine the type of the first value in 'fold'"))
+        val (body, tpe) = function(f, List(total, element), Some(total))
+        if tpe != total then
+          invalid(s"'fold' starts with ${total.render}, but its function gives ${tpe.render}${conversion(tpe, total)}")
+        List(initial, body) -> total
+      case ("take" | "drop", List(count)) =>
+        val (value, tpe) = expr(count, env, Some(Int32))
+        tpe.filter(_ != Int32).foreach(t => invalid(s"'$name' needs an int, found ${t.render}${conversion(t, Int32)}"))
+        List(value) -> ListOf(element)
+      case _ =>
+        val needed = if name == "fold" then "a first value and a function" else "one argument"
+        invalid(s"'$name' needs $needed, found ${args.size} argument(s)")
+    Method(target, name, resolved, source, Some(result)) -> Some(result)
+
   private def operatorResult(
       op: String,
       result: Either[String, FormosaType],
@@ -77,11 +159,19 @@ private[parser] final class EnumResolver(
   private def conversion(from: FormosaType, to: FormosaType): String =
     if Set(from, to) == Set(Int32, Int64) then ". Convert with intToLong or longToInt"
     else if to == FormosaType.String && numeric(from) then ". Put a number into text with f\"{value}\""
-    else ""
+    else if from == ListOf(to) || to == ListOf(from) then ". Put a single item in brackets to join it to a list"
+    else
+      List(from, to).collectFirst { case Array(element, _) =>
+        s". An array has a fixed size. Write ${ListOf(element).render}[...] for a list"
+      }.getOrElse("")
 
   private def expr(value: FlowExpr, env: Env, expected: Option[FormosaType] = None): Typed =
     val result = resolve(value, env, expected)
     expected.foreach(_ => check(result._2, expected))
+    (result._2, expected) match
+      case (Some(array: Array), Some(list: ListOf)) =>
+        throw FlowTypeError(s"Expected ${list.render}, found ${array.render}${conversion(array, list)}", None)
+      case _ => ()
     result
 
   private def resolve(value: FlowExpr, env: Env, expected: Option[FormosaType]): Typed = value match
@@ -90,7 +180,7 @@ private[parser] final class EnumResolver(
     case Literal(literal) if widenLiterals && expected.exists(FlowOperator.widen(literal, _).isDefined) =>
       Literal(FlowOperator.widen(literal, expected.get).get) -> expected
     case Binary(op, l, r, source) =>
-      val (left, right) = settle(expr(l, env), expr(r, env))
+      val (left, right) = pair(l, r, env, expected.collect { case list: ListOf => list })
       val ((a, t), (b, u)) =
         if op.arithmetic && flexible(left._1) && flexible(right._1) then (adapt(left, expected), adapt(right, expected))
         else (left, right)
@@ -100,7 +190,10 @@ private[parser] final class EnumResolver(
           s"Both sides of '${op.token}' must have the same type, found ${x.render} and ${y.render}$hint",
           source
         )
-      val result = t.orElse(u).map(tpe => operatorResult(op.token, op.resultType(tpe), expected, source))
+      val result = t.orElse(u).map { tpe =>
+        val checked = op.resultType(tpe).left.map(m => if tpe.isInstanceOf[Array] then m + conversion(tpe, tpe) else m)
+        operatorResult(op.token, checked, expected, source)
+      }
       Binary(op, a, b, source) -> result.orElse(Option.when(!op.arithmetic)(Bool))
     case Negate(arg, source) =>
       val (inner, tpe) = adapt(expr(arg, env), expected)
@@ -137,7 +230,13 @@ private[parser] final class EnumResolver(
       val (target, tpe) = expr(base, env)
       val field = tpe.collect { case Named(id) => id }.flatMap(structs.get).flatMap(_.fields.find(_.name == name))
       if tpe.exists(_.isInstanceOf[Finite]) then sys.error(s"An enum has no field '$name'")
-      Field(target, name) -> field.map(_.tpe)
+      val length = tpe.collect {
+        case _: (ListOf | Array) if name == "length" => Int32
+        case list: ListOf => sys.error(s"${list.render} has no field '$name'. Use length, or call a list function")
+      }
+      Field(target, name) -> length.orElse(field.map(_.tpe))
+    case call: Method => method(call, env, expected)
+    case _: Lambda    => sys.error("A function can only be given to a list function such as 'map'")
     case Call(id, callee, args) =>
       val signature = signatures.get(callee)
       signature.foreach { (inputs, _) =>
@@ -178,17 +277,21 @@ private[parser] final class EnumResolver(
       for d <- definition; e <- expected if e != Named(d.name) do
         invalid(s"Expected ${e.render}, but this update gives ${d.name}")
       StructUpdate(target, resolved, source, definition) -> tpe
-    case ArrayLiteral(items) =>
+    case ArrayLiteral(items, Some(element), source) => listLiteral(items, written(element, source), source, env)
+    case ArrayLiteral(items, None, source) if expected.exists(_.isInstanceOf[ListOf]) =>
+      val element = expected.collect { case ListOf(t) => t }.get
+      listLiteral(items, element, source, env)
+    case ArrayLiteral(items, None, source) =>
       val element = expected.collect { case Array(t, _) => t }
       val values = items.map(expr(_, env, element))
       val inferred = element.orElse(values.headOption.flatMap(_._2))
       values.foreach(v => check(v._2, inferred))
-      ArrayLiteral(values.map(_._1)) -> inferred.map(Array(_, items.size))
+      ArrayLiteral(values.map(_._1), None, source) -> inferred.map(Array(_, items.size))
     case Index(base, offset, source) =>
       val (target, tpe) = expr(base, env)
-      Index(target, expr(offset, env, Some(Int32))._1, source) -> tpe.collect { case Array(t, _) => t }
+      Index(target, expr(offset, env, Some(Int32))._1, source) -> tpe.collect { case Array(t, _) => t; case ListOf(t) => t }
     case IfThenElse(condition, yes, no) =>
-      val ((a, t), (b, u)) = settle(expr(yes, env, expected), expr(no, env, expected))
+      val ((a, t), (b, u)) = pair(yes, no, env, expected)
       check(u, t)
       IfThenElse(expr(condition, env, Some(Bool))._1, a, b) -> t.orElse(u)
     case Match(base, arms, fallback, unit) =>
@@ -215,15 +318,14 @@ private[parser] final class EnumResolver(
           if patterns.exists(_.isInstanceOf[FlowLiteral.Pattern]) then
             sys.error("Named cases and membership require an enum operand")
           patterns
-      val bodies = arms.map(a => expr(a.body, env, expected))
-      val other = fallback.map(expr(_, env, expected))
+      val (bodies, other) = together(arms.map(_.body) ++ fallback, env, expected).splitAt(arms.size)
       val types = (bodies ++ other).flatMap(_._2).distinct
       if tpe.exists(_.isInstanceOf[Finite]) then
         if types.size > 1 then sys.error(s"Enum match branches must agree, found ${types.mkString(", ")}")
         if unit && types.exists(_ != FormosaType.Unit) then sys.error("Statement-form match branches must be unit")
       val result = types.headOption
       (bodies ++ other).foreach(b => check(b._2, result))
-      Match(target, resolved.zip(bodies).map((p, b) => MatchArm(p, b._1)), other.map(_._1), unit) -> result
+      Match(target, resolved.zip(bodies).map((p, b) => MatchArm(p, b._1)), other.headOption.map(_._1), unit) -> result
     case Do(region) =>
       val (stmts, scope) = statements(startingLiteral(region, expected), env)
       val (result, tpe) = expr(region.result, scope, expected)
@@ -250,6 +352,9 @@ private[parser] final class EnumResolver(
         region.statements.zipWithIndex.map {
           case (FlowStmt.Let(FlowBinding(name, v)), i) if i == first && flexible(v) =>
             FlowStmt.Let(FlowBinding(name, widen(v, target)))
+          case (FlowStmt.Let(FlowBinding(name, ArrayLiteral(items, None, source))), i) if i == first =>
+            val element = Some(target).collect { case ListOf(t) => t }
+            FlowStmt.Let(FlowBinding(name, ArrayLiteral(items, element, source)))
           case (other, _) => other
         }
       case _ => region.statements
@@ -266,7 +371,17 @@ private[parser] final class EnumResolver(
       FlowStmt.Branch(names, expr(cond, env, Some(Bool))._1, block(yes, env), block(no, env)) -> env
     case FlowStmt.Repeat(names, cond, body) =>
       FlowStmt.Repeat(names, expr(cond, env, Some(Bool))._1, block(body, env)) -> env
-    case loop @ FlowStmt.For(name, start, end, _, body, source, _) =>
+    case loop @ FlowStmt.For(name, LoopSource.Items(items), _, body, source, _) =>
+      val (values, tpe) = expr(items, env)
+      val item = tpe.map {
+        case ListOf(t)   => t
+        case Array(t, _) => t
+        case other =>
+          throw FlowTypeError(s"'for' needs a range such as 0..10, a list or an array, found ${other.render}", source)
+      }
+      val inner = if name == "_" then env else item.fold(env - name)(t => env.updated(name, t))
+      loop.copy(over = LoopSource.Items(values), body = block(body, inner), tpe = item) -> env
+    case loop @ FlowStmt.For(name, LoopSource.Range(start, end), _, body, source, _) =>
       val ((low, from), (high, to)) = settle(expr(start, env), expr(end, env))
       def invalid(message: String): Nothing = throw FlowTypeError(message, source)
       (from ++ to).find(t => t != Int32 && t != Int64).foreach { t =>
@@ -276,13 +391,17 @@ private[parser] final class EnumResolver(
         invalid(s"Both bounds of a 'for' range must have the same type, found ${a.render} and ${b.render}${conversion(a, b)}")
       val tpe = from.orElse(to)
       val inner = if name == "_" then env else tpe.fold(env - name)(t => env.updated(name, t))
-      loop.copy(low = low, high = high, body = block(body, inner), tpe = tpe) -> env
+      loop.copy(over = LoopSource.Range(low, high), body = block(body, inner), tpe = tpe) -> env
     case FlowStmt.Let(FlowBinding(name, v)) =>
       val target = output.filter(_.name == name).map(_.tpe)
       val (body, tpe) = adapt(expr(v, env, target), target)
       for expected <- target; found <- tpe if found != expected do
         val message = s"Output '$name' has type ${expected.render}, found ${found.render}${conversion(found, expected)}"
         throw FlowTypeError(message, None)
+      body match
+        case ArrayLiteral(Nil, None, source) if tpe.isEmpty =>
+          throw FlowTypeError(s"Write the type of the empty list '$name', such as list<int>[]", source)
+        case _ => ()
       FlowStmt.Let(FlowBinding(name, body)) -> tpe.fold(env - name)(t => env.updated(name, t))
 
   private def block(value: FlowBlock, env: Env): FlowBlock =
@@ -311,7 +430,10 @@ private[parser] final class EnumResolver(
       case TestStmt.Expect(TestAssertion.Bool(v), source) =>
         TestStmt.Expect(TestAssertion.Bool(expr(v, env, Some(Bool))._1), source)
       case TestStmt.Expect(TestAssertion.Compare(lhs, op, rhs), source) =>
-        val left = expr(lhs, env)
+        // A list on the right decides the type of a literal on the left.
+        val left = lhs match
+          case ArrayLiteral(_, None, _) => together(List(lhs, rhs), env, None).head
+          case _                        => expr(lhs, env)
         val ((a, t), (b, u)) = settle(left, expr(rhs, env, left._2.filter(_ => !flexible(left._1))))
         check(u, t)
         if t.exists(_.isInstanceOf[Finite]) && op != TestCompareOp.Eq && op != TestCompareOp.Neq then

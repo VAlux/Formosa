@@ -125,4 +125,5 @@ object SourceTemplateEngine:
           acc.flatMap(_ => validateJsonType(field.tpe, structMap))
         }
       case FormosaType.Array(elementType, _) => validateJsonType(elementType, structMap)
+      case FormosaType.ListOf(elementType)   => validateJsonType(elementType, structMap)
       case _                                 => Right(())

@@ -71,7 +71,7 @@ The source language currently supports these major concepts:
 - `Builtin` declarations for capabilities implemented by backend runtime functions
 - file-backed web assets exposed as deterministic generated callables
 - `Flow` definitions for user-authored executable logic
-- fixed-size homogeneous arrays
+- fixed-size homogeneous arrays, and lists of any length
 - typed scalars like `int`, `long`, `float`, `double`, `string`, `bool`, and `unit`
 - imports via top-level `@import`, including bundled `std/...` modules
 - file-backed `@asset` prelude directives for serving real HTML, CSS, and JavaScript from Formosa; parameterized
@@ -81,7 +81,7 @@ The source language currently supports these major concepts:
 - flow expressions including nested calls, field access, indexing, `if`, `do`, `loop`, arithmetic, comparison and boolean operators, and scalar-literal `match`
 - callable tests using flow-style setup, including `var` and `:=`, plus top-level `expect ...` assertions that read the
   current values
-- array indexes checked at run time: a program or flow test stops with the source line, and the terminal is restored after
+- array and list indexes checked at run time: a program or flow test stops with the source line, and the terminal is restored after
   any runtime failure. Exported Go libraries use Go's own check
 - prompt interpolation inside block descriptions via `${input}`, `${input.field}`, and array indexing paths
 
@@ -147,6 +147,23 @@ the variable is the output. Branches can be verified. `while` and `for` can't, s
 `low >= high`. Bounds are evaluated once, before the first iteration. `x` can't be updated and ends with the loop. Use `_` when
 the body doesn't need the number. `EnumResolver` checks the bounds and records their type. `FlowNormalizer` lowers the loop to
 `OrderedStmt.Repeat` with a counter, so later stages have no separate case for it. Ranges exist only in this header.
+
+`list<T>` is an immutable value of any length. `T` is any type except `unit`. `list<int>[1, 2]` is always a list. A plain
+`[1, 2]` is a list where one is expected, such as an output, argument, field or the other side of `+` or `==`. Otherwise it's a
+fixed array, and the two don't convert. `EnumResolver` settles this and records the item type in `FlowExpr.ArrayLiteral`.
+Lists have `length`, indexing, `+`, `map`, `filter`, `fold`, `take` and `drop`. `take` and `drop` limit their count to the list.
+`for x in xs:` goes through a list or array, evaluated once. Arrays also have `length`. Flow `==` on lists isn't supported,
+but tests compare them. List functions use method syntax, so they add no names to the shared namespace.
+
+`x => value` and `(total, x) => value` are accepted only as arguments of list functions. Functions aren't values.
+`FlowNormalizer` lowers `map`, `filter`, `fold` and `for x in xs` to `OrderedStmt.Repeat`, so later stages see only loops, and
+effects in a function run in list order. The verifier rejects lists.
+
+Go represents a list as a slice that generated code never writes to. `__formosa_join` in `runtime/failure.go` copies the first
+list unless its end is one of the most recent join results, whose spare capacity nobody else uses. Adding items in a loop is
+therefore linear. Exported libraries always copy, because callers may use several goroutines. Block code can change its arguments,
+so flows pass it copies made by `FormosaGoTypeMapping.copyLists`. The same copy turns nil slices into empty ones before JSON
+encoding. JSON decoding rejects `null` for a list. `Main` can return a list but not accept one.
 
 Use enums in ordinary flow ports, locals, tests and struct fields. Keep them out of `Main` ports,
 blocks, builtins, assets and derived codecs, including through aggregates. Decode external values

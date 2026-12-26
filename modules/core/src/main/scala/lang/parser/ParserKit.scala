@@ -128,8 +128,11 @@ private[lang] object ParserKit:
 
   // ───── types and ports ─────────────────────────────────────────────────────
 
-  /** Parses any source type expression, including recursive array syntax like `[int: 16]`. */
-  def typeName[$: P]: P[FormosaType] = P(arrayType | ident.map(toNamedOrScalarType))
+  /** Parses any source type expression, including recursive syntax like `[int: 16]` and `list<int>`. */
+  def typeName[$: P]: P[FormosaType] = P(listType | arrayType | ident.map(toNamedOrScalarType))
+
+  def listType[$: P]: P[FormosaType.ListOf] =
+    P("list<" ~ ws.rep ~ typeName ~ ws.rep ~ ">").map(new FormosaType.ListOf(_))
 
   /** Parses the fixed-size array type syntax `[elementType: size]`. */
   def arrayType[$: P]: P[FormosaType] =

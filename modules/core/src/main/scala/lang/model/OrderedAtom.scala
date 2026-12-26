@@ -23,8 +23,11 @@ object OrderedAtom:
   final case class Struct(fields: List[(String, OrderedAtom)], tpe: Option[FormosaType] = None) extends OrderedAtom
   final case class Field(target: OrderedAtom, name: String) extends OrderedAtom
 
-  /** Fixed-size array literal after normalization has hoisted every item to an atomic value. */
-  final case class Array(items: List[OrderedAtom]) extends OrderedAtom
+  /** Array literal after normalization has hoisted every item to an atomic value. `element` is set for a list. */
+  final case class Array(items: List[OrderedAtom], element: Option[FormosaType] = None) extends OrderedAtom
+
+  /** The first `count` items of a list, or the items after them when `keep` is false. `count` is limited to the list. */
+  final case class Part(target: OrderedAtom, count: OrderedAtom, keep: Boolean) extends OrderedAtom
 
   /** Zero-based array indexing after normalization has hoisted both target and index to atoms. `source` is reported
     * when the index is out of range.
