@@ -73,3 +73,12 @@ flow total(n: int) -> sum: int
   //          ^ variable
     acc := acc + x
   sum = acc
+
+flow doubled(xs: list<int>) -> ys: list<int>
+  //             ^ type.builtin
+  //                  ^ type.builtin
+  ys = list<int>[1] + xs.map(x => x * 2)
+  //   ^ type.builtin
+  //                     ^ function.call
+  //                         ^ variable.parameter
+  //                           ^ operator

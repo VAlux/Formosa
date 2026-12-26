@@ -9,6 +9,8 @@
 (signature name: (identifier) @function)
 (asset_import name: (identifier) @function)
 (call (identifier) @function)
+(method_call method: (identifier) @function)
+(lambda_parameter (identifier) @variable)
 (asset_reference (identifier) @function)
 (parameter (identifier) @variable)
 (named_argument (identifier) @variable)
@@ -22,6 +24,7 @@
 (struct_declaration (identifier) @type)
 (named_type) @type
 (primitive_type) @type
+(list_type ["list<" ">"] @type)
 
 (test_name) @title
 [(prompt_text) (asset_text) (string) (format_string) (path) (metadata_value)] @string
@@ -33,5 +36,5 @@
 (boolean) @constant.builtin
 "unit" @constant.builtin
 (comment) @comment
-["->" "=" ":=" "==" "!=" "<" "<=" ">" ">=" "+" "-" "*" "/" "%"
+["->" "=>" "=" ":=" "==" "!=" "<" "<=" ">" ">=" "+" "-" "*" "/" "%"
  ".." "in" "and" "or" "not" "implies"] @operator

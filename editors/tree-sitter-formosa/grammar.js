@@ -15,6 +15,8 @@ module.exports = grammar({
     // It tells the scanner that an expression ends here.
     $._operator_break, $._expression_end,
   ],
+  // `(a)` is a value in brackets, and `(a) => a` starts a function.
+  conflicts: $ => [[$._expression, $.lambda_parameter]],
   rules: {
     source_file: $ => repeat(choice(
       $._newline, $._comment_line, $.import_statement, $.asset_import,
@@ -38,10 +40,12 @@ module.exports = grammar({
       optional(seq('->', optional(seq(field('output', $.identifier), ':')), $._type))),
     parameters: $ => seq('(', list($.parameter), ')'),
     parameter: $ => seq($.identifier, ':', $._type),
-    _type: $ => choice($.primitive_type, $.named_type, $.array_type),
+    _type: $ => choice($.primitive_type, $.named_type, $.array_type, $.list_type),
     primitive_type: _ => choice('int', 'long', 'float', 'double', 'bytes', 'bool', 'string', 'unit'),
     named_type: $ => $.identifier,
     array_type: $ => seq('[', $._type, ':', $.number, ']'),
+    // One token with the bracket, because `list` is also an ordinary name.
+    list_type: $ => seq('list<', $._type, '>'),
 
     block_declaration: $ => seq(choice('block', 'builtin', 'effect', 'asset'), $.signature, $._newline,
       optional(suite($, choice($.metadata, $.contract, $.description, $.test_section)))),
@@ -64,7 +68,8 @@ module.exports = grammar({
       seq('expect', $._value), $._inline_value),
     assignment: $ => seq(optional('var'), $.identifier, choice('=', ':='), $._value),
     while_statement: $ => seq('while', $._expression, ':', $._suite),
-    for_statement: $ => seq('for', field('name', $.identifier), 'in', $._expression, '..', $._expression, ':', $._suite),
+    for_statement: $ => seq('for', field('name', $.identifier), 'in', $._expression,
+      optional(seq('..', $._expression)), ':', $._suite),
     if_statement: $ => seq('if', $._expression, ':', $._suite,
       optional(seq('else', choice(seq(':', $._suite), $.if_statement)))),
     _suite: $ => seq($._suite_newline, suite($, $._statement)),
@@ -79,7 +84,7 @@ module.exports = grammar({
     conditional: $ => seq('if', $._expression, 'then', $._value, 'else', $._value),
 
     _expression: $ => choice($.identifier, $.number, $.string, $.format_string, $.boolean, 'unit',
-      $.array, $.record, $.record_update, $.call, $.access, $.index, $.binary, $.membership, $.unary, $.if_expression,
+      $.array, $.record, $.record_update, $.call, $.method_call, $.access, $.index, $.binary, $.membership, $.unary, $.if_expression,
       prec.right(seq('yield', $._expression)), seq('recur', $.arguments), seq('(', optional($._literal_break), $._expression, optional($._literal_break), ')')),
     if_expression: $ => prec.right(seq('if', $._expression, 'then', $._expression, 'else', $._expression)),
     binary: $ => choice(...[
@@ -91,12 +96,16 @@ module.exports = grammar({
     access: $ => prec(8, seq($._expression, '.', field('property', $.identifier))),
     index: $ => prec(8, seq($._expression, '[', $._expression, ']')),
     call: $ => seq($.identifier, $.arguments),
+    method_call: $ => prec(9, seq($._expression, '.', field('method', $.identifier),
+      '(', literalList($, choice($._expression, $.lambda)), ')')),
+    lambda: $ => seq(choice($.lambda_parameter, seq('(', list($.lambda_parameter), ')')), '=>', $._expression),
+    lambda_parameter: $ => $.identifier,
     arguments: $ => seq('(', literalList($, choice($._expression, $.named_argument)), ')'),
     named_argument: $ => seq($.identifier, '=', $._expression),
     // Literal line breaks leave the enclosing statement's indentation stack untouched.
     _literal_break: $ => seq($._continuation, repeat(seq($.comment, $._continuation))),
     _continuation: _ => /\r?\n( *\r?\n)*  /,
-    array: $ => seq('[', literalList($, $._expression), ']'),
+    array: $ => seq(optional($.list_type), '[', literalList($, $._expression), ']'),
     record: $ => seq('{', literalList($, $.field_value), '}'),
     record_update: $ => seq('{', optional($._literal_break), $._expression, optional($._literal_break), 'with',
       literalList($, $.field_value), '}'),

@@ -1,0 +1,72 @@
+==================
+Lists and list functions
+==================
+
+flow Main(xs: list<list<int>>, list: int) -> out: list<int>
+  ys = list<int>[1, list]
+  for x in ys:
+    size = xs[0].map(x => x + 1).fold(0, (sum, x) => sum + x)
+  out = (list).take(
+    2).drop(size)
+
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (list_type
+            (list_type
+              (primitive_type))))
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (identifier)
+      (list_type
+        (primitive_type)))
+    (assignment
+      (identifier)
+      (array
+        (list_type
+          (primitive_type))
+        (number)
+        (identifier)))
+    (for_statement
+      (identifier)
+      (identifier)
+      (assignment
+        (identifier)
+        (method_call
+          (method_call
+            (index
+              (identifier)
+              (number))
+            (identifier)
+            (lambda
+              (lambda_parameter
+                (identifier))
+              (binary
+                (identifier)
+                (number))))
+          (identifier)
+          (number)
+          (lambda
+            (lambda_parameter
+              (identifier))
+            (lambda_parameter
+              (identifier))
+            (binary
+              (identifier)
+              (identifier))))))
+    (assignment
+      (identifier)
+      (method_call
+        (method_call
+          (identifier)
+          (identifier)
+          (number))
+        (identifier)
+        (identifier)))))
