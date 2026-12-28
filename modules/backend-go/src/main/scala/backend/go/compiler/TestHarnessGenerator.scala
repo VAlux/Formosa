@@ -80,7 +80,8 @@ object TestHarnessGenerator:
     )
 
   private def foldLiteral(expr: FlowExpr): Option[FlowLiteral] = expr match
-    case FlowExpr.Literal(value)          => Some(value)
+    // Fold in the checked type, so that a sum of literals can be wider than each of them.
+    case FlowExpr.Literal(value) => Some(expr.info.tpe.flatMap(FlowOperator.widen(value, _)).getOrElse(value))
     case FlowExpr.Negate(arg, _)          => foldLiteral(arg).flatMap(FlowOperator.negate)
     case FlowExpr.Binary(op, left, right, _) =>
       for a <- foldLiteral(left); b <- foldLiteral(right); result <- FlowOperator.fold(op, a, b) yield result
@@ -246,9 +247,6 @@ object TestHarnessGenerator:
           case TestAssertion.Bool(expr) =>
             bind("__assert_value", expr)
             val goName = env.names("__assert_value")
-            val valueType = env.types("__assert_value")
-            if valueType != FormosaType.Bool then
-              sys.error(s"Test '$source' in '$callableName' requires a bool expression, got '${valueType.render}'")
             lines +=
               s"""if !$goName { fmt.Printf("FAIL %s :: %s :: %s\\n", ${quoteGoString(callableName)}, ${quoteGoString(test.name)}, ${quoteGoString(source)}); failed = 1 }"""
           case TestAssertion.Compare(lhs, op, rawRhs) =>
@@ -256,15 +254,10 @@ object TestHarnessGenerator:
             val lhsName = env.names("__assert_lhs")
             val lhsType = env.types("__assert_lhs")
             val rhs = foldLiteral(rawRhs) match
-              case Some(n) => FlowExpr.Literal(FlowOperator.widen(n, lhsType).getOrElse(n))
+              case Some(n) => FlowExpr.Literal(FlowOperator.widen(n, lhsType).getOrElse(n))(using rawRhs.info)
               case None    => rawRhs
             bind("__assert_rhs", rhs)
             val rhsName = env.names("__assert_rhs")
-            val rhsType = env.types("__assert_rhs")
-            if lhsType != rhsType then
-              sys.error(
-                s"Test '$source' in '$callableName' compares incompatible types '${lhsType.render}' and '${rhsType.render}'"
-              )
             val cond = renderComparison(lhsName, rhsName, lhsType, op, structMap)
             imports ++= cond.imports
             if showValues then

@@ -152,7 +152,7 @@ private[verification] final class VerificationConditionGenerator(
       val measure = target.contract.decreases.getOrElse(unsupported(target.name, "loop lacks @decreases"))
       def malformed(): Nothing = unsupported(target.name, "expected a final loop producing the output")
       val sourceNames = target.statements.lastOption match
-        case Some(FlowStmt.Let(FlowBinding(_, FlowExpr.Loop(bs, _)))) => bs.map(_.name)
+        case Some(FlowStmt.Let(FlowBinding(_, FlowExpr.Loop(bs, _), _))) => bs.map(_.name)
         case _ => malformed()
       val stmts = ordered.getOrElse(target.name, malformed()).statements
       val (bindings, body) = stmts.lastOption match
@@ -266,7 +266,7 @@ private[verification] final class VerificationConditionGenerator(
           case FlowOperator.Ge  => Operator.Ge
           case FlowOperator.Div | FlowOperator.Mod => unsupported(target.name, s"operator '${op.token}'")
         Binary(term, left, right)
-      case OrderedAtom.Array(_, Some(_)) | _: OrderedAtom.Part => unsupported(target.name, "lists")
+      case OrderedAtom.Array(_, _: FormosaType.ListOf) | _: OrderedAtom.Part => unsupported(target.name, "lists")
       case _ => unsupported(target.name, s"only int, long, bool and enum values are supported, found $value")
 
     private def read(items: List[Predicate], index: Predicate): Predicate =

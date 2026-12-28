@@ -16,7 +16,7 @@ class ForRangeSuite extends munit.FunSuite:
   private def loop(range: String): FlowStmt.For =
     val program = parse(s"flow run(n: int, big: long) -> out: int\n  var sum = 0\n  for x in $range:\n    sum := sum + 1\n  out = sum\n")
     program.flows.head.statements match
-      case List(FlowStmt.Let(FlowBinding("out", FlowExpr.Do(region)))) =>
+      case List(FlowStmt.Let(FlowBinding("out", FlowExpr.Do(region), _))) =>
         region.statements.collectFirst { case f: FlowStmt.For => f }.get
       case other => fail(s"Unexpected statements $other")
 
@@ -63,9 +63,9 @@ class ForRangeSuite extends munit.FunSuite:
 
   test("the loop variable ends with the loop"):
     val source = "flow run(n: int) -> out: int\n  var sum = 0\n  for x in 0..n:\n    sum := x\n  out = x\n"
-    val program = parse(source)
-    // Unknown names are reported during code generation, so 'x' must stay unresolved here.
-    assert(program.orderedFlows.head.toString.contains("Atom(Var(x))"), program.orderedFlows.head.toString)
+    val report = expectFailure(Parser.parseProgramDef(source))
+    val found = report.diagnostics.toList.map(d => d.message -> d.source.map(_.line))
+    assertEquals(found, List("Unknown name 'x'" -> Some(5)))
 
   test("a binding named for is still allowed"):
     assertEquals(parse("flow run(n: int) -> out: int\n  for = n\n  out = for\n").flows.head.statements.size, 2)

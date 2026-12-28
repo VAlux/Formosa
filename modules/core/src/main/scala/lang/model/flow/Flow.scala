@@ -31,17 +31,20 @@ object Flow:
     */
   final case class CallId(value: String) extends AnyVal
 
-  /** Source-level immutable binding inside a flow or expression region. */
-  final case class FlowBinding(name: String, expr: FlowExpr)
+  /** Source-level immutable binding inside a flow or expression region.
+    *
+    * @param declared type written in the source, as in `x: int = 1`
+    */
+  final case class FlowBinding(name: String, expr: FlowExpr, declared: Option[FormosaType] = None)
 
   /** One `case <literal>:` arm in a source-level `match` expression. */
-  final case class MatchArm(pattern: FlowLiteral, body: FlowExpr)
+  final case class MatchArm(pattern: FlowLiteral, body: FlowExpr)(using val info: NodeInfo)
 
   /** Ordered expression region used by `do`, `if` branches, and loop bodies. */
   final case class FlowRegion(statements: List[FlowStmt], result: FlowExpr)
 
   /** Initial value for a loop-carried binding in a source-level `loop` expression. */
-  final case class LoopBinding(name: String, initialValue: FlowExpr)
+  final case class LoopBinding(name: String, initialValue: FlowExpr, declared: Option[FormosaType] = None)
 
   /** Source-level loop body whose result expression must validate as `yield`, `recur`, or a conditional over them. */
   final case class LoopBody(statements: List[FlowStmt], result: FlowExpr)
@@ -50,10 +53,10 @@ object Flow:
   final case class CallableTest(name: String, statements: List[TestStmt])
 
   /** Named value binding in the ordered IR. */
-  final case class OrderedBinding(name: String, value: OrderedValue)
+  final case class OrderedBinding(name: String, value: OrderedValue)(using val tpe: FormosaType)
 
   /** Loop-carried binding after its initializer has been normalized to an atom. */
-  final case class OrderedLoopBinding(name: String, initialValue: OrderedAtom)
+  final case class OrderedLoopBinding(name: String, initialValue: OrderedAtom)(using val tpe: FormosaType)
 
   /** Ordered IR region used by expression-producing structured control flow. */
   final case class OrderedRegion(statements: List[OrderedStmt], result: OrderedValue)

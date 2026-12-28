@@ -4,9 +4,14 @@ import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
 
 private[parser] object TestParser:
   /** Splits a test body into flow statements (handed to [[FlowParser.parseTestStatements]]) and `expect …`
-    * assertions, in source order.
+    * assertions, in source order. `sourceAt` gives the position of a line of the body.
     */
-  def parseTestBody(ownerName: String, testName: String, lines: Vector[String]): List[TestStmt] =
+  def parseTestBody(
+      ownerName: String,
+      testName: String,
+      lines: Vector[String],
+      sourceAt: Int => Option[lang.SourceRef]
+  ): List[TestStmt] =
     val statements = collection.mutable.ListBuffer.empty[TestStmt]
     val chunk = collection.mutable.ArrayBuffer.empty[String]
 
@@ -14,9 +19,11 @@ private[parser] object TestParser:
     var idx = 0
     def flushChunk(): Unit =
       if chunk.exists(_.trim.nonEmpty) then
-        FlowSyntaxError.offset(idx - chunk.size) {
+        val first = idx - chunk.size
+        FlowSyntaxError.offset(first) {
           val (parsed, declared) =
-            FlowParser.parseTestStatements(s"$ownerName::$testName", chunk.mkString("\n"), mutableVars)
+            val text = chunk.mkString("\n")
+            FlowParser.parseTestStatements(s"$ownerName::$testName", text, mutableVars, i => sourceAt(first + i))
           mutableVars = declared
           statements ++= parsed.map(TestStmt.Flow(_))
         }
@@ -30,14 +37,19 @@ private[parser] object TestParser:
         val next = lines.indexWhere(_.trim.nonEmpty, idx + 1)
         if next >= 0 && ParserKit.indentWidth(lines(next)) > 0 then
           throw FlowSyntaxError(next + 1, "Unexpected indentation after expect")
-        statements += FlowSyntaxError.offset(idx)(parseExpect(ownerName, testName, line))
+        statements += FlowSyntaxError.offset(idx)(parseExpect(ownerName, testName, line, i => sourceAt(idx + i)))
       else chunk += line
       idx += 1
 
     flushChunk()
     statements.toList
 
-  private def parseExpect(ownerName: String, testName: String, line: String): TestStmt.Expect =
+  private def parseExpect(
+      ownerName: String,
+      testName: String,
+      line: String,
+      sourceAt: Int => Option[lang.SourceRef]
+  ): TestStmt.Expect =
     val source = line.trim.replaceAll(s"${ParserKit.lineBreak}+", " ")
     val exprText = line.trim.stripPrefix("expect").trim
     if exprText.isEmpty then sys.error(s"$ownerName test '$testName' has an empty expect statement")
@@ -50,13 +62,14 @@ private[parser] object TestParser:
       case Some(ExpectSplit(lhsText, op, rhsText)) =>
         if lhsText.isEmpty || rhsText.isEmpty then
           sys.error(s"$ownerName test '$testName' has malformed expect comparison: '$source'")
+        val before = ParserKit.lineBreaks(line) - ParserKit.lineBreaks(rhsText)
         TestAssertion.Compare(
-          FlowParser.parseTestExpr(ownerName, lhsText),
+          FlowParser.parseTestExpr(ownerName, lhsText, sourceAt),
           op,
-          FlowParser.parseTestExpr(ownerName, rhsText)
+          FlowParser.parseTestExpr(ownerName, rhsText, i => sourceAt(before + i))
         )
       case None =>
-        TestAssertion.Bool(FlowParser.parseTestExpr(ownerName, exprText))
+        TestAssertion.Bool(FlowParser.parseTestExpr(ownerName, exprText, sourceAt))
 
     TestStmt.Expect(assertion, source)
 

@@ -6,7 +6,7 @@ import testsupport.TestSupport.*
 class StatementIfSuite extends munit.FunSuite:
   private def region(body: String, output: String = "int"): List[FlowStmt] =
     unwrap(Parser.parseProgramDef(s"flow f(a: int, b: bool) -> out: $output\n$body")).flows.head.statements match
-      case List(FlowStmt.Let(FlowBinding("out", FlowExpr.Do(region)))) => region.statements
+      case List(FlowStmt.Let(FlowBinding("out", FlowExpr.Do(region), _))) => region.statements
       case other                                                        => fail(s"Unexpected body $other")
 
   private def rejected(text: String): (Vector[Int], String) =

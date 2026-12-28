@@ -14,7 +14,8 @@ private[lang] object FlowParser:
   private[lang] def parseTestStatements(
       ownerName: String,
       bodyText: String,
-      mutableVars: List[String] = Nil
+      mutableVars: List[String] = Nil,
+      sourceAt: Int => Option[lang.SourceRef] = _ => None
   ): (List[FlowStmt], List[String]) =
     if bodyText.trim.isEmpty then (Nil, mutableVars)
     else
@@ -23,12 +24,17 @@ private[lang] object FlowParser:
         Nil,
         Port("_", FormosaType.Unit),
         if bodyText.endsWith("\n") then bodyText else bodyText + "\n",
-        None
+        None,
+        sourceAt
       )
       FlowLowering.toTestStatements(raw, mutableVars)
 
   /** Parses a single expression appearing in a test (e.g. inside `expect`). */
-  private[lang] def parseTestExpr(ownerName: String, text: String): FlowExpr =
-    parseTestStatements(ownerName, s"__test_expr__ = $text\n")._1 match
-      case List(FlowStmt.Let(FlowBinding("__test_expr__", expr))) => expr
+  private[lang] def parseTestExpr(
+      ownerName: String,
+      text: String,
+      sourceAt: Int => Option[lang.SourceRef] = _ => None
+  ): FlowExpr =
+    parseTestStatements(ownerName, s"__test_expr__ = $text\n", Nil, sourceAt)._1 match
+      case List(FlowStmt.Let(FlowBinding("__test_expr__", expr, _))) => expr
       case other => sys.error(s"Could not parse test expression '$text' in '$ownerName': got $other")

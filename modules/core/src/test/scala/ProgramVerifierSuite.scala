@@ -33,13 +33,11 @@ class ProgramVerifierSuite extends munit.FunSuite:
       assertEquals(report.diagnostics.head.domain, DiagnosticDomain.verification)
       assert(render(report).contains("branch reachability"))
 
-  test("rejects unsupported types, missing block contracts, loops and malformed ordered flows"):
+  test("rejects unsupported types, missing block contracts and loops"):
     List(
       "flow F(x: string) -> r: int\n  @ensures true\n  r = 1" -> "type string",
       "block b() -> int\n  Return zero.\nflow F() -> r: int\n  @ensures true\n  r = b()" -> "lacks @ensures",
-      "flow F() -> r: int\n  @ensures true\n  r = loop (i = 0):\n    yield i" -> "loops",
-      "flow F() -> r: int\n  @ensures true\n  x = 1" -> "missing output",
-      "flow F() -> r: int\n  @ensures true\n  r = unknown" -> "unknown variable"
+      "flow F() -> r: int\n  @ensures true\n  r = loop (i = 0):\n    yield i" -> "loops"
     ).foreach { (src, message) =>
       val report = expectFailure(ProgramVerifier.verify(program(src), fixed(Proven)))
       assert(render(report).contains(message), render(report))

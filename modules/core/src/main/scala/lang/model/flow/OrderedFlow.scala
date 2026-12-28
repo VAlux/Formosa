@@ -2,7 +2,7 @@ package lang.model.flow
 
 import lang.*
 import lang.model.flow.Flow.{OrderedBinding, OrderedRegion}
-import lang.model.{OrderedAtom, OrderedBlock, OrderedStmt, OrderedValue, Port}
+import lang.model.{FormosaType, OrderedAtom, OrderedBlock, OrderedStmt, OrderedValue, Port}
 import shared.Show
 
 import scala.annotation.tailrec
@@ -86,8 +86,11 @@ object OrderedFlow:
       fields.map { case (name, value) => s"$name = ${renderAtom(value)}" }.mkString("{ ", ", ", " }")
     case OrderedAtom.Field(target, name) =>
       s"${renderAtom(target)}.$name"
-    case OrderedAtom.Array(items, element) =>
-      items.map(renderAtom).mkString(element.fold("[")(t => s"list<${t.render}>["), ", ", "]")
+    case OrderedAtom.Array(items, tpe) =>
+      val open = tpe match
+        case list: FormosaType.ListOf => s"${list.render}["
+        case _                        => "["
+      items.map(renderAtom).mkString(open, ", ", "]")
     case OrderedAtom.Part(target, count, keep) =>
       s"${renderAtom(target)}.${if keep then "take" else "drop"}(${renderAtom(count)})"
     case OrderedAtom.Index(target, index, _) =>

@@ -103,7 +103,7 @@ object PromptInterpolation:
     val env = mutable.Map.empty[String, FlowExpr]
 
     test.statements.iterator.collectFirst(Function.unlift {
-      case TestStmt.Flow(FlowStmt.Let(FlowBinding(name, expr))) =>
+      case TestStmt.Flow(FlowStmt.Let(FlowBinding(name, expr, _))) =>
         materializeConcreteExpr(expr, env.toMap).foreach(env.update(name, _))
         None
       case TestStmt.Flow(_) =>

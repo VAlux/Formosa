@@ -40,7 +40,7 @@ class OperatorSuite extends munit.FunSuite:
 
   private def body(program: ProgramDef): FlowExpr =
     program.flows.last.statements.last match
-      case FlowStmt.Let(FlowBinding("out", expr)) => expr
+      case FlowStmt.Let(FlowBinding("out", expr, _)) => expr
       case other                                  => fail(s"Unexpected statement $other")
 
   private def parsed(output: String, expression: String): String =

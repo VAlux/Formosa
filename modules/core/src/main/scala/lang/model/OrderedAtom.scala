@@ -19,12 +19,11 @@ object OrderedAtom:
   /** Text form of a number or Boolean in an interpolated string. */
   final case class Text(arg: OrderedAtom) extends OrderedAtom
 
-  /** Struct value. `tpe` is set when the struct is already known, otherwise context and field names decide. */
-  final case class Struct(fields: List[(String, OrderedAtom)], tpe: Option[FormosaType] = None) extends OrderedAtom
+  final case class Struct(fields: List[(String, OrderedAtom)], tpe: FormosaType) extends OrderedAtom
   final case class Field(target: OrderedAtom, name: String) extends OrderedAtom
 
-  /** Array literal after normalization has hoisted every item to an atomic value. `element` is set for a list. */
-  final case class Array(items: List[OrderedAtom], element: Option[FormosaType] = None) extends OrderedAtom
+  /** Array literal after normalization has hoisted every item to an atomic value. `tpe` is an array or a list. */
+  final case class Array(items: List[OrderedAtom], tpe: FormosaType) extends OrderedAtom
 
   /** The first `count` items of a list, or the items after them when `keep` is false. `count` is limited to the list. */
   final case class Part(target: OrderedAtom, count: OrderedAtom, keep: Boolean) extends OrderedAtom

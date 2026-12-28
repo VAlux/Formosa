@@ -2,7 +2,7 @@ package versioning
 
 import lang.SourceRef
 import lang.model.FormosaType
-import lang.model.flow.{FlowExpr, FlowLiteral}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral}
 import lang.model.test.TestStmt
 import lang.verification.ContractClause
 import ujson.{Arr, Str, Value}
@@ -21,6 +21,9 @@ object Fingerprint:
   def canonical(value: Any): Value = value match
     case _: SourceRef                             => ujson.Null
     case t: FormosaType                           => Str(t.render)
+    // A written type changes the hash only where there is one, so programs without them keep their hashes.
+    case Flow.FlowBinding(name, value, None)      => Arr("FlowBinding", Arr(name, canonical(value)))
+    case Flow.LoopBinding(name, value, None)      => Arr("LoopBinding", Arr(name, canonical(value)))
     case FlowExpr.Call(_, name, args)             => Arr("Call", name, canonical(args))
     case FlowExpr.Binary(op, left, right, _)      => Arr("Binary", op.token, canonical(left), canonical(right))
     case FlowExpr.StructUpdate(base, fields, _, _) => Arr("StructUpdate", canonical(base), canonical(fields))

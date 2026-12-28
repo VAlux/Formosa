@@ -10,4 +10,8 @@ private[lang] final class SourceOffset(val value: Int):
 private[lang] final class SourceLines(starts: List[(Int, SourceRef)]):
   def at(offset: SourceOffset): Option[SourceRef] =
     starts.takeWhile(_._1 <= offset.value).lastOption.orElse(starts.headOption).map(_._2)
+  def isEmpty: Boolean = starts.isEmpty
   override def toString: String = "lines"
+
+private[lang] object SourceLines:
+  val none: SourceLines = SourceLines(Nil)

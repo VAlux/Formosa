@@ -30,7 +30,7 @@ flow record(board: Board, entry: Entry) -> updated: Board
     expect board.entries == [first, tied, second]
 
   test drops entries after the last place
-    var board = {entries: list<Entry>[]}
+    var board: Board = {entries: []}
     for score in 0..Places + 5:
       board := record(board, {name: "Player", score: score})
     expect board.entries.length == Places

@@ -36,7 +36,7 @@ class ListSuite extends munit.FunSuite:
   test("a literal takes its list type from its context or its own type"):
     def output(body: String) =
       parse(s"flow run(xs: list<long>) -> out: list<long>\n  $body\n").orderedFlows.head.statements.toString
-    val expected = "Array(List(Literal(Int64(1)), Literal(Int64(2))),Some(long))"
+    val expected = "Array(List(Literal(Int64(1)), Literal(Int64(2))),list<long>)"
     for body <- List("out = [1, 2]", "out = list<long>[1, 2]", "out = xs + [1, 2]", "out = [1, 2] + xs") do
       assert(output(body).contains(expected), output(body))
 
@@ -69,7 +69,11 @@ class ListSuite extends munit.FunSuite:
     rejects("  out = xs.fold(big, (sum, x) => x).length", "'fold' starts with long, but its function gives int")
     rejects("  out = list<Missing>[].length", "Unknown type 'Missing' in a list literal")
     rejects("  out = list<unit>[].length", "A list can't hold unit values")
-    rejects("  out = pair", "Expected list<int>, found [int: 2]. An array has a fixed size. Write list<int>[...]", None, "list<int>")
+    rejects(
+      "  out = pair",
+      "has type list<int>, found [int: 2]. An array has a fixed size. Write list<int>[...]",
+      output = "list<int>"
+    )
     rejects("  var ys = []\n  out = n", "Write the type of the empty list 'ys', such as list<int>[]")
     rejects("  out = xs", "Output 'out' has type int, found list<int>", None)
 
@@ -84,7 +88,7 @@ class ListSuite extends munit.FunSuite:
     rejects("  out = run(x => x)", "Expected", None)
 
   test("reports unknown callees and effects inside functions"):
-    rejects("  out = xs.map(x => missing(x)).length", "Cannot determine the type that the function in 'map' gives")
+    rejects("  out = xs.map(x => missing(x)).length", "Unknown block, builtin, generated callable, or flow 'missing'")
     val program = parse(
       """builtin load(id: int) -> string
         |  @effects fs.read

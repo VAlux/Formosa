@@ -1,5 +1,5 @@
 import lang.{FieldDef, ProgramDef, StructDef}
-import lang.compiler.{GoToolchain, StructuredFlowGoGenerator}
+import lang.compiler.{GoToolchain, StructuredFlowGoGenerator, TestHarnessGenerator}
 import lang.model.FormosaType
 import lang.parser.Parser
 import _root_.backend.go.source.GoSourceTemplateEngine
@@ -161,60 +161,40 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
     assert(go.contains("result = 10"))
     assert(go.contains("result = 0"))
 
-  test("rejects mismatched match case types during structured codegen"):
-    val src =
-      """flow Helper(method: string) -> result: int
-        |  result =
-        |    method match
-        |      case 1: 10
-        |      default: 0
-        |""".stripMargin
-
-    val err = intercept[RuntimeException](renderFlow(src, "Helper"))
-    assert(err.getMessage.contains("Match case type mismatch"))
-
-  test("rejects unsupported match scrutinee types during structured codegen"):
-    val src =
-      """struct Route
-        |  id: int
+  test("constant arithmetic in block tests uses the type it is needed in"):
+    val program = parse(
+      """block same(n: long) -> long
+        |  Return ${n}.
         |
-        |flow Helper(route: Route) -> result: int
-        |  result =
-        |    route match
-        |      case 1: 10
-        |      default: 0
+        |  test sum
+        |    expect same(2000000000 + 2000000000) == 2000000000 + 2000000000
         |""".stripMargin
+    )
+    val blocks = program.blocks.map(b => b.name -> b).toMap
+    val go = TestHarnessGenerator
+      .renderCallableTests("same", program.blocks.head.tests, blocks, Map.empty, Map.empty, Map.empty, Nil)
+    assertEquals("4000000000".r.findAllIn(go).size, 2, go)
 
-    val err = intercept[RuntimeException](renderFlow(src, "Helper"))
-    assert(err.getMessage.contains("Match supports only int, long, double, bool, and string scrutinees"))
-
-  test("rejects non-unit branches in statement-form match"):
-    val src =
-      """flow Helper(routeId: int) -> unit
-        |  routeId match
-        |    case 1: 10
-        |    default: 20
+  test("loops in separate test statements can use the same binding name"):
+    val program = parse(
+      """flow run(n: int) -> out: int
+        |  out = n
+        |
+        |  test loops
+        |    a =
+        |      loop (i = 0):
+        |        if i > 3 then yield i else recur(i + 1)
+        |    b =
+        |      loop (i = 0):
+        |        if i > 5 then yield i else recur(i + 1)
+        |    expect a < b
         |""".stripMargin
-
-    val err = intercept[RuntimeException](renderFlow(src, "Helper"))
-    assert(err.getMessage.contains("Statement-form match branches must be unit"))
-
-  test("rejects non-bool operands for boolean combinators during structured codegen"):
-    val andSrc =
-      """flow Helper(n: int, flag: bool) -> result: bool
-        |  result = n and flag
-        |""".stripMargin
-
-    val andErr = intercept[RuntimeException](renderFlow(andSrc, "Helper"))
-    assert(andErr.getMessage.contains("If condition must be bool"))
-
-    val notSrc =
-      """flow Helper(n: int) -> result: bool
-        |  result = not n
-        |""".stripMargin
-
-    val notErr = intercept[RuntimeException](renderFlow(notSrc, "Helper"))
-    assert(notErr.getMessage.contains("If condition must be bool"))
+    )
+    val flows = program.orderedFlows.map(f => f.name -> f).toMap
+    val go = TestHarnessGenerator
+      .renderCallableTests("run", program.flows.head.tests, Map.empty, Map.empty, Map.empty, flows, Nil)
+    assertEquals("var i int32 = ".r.findAllIn(go).size, 1, go)
+    assertEquals("var i_1 int32 = ".r.findAllIn(go).size, 1, go)
 
   test("renders loop expressions as structured Go loops with recur and yield control"):
     val src =

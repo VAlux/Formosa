@@ -2,7 +2,8 @@ package lang.parser
 
 import fastparse.*
 import fastparse.NoWhitespace.*
-import lang.model.flow.{FlowLiteral, FlowOperator}
+import lang.model.FormosaType
+import lang.model.flow.{FlowLiteral, FlowOperator, NodeInfo}
 import lang.parser.ParserKit.*
 
 /** fastparse grammar for Formosa flow *expressions* — the part of a flow body that fits on a single line.
@@ -24,8 +25,10 @@ import lang.parser.ParserKit.*
   *
   * Loop-control expressions (`yield`, `recur`) are also accepted at the top of [[flowExpr]] so that they can appear
   * as right-hand sides of let-bindings or as the result of a region.
+  *
+  * @param lines source lines of the parsed text, which every node records in its [[NodeInfo]]
   */
-private[parser] object FlowExpressionGrammar:
+private[parser] final class FlowExpressionGrammar(lines: SourceLines):
 
   /** Keywords that are not legal identifiers because they introduce or combine flow expressions. */
   private val flowOperatorKeywords = Set("and", "or", "not")
@@ -50,19 +53,25 @@ private[parser] object FlowExpressionGrammar:
 
   // ───── lowering helpers shared between if/match and the and/or/not rules ───
 
-  private def boolLiteralExpr(value: Boolean): RawFlowExpr =
+  private def info(at: SourceOffset, keyword: Option[String] = None): NodeInfo =
+    NodeInfo(lines.at(at), keyword = keyword)
+
+  private def boolLiteralExpr(value: Boolean)(using NodeInfo): RawFlowExpr =
     RawFlowExpr.Literal(FlowLiteral.Bool(value))
 
   /** `not e` desugars to `if e then false else true`. */
-  private def notExprFrom(inner: RawFlowExpr): RawFlowExpr =
+  private def notExprFrom(at: SourceOffset, inner: RawFlowExpr): RawFlowExpr =
+    given NodeInfo = info(at, Some("not"))
     RawFlowExpr.IfThenElse(inner, boolLiteralExpr(false), boolLiteralExpr(true))
 
   /** `a and b` desugars to `if a then b else false`. */
-  private def andExprFrom(lhs: RawFlowExpr, rhs: RawFlowExpr): RawFlowExpr =
+  private def andExprFrom(lhs: RawFlowExpr, at: SourceOffset, rhs: RawFlowExpr): RawFlowExpr =
+    given NodeInfo = info(at, Some("and"))
     RawFlowExpr.IfThenElse(lhs, rhs, boolLiteralExpr(false))
 
   /** `a or b` desugars to `if a then true else b`. */
-  private def orExprFrom(lhs: RawFlowExpr, rhs: RawFlowExpr): RawFlowExpr =
+  private def orExprFrom(lhs: RawFlowExpr, at: SourceOffset, rhs: RawFlowExpr): RawFlowExpr =
+    given NodeInfo = info(at, Some("or"))
     RawFlowExpr.IfThenElse(lhs, boolLiteralExpr(true), rhs)
 
   // ───── identifier and keyword recognisers ──────────────────────────────────
@@ -78,9 +87,10 @@ private[parser] object FlowExpressionGrammar:
   // ───── primary expressions ─────────────────────────────────────────────────
 
   private def callExpr[$: P]: P[RawFlowExpr] =
-    P(flowIdent ~ ws.rep ~ exprList).map(RawFlowExpr.Call(_, _))
+    P(offset ~ flowIdent ~ ws.rep ~ exprList).map((at, name, args) => RawFlowExpr.Call(name, args)(using info(at)))
 
-  private def varExpr[$: P]: P[RawFlowExpr] = P(flowIdent).map(RawFlowExpr.Var.apply)
+  private def varExpr[$: P]: P[RawFlowExpr] =
+    P(offset ~ flowIdent).map((at, name) => RawFlowExpr.Var(name)(using info(at)))
 
   private def structLiteralFieldName[$: P]: P[String] = P(stringLiteral | ident)
 
@@ -88,14 +98,24 @@ private[parser] object FlowExpressionGrammar:
     P(structLiteralFieldName ~ ws.rep ~ CharIn("=:") ~ ws.rep ~ flowExpr)
 
   private def loopBinding[$: P]: P[(String, RawFlowExpr)] =
-    P(ident ~ ws.rep ~ "=" ~ ws.rep ~ flowExpr)
+    P(bindingTarget ~ ws.rep ~ "=" ~ ws.rep ~ flowExpr).map {
+      case (name, None, expr)      => name -> expr
+      case (name, Some(tpe), expr) => name -> RawFlowExpr.Ascribed(expr, tpe)
+    }
+
+  private def bindingTarget[$: P]: P[(String, Option[FormosaType])] =
+    P(ident ~ (ws.rep ~ ":" ~ ws.rep ~ typeName).?)
+
+  /** The left side of a binding, such as `x` or `x: list<int>`. */
+  def inlineBindingTarget[$: P]: P[(String, Option[FormosaType])] =
+    P(ws.rep ~ bindingTarget ~ ws.rep ~ End)
 
   private def structLiteralExpr[$: P]: P[RawFlowExpr] =
     P(
-      "{" ~ ws.rep ~
+      offset ~ "{" ~ ws.rep ~
         structLiteralField.rep(sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~
         ws.rep ~ "}"
-    ).map(RawFlowExpr.StructLiteral.apply)
+    ).map((at, fields) => RawFlowExpr.StructLiteral(fields)(using info(at)))
 
   /** `with` is a keyword only here, after the updated value. */
   private def structUpdateExpr[$: P]: P[RawFlowExpr] =
@@ -103,7 +123,7 @@ private[parser] object FlowExpressionGrammar:
       "{" ~ ws.rep ~ offset ~ postfixExpr ~ ws.rep(1) ~ flowKeyword("with") ~ ws.rep ~
         structLiteralField.rep(1, sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~
         ws.rep ~ "}"
-    ).map((at, base, fields) => RawFlowExpr.StructUpdate(base, fields, at))
+    ).map((at, base, fields) => RawFlowExpr.StructUpdate(base, fields, at)(using info(at)))
 
   /** Parses an array or list literal. Without `list<...>` the type is inferred later from context or element values. */
   private def arrayLiteralExpr[$: P]: P[RawFlowExpr] =
@@ -114,7 +134,7 @@ private[parser] object FlowExpressionGrammar:
           case Some((h, tail)) => h :: tail.toList
         } ~
         ws.rep ~ "]"
-    ).map((at, element, items) => RawFlowExpr.ArrayLiteral(items, element, at))
+    ).map((at, element, items) => RawFlowExpr.ArrayLiteral(items, element, at)(using info(at)))
 
   private def parenExpr[$: P]: P[RawFlowExpr] = P("(" ~ ws.rep ~ flowExpr ~ ws.rep ~ ")")
 
@@ -122,24 +142,25 @@ private[parser] object FlowExpressionGrammar:
   private def formatExpr[$: P]: P[RawFlowExpr] =
     P(
       offset ~ "f\"" ~/ (
-        formatText.map(text => RawFlowExpr.Literal(FlowLiteral.Str(text))) |
+        (offset ~ formatText).map((at, text) => RawFlowExpr.Literal(FlowLiteral.Str(text))(using info(at))) |
           ("{" ~/ ws.rep ~ (ifExpr | orExpr) ~ ws.rep ~ "}")
       ).rep.map(_.toList) ~ "\""
     ).map {
-      case (_, Nil)                                                   => RawFlowExpr.Literal(FlowLiteral.Str(""))
+      case (at, Nil) => RawFlowExpr.Literal(FlowLiteral.Str(""))(using info(at))
       case (_, List(text @ RawFlowExpr.Literal(FlowLiteral.Str(_)))) => text
-      case (at, parts)                                                => RawFlowExpr.Format(parts, at)
+      case (at, parts)                                                => RawFlowExpr.Format(parts, at)(using info(at))
     }
+
+  private def literalExpr[$: P]: P[RawFlowExpr] =
+    P(offset ~ (boolLiteral | unitLiteral | numberLiteral | stringLiteral.map(FlowLiteral.Str.apply)))
+      .map((at, value) => RawFlowExpr.Literal(value)(using info(at)))
 
   private def primaryExpr[$: P]: P[RawFlowExpr] =
     P(
       formatExpr |
         arrayLiteralExpr |
         callExpr |
-        boolLiteral.map(RawFlowExpr.Literal.apply) |
-        unitLiteral.map(RawFlowExpr.Literal.apply) |
-        numberLiteral.map(RawFlowExpr.Literal.apply) |
-        stringLiteral.map(s => RawFlowExpr.Literal(FlowLiteral.Str(s))) |
+        literalExpr |
         structLiteralExpr |
         structUpdateExpr |
         parenExpr |
@@ -150,28 +171,28 @@ private[parser] object FlowExpressionGrammar:
 
   private def ifExpr[$: P]: P[RawFlowExpr] =
     P(
-      "if" ~ ws.rep(1) ~ flowExpr ~ ws.rep(1) ~
+      offset ~ "if" ~ ws.rep(1) ~ flowExpr ~ ws.rep(1) ~
         "then" ~ ws.rep(1) ~ flowExpr ~ ws.rep(1) ~
         "else" ~ ws.rep(1) ~ flowExpr
-    ).map(RawFlowExpr.IfThenElse(_, _, _))
+    ).map((at, cond, yes, no) => RawFlowExpr.IfThenElse(cond, yes, no)(using info(at)))
 
   private def caseLiteral[$: P]: P[FlowLiteral] =
     P(boolLiteral | numberLiteral | stringLiteral.map(FlowLiteral.Str.apply) |
       ident.map(name => FlowLiteral.Pattern(name, false)))
 
   private def yieldExpr[$: P]: P[RawFlowExpr] =
-    P("yield" ~ ws.rep(1) ~ flowExpr).map(RawFlowExpr.Yield.apply)
+    P(offset ~ "yield" ~ ws.rep(1) ~ flowExpr).map((at, value) => RawFlowExpr.Yield(value)(using info(at)))
 
   private def recurExpr[$: P]: P[RawFlowExpr] =
-    P("recur" ~ ws.rep ~ exprList).map(RawFlowExpr.Recur.apply)
+    P(offset ~ "recur" ~ ws.rep ~ exprList).map((at, args) => RawFlowExpr.Recur(args)(using info(at)))
 
   /** `x => x + 1` or `(sum, x) => sum + x`, accepted only as an argument of a list function. */
   private def lambdaExpr[$: P]: P[RawFlowExpr] =
     P(
-      (flowIdent.map(List(_)) |
+      offset ~ (flowIdent.map(List(_)) |
         ("(" ~ ws.rep ~ flowIdent.rep(1, sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~ ws.rep ~ ")")) ~
         ws.rep ~ "=>" ~/ ws.rep ~ (ifExpr | orExpr)
-    ).map(RawFlowExpr.Lambda(_, _))
+    ).map((at, params, body) => RawFlowExpr.Lambda(params, body)(using info(at)))
 
   private def methodArgs[$: P]: P[List[RawFlowExpr]] =
     P("(" ~ ws.rep ~ (lambdaExpr | flowExpr).rep(sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~ ws.rep ~ ")")
@@ -181,14 +202,14 @@ private[parser] object FlowExpressionGrammar:
     P(
       primaryExpr ~ (
         (ws.rep ~ "." ~ ws.rep ~ offset ~ ident ~ methodArgs).map(RawPostfix.Method(_, _, _)) |
-          (ws.rep ~ "." ~ ws.rep ~ ident).map(RawPostfix.Field.apply) |
+          (ws.rep ~ "." ~ ws.rep ~ offset ~ ident).map(RawPostfix.Field(_, _)) |
           (ws.rep ~ offset ~ "[" ~ ws.rep ~ flowExpr ~ ws.rep ~ "]").map(RawPostfix.Index(_, _))
       ).rep
     ).map { case (base, postfixes) =>
       postfixes.foldLeft(base) {
-        case (target, RawPostfix.Field(fieldName)) => RawFlowExpr.Field(target, fieldName)
-        case (target, RawPostfix.Index(at, indexExpr)) => RawFlowExpr.Index(target, indexExpr, at)
-        case (target, RawPostfix.Method(at, name, args)) => RawFlowExpr.Method(target, name, args, at)
+        case (target, RawPostfix.Field(at, name)) => RawFlowExpr.Field(target, name)(using info(at))
+        case (target, RawPostfix.Index(at, indexExpr)) => RawFlowExpr.Index(target, indexExpr, at)(using info(at))
+        case (target, RawPostfix.Method(at, name, args)) => RawFlowExpr.Method(target, name, args, at)(using info(at))
       }
     }
 
@@ -206,10 +227,10 @@ private[parser] object FlowExpressionGrammar:
     P(offset ~ StringIn("==", "!=", "<=", ">=", "<", ">").!.map(operator))
 
   private def negateExpr[$: P]: P[RawFlowExpr] =
-    P(postfixExpr | (offset ~ "-" ~ ws.rep ~ negateExpr).map((at, arg) => RawFlowExpr.Negate(arg, at)))
+    P(postfixExpr | (offset ~ "-" ~ ws.rep ~ negateExpr).map((at, arg) => RawFlowExpr.Negate(arg, at)(using info(at))))
 
   private def infixChain(first: RawFlowExpr, rest: Seq[(SourceOffset, FlowOperator, RawFlowExpr)]): RawFlowExpr =
-    rest.foldLeft(first) { case (left, (at, op, right)) => RawFlowExpr.Binary(op, left, right, at) }
+    rest.foldLeft(first) { case (left, (at, op, right)) => RawFlowExpr.Binary(op, left, right, at)(using info(at)) }
 
   private def multiplicativeExpr[$: P]: P[RawFlowExpr] =
     P(negateExpr ~ (ws.rep ~ multiplicativeOp ~ ws.rep ~ negateExpr).rep).map(infixChain(_, _))
@@ -224,25 +245,26 @@ private[parser] object FlowExpressionGrammar:
     }
 
   private def membershipExpr[$: P]: P[RawFlowExpr] =
-    P(comparisonExpr ~ (ws.rep(1) ~ flowKeyword("in") ~/ ws.rep ~ "{" ~ ws.rep ~
+    P(comparisonExpr ~ (ws.rep(1) ~ offset ~ flowKeyword("in") ~/ ws.rep ~ "{" ~ ws.rep ~
       ident.rep(1, sep = ws.rep ~ "," ~ ws.rep) ~ ws.rep ~ "}").?).map {
       case (target, None) => target
-      case (target, Some(names)) =>
+      case (target, Some((at, names))) =>
+        given NodeInfo = info(at)
         val arms = names.toList.map(name => RawMatchArm(FlowLiteral.Pattern(name, true), boolLiteralExpr(true)))
         RawFlowExpr.Match(target, arms, Some(boolLiteralExpr(false)))
     }
 
   private def unaryExpr[$: P]: P[RawFlowExpr] =
-    P((flowKeyword("not") ~/ ws.rep ~ unaryExpr).map(notExprFrom) | membershipExpr)
+    P((offset ~ flowKeyword("not") ~/ ws.rep ~ unaryExpr).map(notExprFrom(_, _)) | membershipExpr)
 
   private def andExpr[$: P]: P[RawFlowExpr] =
-    P(unaryExpr ~ (ws.rep(1) ~ flowKeyword("and") ~ ws.rep(1) ~ unaryExpr).rep).map { case (head, tail) =>
-      tail.foldLeft(head)(andExprFrom)
+    P(unaryExpr ~ (ws.rep(1) ~ offset ~ flowKeyword("and") ~ ws.rep(1) ~ unaryExpr).rep).map { case (head, tail) =>
+      tail.foldLeft(head) { case (left, (at, right)) => andExprFrom(left, at, right) }
     }
 
   private def orExpr[$: P]: P[RawFlowExpr] =
-    P(andExpr ~ (ws.rep(1) ~ flowKeyword("or") ~ ws.rep(1) ~ andExpr).rep).map { case (head, tail) =>
-      tail.foldLeft(head)(orExprFrom)
+    P(andExpr ~ (ws.rep(1) ~ offset ~ flowKeyword("or") ~ ws.rep(1) ~ andExpr).rep).map { case (head, tail) =>
+      tail.foldLeft(head) { case (left, (at, right)) => orExprFrom(left, at, right) }
     }
 
   // ───── call-site arg lists ─────────────────────────────────────────────────
@@ -266,6 +288,6 @@ private[parser] object FlowExpressionGrammar:
 
   private sealed trait RawPostfix
   private object RawPostfix:
-    final case class Field(name: String) extends RawPostfix
+    final case class Field(at: SourceOffset, name: String) extends RawPostfix
     final case class Index(at: SourceOffset, expr: RawFlowExpr) extends RawPostfix
     final case class Method(at: SourceOffset, name: String, args: List[RawFlowExpr]) extends RawPostfix

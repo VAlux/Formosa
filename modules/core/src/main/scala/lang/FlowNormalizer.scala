@@ -51,19 +51,32 @@ object FlowNormalizer:
       case OrderedValue.Yield(inner)                   => OrderedValue.Yield(value(inner))
       case other                                       => other
     def statements(stmts: List[OrderedStmt]): List[OrderedStmt] = stmts.flatMap {
-      case OrderedStmt.Let(OrderedBinding(name, v)) =>
+      case OrderedStmt.Let(binding @ OrderedBinding(name, v)) =>
+        given FormosaType = binding.tpe
         val let = OrderedStmt.Let(OrderedBinding(name, value(v)))
         if used(name) then List(let) else List(let, OrderedStmt.Discard(OrderedValue.Atom(OrderedAtom.Var(name))))
-      case OrderedStmt.Discard(v)                      => List(OrderedStmt.Discard(value(v)))
-      case OrderedStmt.Branch(names, cond, yes, no)    => List(OrderedStmt.Branch(names, cond, block(yes), block(no)))
+      case stmt @ OrderedStmt.Discard(v) => List(OrderedStmt.Discard(value(v))(using stmt.tpe))
+      case stmt @ OrderedStmt.Branch(names, cond, yes, no) =>
+        List(OrderedStmt.Branch(names, cond, block(yes), block(no))(using stmt.types))
       case OrderedStmt.Repeat(bindings, test, cond, b) => List(OrderedStmt.Repeat(bindings, statements(test), cond, block(b)))
     }
     flow.copy(statements = statements(flow.statements))
 
+  private def typeOf(expr: FlowExpr): FormosaType =
+    expr.info.tpe.getOrElse(sys.error(s"Internal error: the type checker gave no type to '$expr'"))
+
+  private def itemType(expr: FlowExpr): FormosaType = typeOf(expr) match
+    case FormosaType.ListOf(element)   => element
+    case FormosaType.Array(element, _) => element
+    case other                         => sys.error(s"Internal error: '${other.render}' has no items")
+
+  private def let(name: String, value: OrderedValue, tpe: FormosaType): OrderedStmt =
+    OrderedStmt.Let(OrderedBinding(name, value)(using tpe))
+
   private def normalizeUnsafe(flow: Flow): (OrderedFlow, Map[String, String]) =
     val reservedNames = mutable.Set.from(flow.inputs.map(_.name))
     flow.statements.foreach {
-      case FlowStmt.Let(FlowBinding(name, _)) => reservedNames += name
+      case FlowStmt.Let(FlowBinding(name, _, _)) => reservedNames += name
       case _                                  => ()
     }
     reservedNames += flow.output.name
@@ -111,7 +124,7 @@ object FlowNormalizer:
               val (valueStmts, atom) = normalizeAtom(value, env)
               (stmts ++ valueStmts, acc :+ (name -> atom))
           }
-        (prefix, OrderedAtom.Struct(normalizedFields))
+        (prefix, OrderedAtom.Struct(normalizedFields, typeOf(expr)))
       case FlowExpr.StructUpdate(base, updates, _, struct) =>
         val definition = struct.getOrElse(sys.error("Cannot determine the struct type of the value before 'with'"))
         val (basePrefix, baseAtom) = normalizeAtom(base, env)
@@ -124,7 +137,7 @@ object FlowNormalizer:
           if reusable(baseAtom) then (baseAtom, Nil)
           else
             val temp = freshTemp()
-            (OrderedAtom.Var(temp), List(OrderedStmt.Let(OrderedBinding(temp, OrderedValue.Atom(baseAtom)))))
+            (OrderedAtom.Var(temp), List(let(temp, OrderedValue.Atom(baseAtom), typeOf(base))))
         val (updatePrefix, changed) =
           updates.foldLeft((List.empty[OrderedStmt], Map.empty[String, OrderedAtom])) {
             case ((stmts, acc), (name, value)) =>
@@ -138,14 +151,14 @@ object FlowNormalizer:
           field.name -> value
         }
         val tpe = FormosaType.Named(definition.name)
-        (basePrefix ++ copyPrefix ++ updatePrefix, OrderedAtom.Struct(fields, Some(tpe)))
+        (basePrefix ++ copyPrefix ++ updatePrefix, OrderedAtom.Struct(fields, tpe))
       case FlowExpr.Field(target, name) =>
         val (prefix, normalizedTarget) = normalizeAtom(target, env)
         (prefix, OrderedAtom.Field(normalizedTarget, name))
       case FlowExpr.ArrayLiteral(items, element, _) =>
         val normalized = items.map(normalizeAtom(_, env))
-        (normalized.flatMap(_._1), OrderedAtom.Array(normalized.map((_, atom) => widened(atom, element)), element))
-      case FlowExpr.Method(target, name, args, _, result) => normalizeMethod(target, name, args, result, env)
+        (normalized.flatMap(_._1), OrderedAtom.Array(normalized.map((_, atom) => widened(atom, element)), typeOf(expr)))
+      case FlowExpr.Method(target, name, args, _, _) => normalizeMethod(target, name, args, typeOf(expr), env)
       case FlowExpr.Index(target, index, source) =>
         val (targetPrefix, normalizedTarget) = normalizeAtom(target, env)
         val (indexPrefix, normalizedIndex) = normalizeAtom(index, env)
@@ -154,7 +167,7 @@ object FlowNormalizer:
         val (leftPrefix, normalizedLeft) = normalizeAtom(left, env)
         val (rightPrefix, normalizedRight) = normalizeAtom(right, env)
         val folded = (normalizedLeft, normalizedRight) match
-          case (OrderedAtom.Literal(a), OrderedAtom.Literal(b)) => FlowOperator.fold(op, a, b)
+          case (OrderedAtom.Literal(a), OrderedAtom.Literal(b)) => foldAs(op, a, b, typeOf(expr))
           case _                                                => None
         val atom = folded.fold(OrderedAtom.Binary(op, normalizedLeft, normalizedRight))(OrderedAtom.Literal.apply)
         (leftPrefix ++ rightPrefix, atom)
@@ -177,7 +190,7 @@ object FlowNormalizer:
           FlowExpr.Loop(_, _) =>
         val (prefix, value) = normalizeValue(expr, env)
         val tempName = freshTemp()
-        (prefix :+ OrderedStmt.Let(OrderedBinding(tempName, value)), OrderedAtom.Var(tempName))
+        (prefix :+ let(tempName, value, typeOf(expr)), OrderedAtom.Var(tempName))
       case unsupported =>
         sys.error(s"Normalization for expression '$unsupported' is not implemented yet")
 
@@ -185,6 +198,12 @@ object FlowNormalizer:
     def widened(atom: OrderedAtom, tpe: Option[FormosaType]): OrderedAtom = atom match
       case OrderedAtom.Literal(v) => OrderedAtom.Literal(tpe.flatMap(FlowOperator.widen(v, _)).getOrElse(v))
       case other                  => other
+
+    /** Folds in the type of the result. The literals stay as written where that gives the same value. */
+    def foldAs(op: FlowOperator, a: FlowLiteral, b: FlowLiteral, tpe: FormosaType): Option[FlowLiteral] =
+      def wide(literal: FlowLiteral) = FlowOperator.widen(literal, tpe).getOrElse(literal)
+      val exact = FlowOperator.fold(op, wide(a), wide(b))
+      FlowOperator.fold(op, a, b).filter(written => exact.contains(wide(written))).orElse(exact)
 
     def named(name: String): String = if name == "_" then freshTemp() else reserveScopedName(name)
 
@@ -196,7 +215,7 @@ object FlowNormalizer:
         case literal @ (_, OrderedAtom.Literal(_)) => literal
         case (prefix, atom) =>
           val temp = freshTemp()
-          (prefix :+ OrderedStmt.Let(OrderedBinding(temp, OrderedValue.Atom(atom))), OrderedAtom.Var(temp))
+          (prefix :+ let(temp, OrderedValue.Atom(atom), typeOf(expr)), OrderedAtom.Var(temp))
 
     /** Loop that counts from `first` to `end`. Each iteration replaces the `carried` bindings with the values of `body`. */
     def countLoop(
@@ -205,33 +224,43 @@ object FlowNormalizer:
         end: OrderedAtom,
         carried: List[OrderedLoopBinding],
         body: OrderedBlock,
-        tpe: FormosaType = FormosaType.Int32
+        tpe: FormosaType
     ): OrderedStmt =
       val one = if tpe == FormosaType.Int64 then FlowLiteral.Int64(1) else FlowLiteral.Int32(1)
       // The counter stays below the end before this step, so it can't overflow.
       val step = OrderedAtom.Binary(FlowOperator.Add, OrderedAtom.Var(counter), OrderedAtom.Literal(one))
       val test = OrderedAtom.Binary(FlowOperator.Lt, OrderedAtom.Var(counter), end)
-      OrderedStmt.Repeat(carried :+ OrderedLoopBinding(counter, first), Nil, test, body.copy(values = body.values :+ step))
+      val counting = OrderedLoopBinding(counter, first)(using tpe)
+      OrderedStmt.Repeat(carried :+ counting, Nil, test, body.copy(values = body.values :+ step))
 
     /** Loop over the items of a list or array in the variable `items`. `body` receives the name of the current item. */
-    def itemLoop(items: OrderedAtom, item: String, carried: List[OrderedLoopBinding], body: OrderedBlock): OrderedStmt =
+    def itemLoop(
+        items: OrderedAtom,
+        item: String,
+        tpe: FormosaType,
+        carried: List[OrderedLoopBinding],
+        body: OrderedBlock
+    ): OrderedStmt =
       val counter = freshTemp()
       val current = OrderedValue.Atom(OrderedAtom.Index(items, OrderedAtom.Var(counter)))
-      val statements = OrderedStmt.Let(OrderedBinding(item, current)) :: body.statements
+      val statements = let(item, current, tpe) :: body.statements
       val zero = OrderedAtom.Literal(FlowLiteral.Int32(0))
-      countLoop(counter, zero, OrderedAtom.Field(items, "length"), carried, body.copy(statements = statements))
+      val length = OrderedAtom.Field(items, "length")
+      countLoop(counter, zero, length, carried, body.copy(statements = statements), FormosaType.Int32)
 
     /** List functions become loops, so later stages need no functions as values. */
     def normalizeMethod(
         target: FlowExpr,
         name: String,
         args: List[FlowExpr],
-        result: Option[FormosaType],
+        result: FormosaType,
         env: Map[String, String]
     ): (List[OrderedStmt], OrderedAtom) =
-      val element = result.collect { case FormosaType.ListOf(t) => t }
+      def element = result match
+        case FormosaType.ListOf(t) => Some(t)
+        case _                     => None
       def join(list: String, item: OrderedAtom): OrderedAtom =
-        OrderedAtom.Binary(FlowOperator.Add, OrderedAtom.Var(list), OrderedAtom.Array(List(item), element))
+        OrderedAtom.Binary(FlowOperator.Add, OrderedAtom.Var(list), OrderedAtom.Array(List(item), result))
       (name, args) match
         case ("take" | "drop", List(count)) =>
           val (targetPrefix, items) = normalizeAtom(target, env)
@@ -247,18 +276,20 @@ object FlowNormalizer:
               val kept = freshTemp()
               val yes = OrderedBlock(Nil, List(join(collected, OrderedAtom.Var(item))))
               val no = OrderedBlock(Nil, List(OrderedAtom.Var(collected)))
-              OrderedBlock(statements :+ OrderedStmt.Branch(List(kept), value, yes, no), List(OrderedAtom.Var(kept)))
-          val start = OrderedLoopBinding(collected, OrderedAtom.Array(Nil, element))
-          (prefix :+ itemLoop(items, item, List(start), iteration), OrderedAtom.Var(collected))
+              val choice = OrderedStmt.Branch(List(kept), value, yes, no)(using List(result))
+              OrderedBlock(statements :+ choice, List(OrderedAtom.Var(kept)))
+          val start = OrderedLoopBinding(collected, OrderedAtom.Array(Nil, result))(using result)
+          (prefix :+ itemLoop(items, item, itemType(target), List(start), iteration), OrderedAtom.Var(collected))
         case ("fold", List(initial, FlowExpr.Lambda(List(total, param), body))) =>
           val (prefix, items) = evaluateOnce(target, env)
           val (initialPrefix, first) = normalizeAtom(initial, env)
           val (carried, item) = (named(total), named(param))
           val scope = scoped(param, item, scoped(total, carried, env))
           val (statements, value) = normalizeAtom(body, scope)
-          val start = OrderedLoopBinding(carried, widened(first, result))
-          val iteration = OrderedBlock(statements, List(widened(value, result)))
-          (prefix ++ initialPrefix :+ itemLoop(items, item, List(start), iteration), OrderedAtom.Var(carried))
+          val start = OrderedLoopBinding(carried, widened(first, Some(result)))(using result)
+          val iteration = OrderedBlock(statements, List(widened(value, Some(result))))
+          val loop = itemLoop(items, item, itemType(target), List(start), iteration)
+          (prefix ++ initialPrefix :+ loop, OrderedAtom.Var(carried))
         case _ => sys.error(s"Unsupported call of list function '$name'")
 
     def normalizeStatements(
@@ -267,7 +298,7 @@ object FlowNormalizer:
         renameBindings: Boolean
     ): (List[OrderedStmt], Map[String, String]) =
       statements.foldLeft((List.empty[OrderedStmt], env)) {
-        case ((stmts, currentEnv), FlowStmt.Let(FlowBinding(name, expr))) =>
+        case ((stmts, currentEnv), FlowStmt.Let(FlowBinding(name, expr, _))) =>
           val (valueStmts, value) = normalizeValue(expr, currentEnv)
           val normalizedName =
             if renameBindings then reserveScopedName(name)
@@ -275,43 +306,41 @@ object FlowNormalizer:
               reservedNames += name
               name
           (
-            stmts ++ valueStmts :+ OrderedStmt.Let(OrderedBinding(normalizedName, value)),
+            stmts ++ valueStmts :+ let(normalizedName, value, typeOf(expr)),
             currentEnv + (name -> normalizedName)
           )
         case ((stmts, currentEnv), FlowStmt.Assign(name, expr, _)) =>
           val (valueStmts, value) = normalizeValue(expr, currentEnv)
           val updatedName = reserveScopedName(name)
           (
-            stmts ++ valueStmts :+ OrderedStmt.Let(OrderedBinding(updatedName, value)),
+            stmts ++ valueStmts :+ let(updatedName, value, typeOf(expr)),
             currentEnv + (name -> updatedName)
           )
         case ((stmts, currentEnv), FlowStmt.Branch(names, cond, yes, no)) =>
           val (condStmts, condAtom) = normalizeAtom(cond, currentEnv)
           val blocks = (normalizeBlock(yes, currentEnv), normalizeBlock(no, currentEnv))
           val updated = names.map(reserveScopedName)
+          val types = yes.values.map(typeOf)
           (
-            stmts ++ condStmts :+ OrderedStmt.Branch(updated, condAtom, blocks._1, blocks._2),
+            stmts ++ condStmts :+ OrderedStmt.Branch(updated, condAtom, blocks._1, blocks._2)(using types),
             currentEnv ++ names.zip(updated)
           )
         case ((stmts, currentEnv), FlowStmt.Repeat(names, cond, body)) =>
           val updated = names.map(reserveScopedName)
-          val bindings = names.zip(updated).map { (name, target) =>
-            OrderedLoopBinding(target, OrderedAtom.Var(currentEnv.getOrElse(name, name)))
-          }
+          val bindings = carriedNames(names, updated, body, currentEnv)
           val loopEnv = currentEnv ++ names.zip(updated)
           val (test, condAtom) = normalizeAtom(cond, loopEnv)
           (stmts :+ OrderedStmt.Repeat(bindings, test, condAtom, normalizeBlock(body, loopEnv)), loopEnv)
         case ((stmts, currentEnv), FlowStmt.For(name, over, names, body, _, tpe)) =>
           val updated = names.map(reserveScopedName)
           val nextEnv = currentEnv ++ names.zip(updated)
-          val carried = names.zip(updated).map { (name, target) =>
-            OrderedLoopBinding(target, OrderedAtom.Var(currentEnv.getOrElse(name, name)))
-          }
+          val carried = carriedNames(names, updated, body, currentEnv)
           val (prefix, loop) = over match
             case LoopSource.Items(items) =>
               val (itemStmts, list) = evaluateOnce(items, currentEnv)
               val item = named(name)
-              (itemStmts, itemLoop(list, item, carried, normalizeBlock(body, scoped(name, item, nextEnv))))
+              val iteration = normalizeBlock(body, scoped(name, item, nextEnv))
+              (itemStmts, itemLoop(list, item, itemType(items), carried, iteration))
             case LoopSource.Range(low, high) =>
               val (lowStmts, first) = evaluateOnce(low, currentEnv)
               val (highStmts, end) = evaluateOnce(high, currentEnv)
@@ -323,8 +352,19 @@ object FlowNormalizer:
           (stmts ++ prefix :+ loop, nextEnv)
         case ((stmts, currentEnv), FlowStmt.Discard(expr)) =>
           val (valueStmts, value) = normalizeValue(expr, currentEnv)
-          (stmts ++ valueStmts :+ OrderedStmt.Discard(value), currentEnv)
+          (stmts ++ valueStmts :+ OrderedStmt.Discard(value)(using typeOf(expr)), currentEnv)
       }
+
+    /** Variables that `body` updates. They start with their current value. */
+    def carriedNames(
+        names: List[String],
+        updated: List[String],
+        body: FlowBlock,
+        env: Map[String, String]
+    ): List[OrderedLoopBinding] =
+      names.lazyZip(updated).lazyZip(body.values).map { (name, target, value) =>
+        OrderedLoopBinding(target, OrderedAtom.Var(env.getOrElse(name, name)))(using typeOf(value))
+      }.toList
 
     def normalizeBlock(block: FlowBlock, env: Map[String, String]): OrderedBlock =
       val (stmts, scope) = normalizeStatements(block.statements, env, renameBindings = true)
@@ -355,7 +395,7 @@ object FlowNormalizer:
               val (valueStmts, atom) = normalizeAtom(value, env)
               (stmts ++ valueStmts, acc :+ (name -> atom))
           }
-        (prefix, OrderedValue.Atom(OrderedAtom.Struct(normalizedFields)))
+        (prefix, OrderedValue.Atom(OrderedAtom.Struct(normalizedFields, typeOf(expr))))
       case FlowExpr.Field(target, name) =>
         val (prefix, normalizedTarget) = normalizeAtom(target, env)
         (prefix, OrderedValue.Atom(OrderedAtom.Field(normalizedTarget, name)))
@@ -420,18 +460,18 @@ object FlowNormalizer:
         // A singleton match has no comparisons. Still evaluate its input (including index checks)
         // and consume the result of a hoisted call in generated Go.
         val evaluate = Option.when(cases.size == 1 && defaultBranch.isEmpty)(
-          OrderedStmt.Discard(OrderedValue.Atom(scrutineeAtom))
+          OrderedStmt.Discard(OrderedValue.Atom(scrutineeAtom))(using typeOf(scrutinee))
         )
         (scrutineePrefix ++ evaluate ++ region.statements, region.result)
       case FlowExpr.Loop(bindings, body) =>
         val (prefix, orderedBindings, loopEnv) =
           bindings.foldLeft((List.empty[OrderedStmt], List.empty[OrderedLoopBinding], env)) {
-            case ((stmts, acc, currentEnv), LoopBinding(name, initialValue)) =>
+            case ((stmts, acc, currentEnv), LoopBinding(name, initialValue, _)) =>
               val (valueStmts, atom) = normalizeAtom(initialValue, currentEnv)
               val normalizedName = reserveScopedName(name)
               (
                 stmts ++ valueStmts,
-                acc :+ OrderedLoopBinding(normalizedName, atom),
+                acc :+ OrderedLoopBinding(normalizedName, atom)(using typeOf(initialValue)),
                 currentEnv + (name -> normalizedName)
               )
           }

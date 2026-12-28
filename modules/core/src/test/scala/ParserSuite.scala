@@ -8,6 +8,8 @@ import java.nio.file.{Files, Paths}
 import testsupport.TestSupport.*
 
 class ParserSuite extends munit.FunSuite:
+  /** Equality ignores the types of ordered statements, so the expected ones can have any. */
+  private given FormosaType = FormosaType.Unit
 
   private def parse(src: String): ProgramDef = unwrap(Parser.parseProgramDef(src))
 
@@ -787,7 +789,7 @@ class ParserSuite extends munit.FunSuite:
       )
 
     val calls = parse(src).flows.head.statements.collect {
-      case FlowStmt.Let(lang.FlowBinding(_, call: FlowExpr.Call)) => call
+      case FlowStmt.Let(lang.FlowBinding(_, call: FlowExpr.Call, _)) => call
     }
 
     assertEquals(calls.length, 2)
@@ -1104,7 +1106,7 @@ class ParserSuite extends munit.FunSuite:
 
     val flow = parse(src).flows.head
     flow.statements match
-      case List(FlowStmt.Let(lang.FlowBinding("result", FlowExpr.Do(region)))) =>
+      case List(FlowStmt.Let(lang.FlowBinding("result", FlowExpr.Do(region), _))) =>
         region.statements(1) match
           case FlowStmt.Repeat(_, cond, _) =>
             assertEquals(
@@ -1315,7 +1317,7 @@ class ParserSuite extends munit.FunSuite:
         |  result =
         |    loop (i = 0, acc = 0):
         |      next = add(i, 1)
-        |      recur(next, acc)
+        |      if false then yield acc else recur(next, acc)
         |""".stripMargin
 
     val flow = parse(src).flows.head
@@ -1342,7 +1344,11 @@ class ParserSuite extends munit.FunSuite:
                   )
                 )
               ),
-              FlowExpr.Recur(List(FlowExpr.Var("next"), FlowExpr.Var("acc")))
+              FlowExpr.IfThenElse(
+                FlowExpr.Literal(FlowLiteral.Bool(false)),
+                FlowExpr.Yield(FlowExpr.Var("acc")),
+                FlowExpr.Recur(List(FlowExpr.Var("next"), FlowExpr.Var("acc")))
+              )
             )
           )
         )
@@ -1436,7 +1442,7 @@ class ParserSuite extends munit.FunSuite:
 
     val flow = parse(src).flows.head
     flow.statements match
-      case List(FlowStmt.Let(lang.FlowBinding("result", FlowExpr.Do(region)))) =>
+      case List(FlowStmt.Let(lang.FlowBinding("result", FlowExpr.Do(region), _))) =>
         region.statements(2) match
           case FlowStmt.Repeat(names, _, _) =>
             assertEquals(names, List("i", "acc"))
@@ -1691,7 +1697,8 @@ class ParserSuite extends munit.FunSuite:
               List(
                 "x" -> OrderedAtom.Literal(FlowLiteral.Int32(0)),
                 "y" -> OrderedAtom.Literal(FlowLiteral.Int32(0))
-              )
+              ),
+              FormosaType.Named("Point")
             )
           )
         )
@@ -1727,7 +1734,8 @@ class ParserSuite extends munit.FunSuite:
                   List(
                     "x" -> OrderedAtom.Literal(FlowLiteral.Int32(1)),
                     "y" -> OrderedAtom.Literal(FlowLiteral.Int32(2))
-                  )
+                  ),
+                  FormosaType.Named("Point")
                 )
               )
             )
@@ -1826,7 +1834,7 @@ class ParserSuite extends munit.FunSuite:
 
     val flow = parse(src).flows.head
     flow.statements.head match
-      case FlowStmt.Let(lang.FlowBinding("values", FlowExpr.ArrayLiteral(items, None, _))) =>
+      case FlowStmt.Let(lang.FlowBinding("values", FlowExpr.ArrayLiteral(items, None, _), _)) =>
         assertEquals(items, List(1, 2, 3).map(n => FlowExpr.Literal(FlowLiteral.Int32(n))))
       case other => fail(s"unexpected statement: $other")
     assertEquals(
@@ -1840,7 +1848,8 @@ class ParserSuite extends munit.FunSuite:
                 OrderedAtom.Literal(FlowLiteral.Int32(1)),
                 OrderedAtom.Literal(FlowLiteral.Int32(2)),
                 OrderedAtom.Literal(FlowLiteral.Int32(3))
-              )
+              ),
+              FormosaType.Array(FormosaType.Int32, 3)
             )
           )
         )
@@ -1856,7 +1865,7 @@ class ParserSuite extends munit.FunSuite:
 
     val flow = parse(src).flows.head
     val source = flow.statements(1) match
-      case FlowStmt.Let(lang.FlowBinding(_, index: FlowExpr.Index)) => index.source
+      case FlowStmt.Let(lang.FlowBinding(_, index: FlowExpr.Index, _)) => index.source
       case other                                                    => fail(s"Expected an index, found $other")
     assert(source.isDefined)
     assertEquals(
@@ -2569,19 +2578,14 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
-  test("rejects forward reference in struct fields"):
-    intercept[RuntimeException](
-      parse(
-        """|struct Line
-           |  start: Vec2
-           |  end: Vec2
-           |
-           |struct Vec2
-           |  x: double
-           |  y: double
-           |""".stripMargin
-      )
-    )
+  test("a struct can use a struct that is declared later"):
+    val program = parse("struct Line\n  start: Vec2\n\nstruct Vec2\n  x: double\n")
+    assertEquals(program.structs.map(_.name), List("Line", "Vec2"))
+
+  test("rejects a struct that contains itself"):
+    val source = "struct A\n  bs: list<B>\n\nstruct B\n  a: [A: 2]\n"
+    val error = intercept[RuntimeException](parse(source))
+    assert(error.getMessage.contains("Struct 'A' contains itself: A -> B -> A"), error.getMessage)
 
   // ─── @import directive ────────────────────────────────────────────────────
 

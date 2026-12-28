@@ -537,6 +537,16 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 
 **Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers, `list<int>` for a list of any length and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
 
+Formosa works out the type of a local value. Write it yourself where the value alone doesn't show it, such as an empty list or a struct whose fields fit several structs.
+
+```fz
+names: list<string> = []
+var total: long = 0
+corner: Point = {x: 0, y: 0}
+```
+
+`parse` checks every flow and test, including those that `Main` doesn't use. Number types never convert on their own, so use `intToLong` or `longToInt`. Flows and structs can use ones declared later in the file.
+
 **Constants.** Write `const Limit = 28000` at the top level to name a number, string, `true` or `false`. Use the name in flows, contracts and tests, also from files that import it. A number takes the type it needs, just like a literal.
 
 **Text.** Join strings with `+`, or write `f"{won} won of {played}"` to put values into text. Braces accept any expression that gives a number, `bool` or `string`. Write `{{` and `}}` for literal braces. Strings without the `f` stay as written.

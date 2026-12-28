@@ -47,8 +47,13 @@ class EnumSuite extends munit.FunSuite:
     rejects(policy.replace("case Done", "case Missing"), "Unknown variant")
     rejects(policy.replace("case Done", "default"), "cannot use default")
     rejects(policy.replace("case Done", "case true"), "Expected a variant")
-    rejects(policy.replace("case Done: false", "case Done: Status.Done"), "Expected bool")
-    rejects(policy.replace("case Done: false", "case Done: 0"), "branches must agree")
+    rejects(policy.replace("case Done: false", "case Done: Status.Done"), "Output 'ok' has type bool, found Status")
+    rejects(policy.replace("case Done: false", "case Done: 0"), "Output 'ok' has type bool, found int")
+    rejects(
+      policy + "flow mixed(s: Status) -> out: int\n  x =\n    s match\n" +
+        "      case Waiting: 1\n      case Done: true\n  out = 1",
+      "Match branches must agree, found int and bool"
+    )
 
   test("membership, calls, tests and contracts respect nominal types"):
     val both = policy + "enum Other\n  Waiting\n"
@@ -58,7 +63,10 @@ class EnumSuite extends munit.FunSuite:
     rejects(check("s in {Done, Done}"), "Duplicate variant")
     rejects(check("true in {Done}"), "enum operand")
     rejects(check("s in {}"), "Expected")
-    rejects(check("true\n  test compare\n    expect Status.Waiting == Other.Waiting"), "Expected Status")
+    rejects(
+      check("true\n  test compare\n    expect Status.Waiting == Other.Waiting"),
+      "same type, found Status and Other"
+    )
     for invalid <- List(
         "s > Status.Waiting",
         "s == 0",

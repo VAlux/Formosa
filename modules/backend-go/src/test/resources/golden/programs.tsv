@@ -1,0 +1,567 @@
+body	BMR	11afd240839c8313
+body	Main	02ebdd0fe2ba7623
+body	Main	18a3060000c31f55
+body	Main	3b536a30101ba7bd
+body	Main	572453cb9bdbaaf5
+body	Main	66d76404b2bac8b6
+body	Main	7f0291958545845f
+body	Main	8bd8fc5c93a2163c
+body	Main	9570055ef7a93b53
+body	Main	98be29eb67336b7e
+body	Main	9ffe19445c425815
+body	Main	ab7525d34d4fd294
+body	Main	aff85f91eea97759
+body	Main	b73f1fcf668a5298
+body	Main	bd53ad811f2b163a
+body	Main	d2f521492e913390
+body	Main	f8b9b92762943bcc
+body	Main	fa9a6d7437f0d581
+body	TDEE	6b375dce92d3b65c
+body	addMatch	9c7097e082258c4f
+body	advance	3bbff1b5061b7cc6
+body	aim	68a03d1985fa3b61
+body	approvalLimit	dceb0a0eabf6b674
+body	arrivalY	b247742ed82c7a20
+body	arrowKey	51930147377b4023
+body	awardPoint	b64c4322c5fe93e8
+body	bar	7ed2bf4da0dab622
+body	barFill	55d5038b6109581b
+body	border	da224fde3f584fa2
+body	bounceY	7e5ad96398e99c71
+body	canTransition	0227d24d15df081d
+body	cell	0458d0dc22010285
+body	centered	14c7fa9e156fade2
+body	chooseScore	2b0084d818d54222
+body	clampScore	09acad5c228cda12
+body	classify	197bda387c543e8b
+body	clockRow	8d22c8e4b8b3e1ef
+body	clockText	50e00c3746e4d846
+body	clockWidth	3d8c46dc6ae21236
+body	colorCode	a515180f88823d8f
+body	colored	f16f91e8b4179caa
+body	copy	aff85f91eea97759
+body	countSessions	2ab1e46e7ad5b78e
+body	countToday	37c0e57ef88105b0
+body	countdown	1e2dcdc348037dad
+body	counting	808112212b099f76
+body	courtFrame	52002f94d11dcc8b
+body	courtRow	0c7976b7c14986d7
+body	decodeStatus	b7801ee61c9fbe09
+body	deep	42ba507f4fa7fcf3
+body	deflect	65313c9dfc9cca6e
+body	digitPixel	b549e4f9b314b76a
+body	dots	b29b841f36b4342d
+body	driveStep	b86760514bb29452
+body	featuresJson	9b2ea4f29ea94253
+body	filledDots	6c6e153820bd9181
+body	finishPhase	b5da92b194d4bd1c
+body	finishedMatches	1d45ae27304ac09c
+body	fits	9cbc9a5ecf839678
+body	flightControlConfig	19d4ffeb48add833
+body	flownY	eb6bf742693e2edb
+body	foldPath	c314122588f85468
+body	fsExists	893dd40039ef2580
+body	fsIsDir	b13bf4b085d6cff8
+body	fsIsFile	8f5223319227f7c8
+body	fullFrame	671013cb729f35c0
+body	getRouteId	8cf1488bd83bc0d7
+body	getRouteId	f09521d10ddfbaf0
+body	glyph	10e22d5bda8dfd93
+body	glyph	b8a0a069271a4ea4
+body	glyphRow	8789de27f76209ed
+body	grade	f13a88a2743c8a1a
+body	hasPermission	526568ee52851597
+body	header	e97c792c7aedc479
+body	healthJson	0913a6694b7a5a95
+body	hints	146503898fed6ed5
+body	httpSendHtml	805f14a52e8c6206
+body	httpSendJson	65f2dc8a5fec54d3
+body	httpSendText	23cbacda57f7dc6c
+body	keyHint	0d7e71378bef0e9a
+body	leader	b2080dbe6eb6e10e
+body	letterGrade	18a8d62484729e94
+body	levelName	25a3b94d40e8b147
+body	lineEnd	8188be0d42df6c60
+body	lists	0e52dc9bb90e654a
+body	literals	4a1bbd5cb1fc2f33
+body	loadRecord	f044c22b0eff9618
+body	logSession	a7b7a506f2985ef4
+body	makePlan	e2b7489293a47726
+body	matchPoint	d96b47e73c3dea44
+body	minutesToMs	af3fe12c5e6b9f51
+body	mirrored	0db102a2490b1f1f
+body	moveBall	478f6e83580d0ca8
+body	newGame	60900e0a27b8acca
+body	nextPhase	d589d2100a89b6b2
+body	nextSeed	f29d71fa80f0ae6e
+body	noise	0d7a918ecd950dd1
+body	noiseStaysInside	6c6a1fbcc59c0abf
+body	numberWidth	79b39dca404b1709
+body	opponent	f32ce0a5bf9e8a9a
+body	paint	4f8817d6e38f90a7
+body	parseLevel	8dc4f07c212df34f
+body	parseRecord	c729ee077541df46
+body	percentOf	545a82a114ebd01d
+body	phaseColor	e974abf914d0daff
+body	phaseMs	d25a8f595e140a8e
+body	phaseName	c742244cb9a79a3b
+body	phaseTitle	85f147a0fa48c387
+body	phaseTitleWidth	64e2abe3477969d7
+body	pixelAt	5685b3f555ecbd9a
+body	pixelOf	408767ca5b8f72bc
+body	placed	1f5e5b1b73fed260
+body	plainKey	09f5b09c4dc08fd2
+body	play	04b1846b0de805cd
+body	playOut	cc0d2e890afc8bfc
+body	playerMove	458b4c781375f341
+body	points	2e12d37483bd9cfc
+body	press	a11aafa9de22f4f7
+body	pressKey	9d79a43a6c27e1a4
+body	printBanner	8d19f4cdb25186c5
+body	quicken	dcce39f8fe39c25f
+body	readByte	bf356cd83b240467
+body	record	39b6af6a86c359a0
+body	recordText	b5f6625be213ccee
+body	render	041077e67d077ba4
+body	render	1484621d84f25a8e
+body	renderAppHtml	a8b998fcec94a40a
+body	responseBody	62641510e97649f6
+body	responseBody	7e8b22e3b328cd54
+body	responseBody	850752c2cd56214e
+body	responseContentType	6b37308bacade5bf
+body	responseContentType	9aff2b99adc2db35
+body	responseContentType	ebdeb7f86fb89562
+body	responseForRequest	544506466d54528f
+body	responseStatus	2e23aa5af7444f42
+body	responseStatus	9588a1b68d00264d
+body	responseStatus	ddb1b277776fa638
+body	resultText	c7038e5fc2e8f0ce
+body	returned	382e614f5df850d4
+body	rivalMove	a06e51b0bfaeb294
+body	routeId	415faaa6d131a677
+body	routeId	5dad0acbd99ebc21
+body	routeId	f4a43a8b327c564d
+body	rows	bedc3b60a4b542f2
+body	runFullScreen	cba3da3d31ad9cd5
+body	runFullScreen	ea056e42cd67e14d
+body	runTimer	34f313016db0a4f0
+body	saveMatch	f4e990029da7ec06
+body	scorePixel	fb22bffdfacf53a0
+body	search	e0c1b0469c985c4e
+body	secondsLeft	90a9dbc0171103dd
+body	seedFlightsJson	c9b1d188a9356f28
+body	select	cc59da1c699f8a1b
+body	serveTo	1afd4c46c8c86a97
+body	shadow	d0b33281b30010d0
+body	skillFor	06f19b6f9643592a
+body	skipPhase	caeb99e878a71d6b
+body	slide	4d6c221323a81604
+body	smallFrame	0fdc8a65886e419a
+body	startTimer	04ffb66e06bea18c
+body	status	ebe4d4cf37e043a7
+body	steer	dcf81350dcf31a3d
+body	tick	377ffc008edb7b6c
+body	tick	c78320680371e800
+body	todayLine	1a0a73e093d35d4d
+body	todoDomIds	ef44dd49d8071b2a
+body	touches	7c822f656b193010
+body	transitionDecisionJson	54eae987f6dc9481
+body	wallTurn	c3a0e2307f00bdeb
+body	xCoordinate	11c1206fc9d16d4c
+digest	abs	19e1a3f6f4570a6b
+digest	addLong	16a75ecef7dce57b
+digest	appHeader	262229b6741194ec
+digest	between	f2bb7795b1daeba4
+digest	clamp	39a7b59a2194dd58
+digest	clamp	980c0f70f4ac9b13
+digest	clampLong	e30c264784b7e658
+digest	concatString	66413b103a76a3ca
+digest	containsString	7ae5a5809dd3d84c
+digest	editorModal	52750074041d8405
+digest	evalExpr	18edf82851607d83
+digest	filterFlightsJson	315114643d8d945f
+digest	initGame	1148913314ac3f67
+digest	intToLong	ddb093b1d46ad6e3
+digest	intToString	69159998a05f440a
+digest	joinThree	89a0d5a788cc5c45
+digest	jsApi	33588a918c99ea1d
+digest	jsBoot	1d8ea510ccf429bc
+digest	jsConstants	0bb0c6a01ee02049
+digest	jsDetail	23794419b6dbbd9a
+digest	jsEditor	9573b3ea32736673
+digest	jsHelpers	26f33f6e3be708f5
+digest	jsSeed	a8fed67f98f7d94c
+digest	jsTable	c2304dfad6c7cab5
+digest	lineAt	10d8449efee5084f
+digest	lineCount	7887207c559c8945
+digest	listTable	d5333fc0382b7703
+digest	listToolbar	6ed675c54c4144f8
+digest	longToInt	4742da3bc66c9fc7
+digest	longToString	310c55f7639ed3d2
+digest	max	31649519b18eb52a
+digest	maxLong	6f9e1fe1effb24cd
+digest	min	cb51c7f369664c1f
+digest	minLong	3cca5b4d467210b2
+digest	moved	cd40165a5124fe38
+digest	padLeft	ec8c41385a568243
+digest	padRight	cf5fde3fac4ee3af
+digest	printBanner	ee103718756abde1
+digest	rallyCall	94abbbb6f27b71ce
+digest	renderAppJs	7498a887367bf84f
+digest	renderAppScript	4ac67d29dd881bd3
+digest	renderDetailBody	bd48593e499675ac
+digest	renderFeaturesFragment	b3ca53232de0df78
+digest	renderGame	0cbb9aacfb65eaa4
+digest	renderHeroFragment	85e7316af864a4cf
+digest	renderIndexBody	2fa39652c2f2c96d
+digest	renderInteractionFragment	56ae687d1a414d1c
+digest	renderShell	4bac25dbc6a80326
+digest	renderStatusFragment	f6b8345948b66ede
+digest	renderStylesCss	82e31969809d77c5
+digest	renderTodoAppEntry	d0a13ed2c04e95c5
+digest	renderTodoShell	3570dcde99852a9b
+digest	repeatString	0af0ac2c7b411386
+digest	say	0b82a411b93d1523
+digest	scaleBy	38a394148fc740c2
+digest	trimString	8203b3ea79361599
+digest	updateGame	c1e853c3c5482a6e
+digest	widest	9f424339adf39e8b
+digest	within	524efbcf486429d7
+raw	BMR	22718a5e81296f48
+raw	Main	110ee47f8bfd33e4
+raw	Main	1a086be651091631
+raw	Main	24d39866f6b26a21
+raw	Main	4ab081765f51ebf4
+raw	Main	507b1d96360208b6
+raw	Main	599a6f1b94a4b9fa
+raw	Main	5a9d06ff207935a1
+raw	Main	ace2dfbe0d9d50c0
+raw	Main	c0dcc0f9cbd2a9d0
+raw	Main	c9f4cf8bd7f30b83
+raw	Main	cd4d0d7ea0e392c8
+raw	Main	d8e5e71b428a6ef2
+raw	Main	df949383dbdf0de0
+raw	Main	f13a145db4a181e6
+raw	Main	f58392c0a9d3155b
+raw	Main	f85f879e29c68a75
+raw	Main	fd18af8c9029d799
+raw	TDEE	f33716ea34e9264f
+raw	addMatch	6bb9232ea02c8fe1
+raw	advance	54687e3443932f49
+raw	aim	9e1bbd87deb0af24
+raw	approvalLimit	f81e445c1725a45d
+raw	arrivalY	1f26c320cb68d498
+raw	arrowKey	c6bc77bc51ac96e5
+raw	awardPoint	8cae9078ab628e8c
+raw	bar	206dbf3caec6c8ba
+raw	barFill	f7fc9791e1e9518f
+raw	border	553c389323733cc6
+raw	bounceY	4bbec4f9349f8a2b
+raw	canTransition	47049ca89df38a97
+raw	cell	a5b38f33a1dcbc11
+raw	centered	56bd89d6d706c79a
+raw	chooseScore	aeffcabadb5bf6f3
+raw	clampScore	381b017ec49c61d5
+raw	classify	db42a2aed185cf7e
+raw	clockRow	c60daac0b8e464ec
+raw	clockText	e54c69f7396dbcf9
+raw	clockWidth	3f0337d9a7ca4c5e
+raw	colorCode	38b8432b4217f19d
+raw	colored	a8f197fb3da53e20
+raw	copy	02aef8d5cd18c9ff
+raw	countSessions	1a14a82a6f7e1c22
+raw	countToday	a4048d0b8a5b2bae
+raw	countdown	1a0c4d1b3636196e
+raw	counting	8d5aa4ec987c3a3e
+raw	courtFrame	8971b1de99f2ffa0
+raw	courtRow	8809df20f3a6c9a7
+raw	decodeStatus	3343400b3dad35d4
+raw	deep	83814d19187d0c46
+raw	deflect	f8a245d360e12b10
+raw	digitPixel	47ba45cf4eb4c45a
+raw	dots	fbfd2093eea89801
+raw	driveStep	e0513149f3c0ccce
+raw	featuresJson	45c59bb3498aada5
+raw	filledDots	aa37457f66fbbdc7
+raw	finishPhase	a01d5e82cf828a0e
+raw	finishedMatches	11c1818c703f0c45
+raw	fits	9fafdcb86db274d7
+raw	flightControlConfig	af9853107efe5980
+raw	flownY	bb803bcf85de2e83
+raw	foldPath	238183b47ee98414
+raw	fsExists	6bbc45c6948e03a5
+raw	fsIsDir	b04594e7ba767ec6
+raw	fsIsFile	1d2530752c9a1097
+raw	fullFrame	d03fff584f0f7490
+raw	getRouteId	1380897dae12eb67
+raw	getRouteId	4966447d6cd5d163
+raw	glyph	8b8dcea5d2268631
+raw	glyph	93f095889ec63d32
+raw	glyphRow	347950c32d87914a
+raw	grade	0b9d90a15d3720e2
+raw	hasPermission	1528f00a0cadda33
+raw	header	565be8f1ac22f16f
+raw	healthJson	f1640f4489c96b3d
+raw	hints	90455ac468c10ce2
+raw	httpSendHtml	c2e0e76e5f9caef7
+raw	httpSendJson	59f5cec098672c75
+raw	httpSendText	a40a76cc83995f20
+raw	keyHint	8f6b09badddef021
+raw	leader	9d1505a21127aedb
+raw	letterGrade	d8d41d714a53487a
+raw	levelName	843d34a1b2d0ef5d
+raw	lineEnd	00c24a5fbc5e450a
+raw	lists	15b1c9670f443e14
+raw	literals	d6a9eef6c9ed23c5
+raw	loadRecord	40887d3f42d1cfbe
+raw	logSession	929e8a4e62c62136
+raw	makePlan	cca22b6d3f43c161
+raw	matchPoint	3d9eb804bf27b80b
+raw	minutesToMs	ba18e7c884b230be
+raw	mirrored	a9c200503b057338
+raw	moveBall	aa94202932f8fc4b
+raw	newGame	0a6f72442ef068df
+raw	nextPhase	d6c8be588b3cb3cc
+raw	nextSeed	0b0f6ff59dac06b1
+raw	noise	7cc581646233841d
+raw	noiseStaysInside	8c609cc386a2e524
+raw	numberWidth	09cafe96bc6000d7
+raw	opponent	8bdd881c2bb30166
+raw	paint	aff0d5b4a1ec530f
+raw	parseLevel	d82623993442ff76
+raw	parseRecord	01697e8f48d6166d
+raw	percentOf	fe86272bc6e44096
+raw	phaseColor	4c2fd715fbeb3388
+raw	phaseMs	ba0efa84d28bb3b4
+raw	phaseName	a1e2ab8e8b76c45e
+raw	phaseTitle	85a73a250c587b72
+raw	phaseTitleWidth	172ff19a825a776c
+raw	pixelAt	c82b2ec57013fe38
+raw	pixelOf	bb5b06fb45d60639
+raw	placed	fe12a725f2fd7784
+raw	plainKey	29d2b00d421e66cf
+raw	play	0bf3e8ffeb756269
+raw	playOut	d38058fcf7e1684d
+raw	playerMove	c7a4fc34edeb8519
+raw	points	a393f9cc9bf760b0
+raw	press	344044ab0a7ff8ec
+raw	pressKey	31221053bbf1a048
+raw	printBanner	b15d567aeb4b13b0
+raw	quicken	995755c10fbd1646
+raw	readByte	29e474bf680b886d
+raw	record	0dc93b54d4aa9c78
+raw	recordText	13619ff860a59852
+raw	render	255c0f18dc8c54ff
+raw	render	cf4a8f7a3e8989fc
+raw	renderAppHtml	dd5cf33e501f3075
+raw	responseBody	28e6553ef0beb71e
+raw	responseBody	8c6f984805f29b94
+raw	responseBody	da2aa244f5ece56c
+raw	responseContentType	01afd43adf384f8c
+raw	responseContentType	c75f5c69c0df9e45
+raw	responseContentType	d0980cadc29edd7c
+raw	responseForRequest	adf5ff4352b2e99f
+raw	responseStatus	386a47b5b754d24e
+raw	responseStatus	aacf8ff7539cf967
+raw	responseStatus	cefadd9d7f69a5d9
+raw	resultText	454546756b5ca811
+raw	returned	41e0edb170a343a7
+raw	rivalMove	02e4268b18517627
+raw	routeId	4d358c9ccee6656c
+raw	routeId	66406d2fec4cddbe
+raw	routeId	8b44310e7f96ac95
+raw	rows	4012c7b33391e81c
+raw	runFullScreen	110e384cfb06ab7a
+raw	runFullScreen	bda3ab613ac2a5d3
+raw	runTimer	ff1c7ebc1d0f7337
+raw	saveMatch	36fa472427254cb4
+raw	scorePixel	d06a3cc8acb747df
+raw	search	ca6e3672865d0530
+raw	secondsLeft	7d58e22038f5df2a
+raw	seedFlightsJson	3b901ec4974f02f5
+raw	select	ae6e3abdca5a34cc
+raw	serveTo	929a6838e9c39380
+raw	shadow	6e9bf5d814a4fe19
+raw	skillFor	62429084931077c0
+raw	skipPhase	40a286aeb3eabc1d
+raw	slide	e73912df3644332c
+raw	smallFrame	6d057c90e34cf914
+raw	startTimer	57260e37458d05e7
+raw	status	3436ffc9e12db2be
+raw	steer	93211d2cbf53363a
+raw	tick	9ab7e57e033a6afb
+raw	tick	ab09b69fbf8b5b66
+raw	todayLine	2c210eb25a5933b8
+raw	todoDomIds	61759595bf093e97
+raw	touches	d21c3cea51379666
+raw	transitionDecisionJson	1f6705ca9f8d7898
+raw	wallTurn	7e737755d8700ce7
+raw	xCoordinate	f343850a64c254ef
+test	BMR/combines weight and height	5edfd91eb626d0d6
+test	Main/subtracts the deficit	017a4dccfa88dba8
+test	Main/weights the final exam most	75935ed48d1da187
+test	TDEE/scales by activity	400acd6a5c010413
+test	abs/negative	0864ccd31d354cad
+test	abs/positive	a9af733c979ca8af
+test	abs/zero	d3881bed2da7f8f9
+test	addLong/literals stay as written	68b549ac35e7abe8
+test	addMatch/counts wins and keeps the longest rally	4993405727660ba7
+test	aim/a perfect player centers its paddle on the ball	03f13d0d368723f3
+test	aim/waits in the middle while the ball leaves	4004139536102149
+test	approvalLimit/approval limits	10abaad8e62f8c91
+test	arrivalY/predicts a straight ball and a bounce	176032e5d3a05e6c
+test	awardPoint/the last point ends the match	b08fde8b66a5c52e
+test	awardPoint/the loser of a point receives the next serve	614b0aba4802de84
+test	barFill/progress from empty to full	6307097a6dafd533
+test	between/inside range	d6ca31e9242c3677
+test	between/on boundary	51f3ebcfaadf6940
+test	between/outside range	b34c77f69df85078
+test	between/reversed bounds	324aa95a00a468ac
+test	bounceY/reflects off both walls	a0bbd2c0afe4e6f6
+test	canTransition/cancelled flights cannot depart	f58fcedcfca5efe6
+test	canTransition/scheduled flights can be delayed	97883abc3e3ecde8
+test	clamp/above maximum	587d7194f125b1b8
+test	clamp/above range	e54066651a6cda17
+test	clamp/below minimum	8f25e79f13bf8354
+test	clamp/below range	65633d1e1b38b9e9
+test	clamp/inside range	0a77c755dded66f0
+test	clamp/reversed bounds	d60702254a059292
+test	clampLong/inside and outside	5e1d70ca10e8aaf5
+test	clampLong/reversed bounds	388bc47a46c98f0c
+test	clampScore/keeps scores between 0 and 100	f0c206e20820f9a3
+test	classify/widths	1bbd05cec20ed981
+test	clockRow/top row of 24:59	fe231819868b3af7
+test	clockText/zero and long times	5a8ace22c364e33b
+test	concatString/concat	0a608cbffe84eb14
+test	concatString/concat empty left	a976d217dc61346b
+test	concatString/concat empty right	2608433c05a30bf3
+test	concatString/concat whitespace	dba0101874155c43
+test	containsString/case	a5025f2eb88a4cc7
+test	containsString/empty part	cbdfaeaeed8fd707
+test	countSessions/counts one day	43dce624afe9388c
+test	counting/counts	d7dc7f48acb0ae2f
+test	decodeStatus/configured status strings	fd7a901f28e5454d
+test	digitPixel/draws a one	2d0f0034cef8af10
+test	evalExpr/example 1	501f475547c79380
+test	evalExpr/example 2	62c2ff9328d9f901
+test	evalExpr/example 3	a4a2eaa5d8230dfe
+test	evalExpr/example 4	bc2d9e9088c5f5dc
+test	evalExpr/example 5	7498eb4d3ae1e5eb
+test	evalExpr/example 6	2d6a57edaea002b4
+test	featuresJson/features json is not empty	22ab508aa39eb60c
+test	filledDots/a long break shows the full set	fd414233afcf2785
+test	filterFlightsJson/filters by search	22be6dfa135d9a9f
+test	filterFlightsJson/filters by status and paginates	88b0f3ac6da4a4dd
+test	filterFlightsJson/invalid request	ec27c24b7dc1a12a
+test	finishPhase/every fourth session earns a long break	e4e7b95ce9f22e28
+test	finishedMatches/matches finish on every level	b37ef831b779dfb0
+test	flownY/the prediction matches the real flight	1d336be4d5d52050
+test	foldPath/bounces	96383fdf7786272b
+test	getRouteId/api route	524bcf68863c272e
+test	getRouteId/fragment route	587599207f96bcff
+test	getRouteId/missing route	5d4671e8fd1d3b7e
+test	getRouteId/script route	e6c10954a1c71b44
+test	getRouteId/shell route	2a3da42b769cfc2d
+test	glyphRow/draws a four	35f3276b1e8ddcc6
+test	glyphRow/draws a one	9b3a7ead37fbbdc1
+test	hasPermission/editing does not grant user management	d0b052c5044d94c6
+test	healthJson/health json is not empty	09b525062ee47ef8
+test	intToLong/extremes	61877aad5830d761
+test	intToString/values	ec1dc794e22aaa3f
+test	joinThree/order	c9cd396afbc34885
+test	letterGrade/each letter	7fafc184310321ec
+test	letterGrade/lower limit of a grade	36198d5f5e5ed4ad
+test	lineAt/lines	22caa0ecefa1f0a2
+test	lineAt/out of range	e4cb62854ce0980c
+test	lineCount/empty	2a71c489c423503b
+test	lineCount/final newline	bf312f76226fb31c
+test	lists/lists	4ca82f7c50073bb8
+test	longToInt/in range	cea1bb8a6fcc9cca
+test	longToInt/limits	b39af16502513734
+test	longToString/values	bd16aec0b6cd2ba0
+test	max/equal	5a2683fa4872a121
+test	max/left larger	ade18074dbe55cbc
+test	max/right larger	0a23d735babb8718
+test	maxLong/order	658a786f58857a9d
+test	min/equal	3ad2cb34003cb193
+test	min/left smaller	f6fdf70e025af9bd
+test	min/right smaller	196c78ea26f2e5a0
+test	minLong/order	51b0e173b06f9385
+test	minutesToMs/keeps lengths between one minute and three hours	33910ebe79c0983d
+test	mirrored/mirroring twice changes nothing	a39fb03b7851dcb8
+test	moveBall/a ball past the paddle scores	a937e631964897a6
+test	moveBall/a paddle returns the ball faster and at its own angle	5139d918c025fc0b
+test	moved/structs	fa0cf0e3a624e182
+test	noise/no spread means no noise	0093c7e049a9340e
+test	noiseStaysInside/a thousand draws	f766f0dfc3e9ab78
+test	padLeft/already long	63127f8e3e938cf2
+test	padLeft/counts characters	cf2c68eb158685ce
+test	padRight/already long	a1f4793397d0a284
+test	padRight/counts characters	30ea9d0de60a5de3
+test	parseLevel/known and unknown levels	a0703589d18106f2
+test	parseRecord/missing and damaged files start fresh	433e7fb4c290df2a
+test	parseRecord/round trip	a0876441ed2d7483
+test	percentOf/takes a share	93dd6b43e9754a26
+test	phaseName/names	cf9cd4c00302f5c4
+test	pixelAt/finds the paddles and the ball	c0fef185c10e84ca
+test	playOut/the same seed replays the same match	d59c1f7a71f54d32
+test	points/values	82ad51446f3bb020
+test	press/restart only works after the match	466ee68fd1184911
+test	press/steering takes over from the autopilot	5834dac2af5ed6cc
+test	pressKey/keys	c94d06a0e8524817
+test	rallyCall/long rallies	afdd7617d4f9b946
+test	rallyCall/match point and leads	b0af3549b8c25297
+test	readByte/decodes an arrow key	1968ba4788896105
+test	readByte/letters and silence	191da400274f693c
+test	record/drops entries after the last place	95208db8a6592d59
+test	record/keeps scores in order	4e5235e0f783b1a1
+test	recordText/summary	f00de20c2e7c076f
+test	render/a frame has 23 lines and a small window gets a message	8c999a12cdca6063
+test	render/a small window gets the one-line view	7a6c4d3618c08da6
+test	renderAppScript/script is not empty	9ff31c2b63bef03d
+test	renderFeaturesFragment/features fragment is not empty	55d5841ef7f58984
+test	renderHeroFragment/hero is not empty	60656e6289b8d63c
+test	renderInteractionFragment/interaction fragment is not empty	fe59e9e4c1729084
+test	renderShell/shell is not empty	4380d6c40823e1de
+test	renderStatusFragment/status fragment is not empty	22f2f1b9ae6c9698
+test	renderTodoAppEntry/script is not empty	52921b7a3f05b689
+test	renderTodoShell/shell is not empty	b796429df1bfff71
+test	repeatString/none	d9e5408ac006cc23
+test	repeatString/repeats	c8fed356b5e4446b
+test	responseBody/method body	cb2b2f94990b0ef9
+test	responseBody/not found body	5da308283c34d87d
+test	responseContentType/fallback text type	dc4bd4c3c403ce63
+test	responseContentType/fragment type	76492e45f3d2e1fd
+test	responseContentType/json type	c3ee683e739a052d
+test	responseContentType/script type	f3265e2ab5c98a33
+test	responseContentType/shell type	cabd9135fa0e64a9
+test	responseStatus/missing response	fb0bdebcf4d5a085
+test	responseStatus/ok response	e3bbab16d6161b77
+test	responseStatus/wrong method response	f7b6538548d04c6d
+test	resultText/names the winner	eb0b70e0d78092ac
+test	routeId/keeps GET route ids	77f387b648061adc
+test	routeId/rejects non GET methods	23fc4a7d2c2e791e
+test	rows/numbers the places	d04458df1a40fd0f
+test	scaleBy/wider literals	3c383f8b5ce65b32
+test	secondsLeft/rounds up	bd179e3d2e6c8bb5
+test	serveTo/serves toward the chosen side	c74b4aa90de20b6b
+test	skipPhase/a skipped session does not count	b6436083c4550f8c
+test	status/pause hides the commentary	5e0949b2ae6333a6
+test	tick/a paused game stands still	a3ea0365351f396e
+test	tick/a paused timer never changes phase	1006a83becbf1f4b
+test	tick/counts down and changes phase at zero	ce9b0d746588e6bc
+test	tick/the player moves while waiting for the serve	7dd40521807d2fcd
+test	transitionDecisionJson/invalid status strings	bdcfdceb5131efaf
+test	transitionDecisionJson/malformed request	cfbd51ae553db0a0
+test	transitionDecisionJson/transition endpoint	cfb387120bd8e460
+test	trimString/ends only	0214158632b31b00
+test	updateGame/ignores a direct reverse turn	744ce9ced07347da
+test	updateGame/ignores an unrelated key and still advances	d9c9ef6997038578
+test	updateGame/keeps moving right when no key is pressed	f686936381f31589
+test	updateGame/quits immediately on q	377c74b6962f2613
+test	updateGame/stops before colliding with the snake body	5d03f036c79b8266
+test	updateGame/stops before moving through the bottom wall	db09c0fa64551641
+test	updateGame/stops before moving through the left wall	317cfdb9036e2a0d
+test	updateGame/turns upward on w	4a487d70d58ff346
+test	widest/lists	80c7c20d574700fc
+test	within/limits	b14b8566dc85881f

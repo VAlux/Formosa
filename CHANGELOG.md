@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Check the type of every expression in `parse`, and report all mistakes at once with their lines. Before, many appeared only
+  when building or testing, at the wrong line or as a Go error
+- Write the type of a local value with `names: list<string> = []` or `var total: long = 0`
+- Call flows and use structs that are declared later in the file
+- **Breaking.** A mistake in a flow that `Main` doesn't use stops a build
+- **Breaking.** A call with too many arguments is an error. The extra ones were dropped before
+- **Breaking.** A `case` that can never match is an error, such as `case 1.5` for an `int`
+- **Breaking.** A struct value that fits several structs needs a written type
+- Fix two test statements that each use a `loop` with the same name, and constant arithmetic that didn't fit an `int` in block
+  tests
 - Count through whole numbers with `for x in 0..10:`. The upper bound is excluded, and both bounds are `int` or `long`
 - Add lists of any length with `list<int>`. A literal such as `[1, 2]` becomes a list where one is expected, and
   `list<int>[1, 2]` always is one. Join lists with `+`, read them with `xs[0]` and `xs.length`, and use `map`, `filter`,

@@ -39,7 +39,7 @@ class GenerationDependenciesSuite extends munit.FunSuite:
     val p = unwrap(Parser.parseProgramDef("""struct A
         |  n: int
         |struct B
-        |  n: long
+        |  n: string
         |struct C
         |  x: bool
         |block constant() -> int

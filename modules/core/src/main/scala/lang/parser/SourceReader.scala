@@ -263,7 +263,8 @@ private[parser] final class SourceReader(src: String, path: String):
       if statements.forall(_.isBlank) then sys.error(s"Expected a body for test '$label'")
       val owner = s"${kind.capitalize} '$name'"
       tests += CallableTest(label, located(first) {
-        TestParser.parseTestBody(owner, label, FlowLine.joinLiterals(statements.toVector))
+        val text = FlowLine.joinLiterals(statements.toVector)
+        TestParser.parseTestBody(owner, label, text, i => Some(source(first + i)))
       })
 
     tests.toList

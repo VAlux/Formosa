@@ -98,13 +98,55 @@ Stdlib resources are split by responsibility: importable public modules live und
 `modules/core/src/main/resources/stdlib`, while backend-generated bundled artifacts live under backend resource roots
 such as `modules/backend-go/src/main/resources/formosa-backends/go/stdlib/bundled`.
 
+## Types
+
+`lang.types.TypeChecker` gives every expression in every flow and test a type, or reports an error at its line. This includes
+flows that `Main` doesn't reach. Later stages never infer. `FlowNormalizer` copies the types into the ordered form, and an error
+raised in Go generation is a mistake in the compiler. Two types are the same only if they are written the same, and values never
+convert implicitly.
+
+Each expression is either **inferred** from its parts or **checked** against a type that is already known from an input, output,
+field, argument or written type. One mistake gives one message.
+
+| Expression | Rule |
+| --- | --- |
+| Whole number | `int` if it fits, otherwise `long`. Also accepted as `long`, `float` or `double` |
+| Decimal number | `double`. Also accepted as `float` |
+| Call | The number of arguments matches the signature, and each argument is checked against its input |
+| `{x: 1}` | Checked against a known struct type. Otherwise exactly one struct must have these fields and accept the values |
+| `{s with f: v}` | The type of `s`. Each field exists and appears once |
+| `[a, b]` | Items share one type. A list where one is expected, otherwise a fixed array. `[]` needs a known type |
+| `x[i]` | `i` is an `int` |
+| `if`, `match` | Branches share one type. The condition is `bool`, and each `case` is a literal of the matched type |
+| `loop` | The type of its `yield`, which must exist. Each `recur` argument is checked against its binding. A start value can use the bindings before it |
+| `map`, `filter`, `fold` | `filter` needs `bool`. The function in `fold` gives the type of the first value |
+
+Expressions that must share a type, such as operands, branches and items, take it from the first one that isn't only number
+literals or `[...]`. The others are checked against it. If all are number literals, the widest type wins.
+
+| Statement | Rule |
+| --- | --- |
+| `x = e` | `x` gets the type of `e`, which can't be `unit`. Binding the name again starts a new value |
+| `x: T = e`, `var x: T = e` | `e` is checked against `T`. Works in flows, tests, `do:` and `loop` bindings |
+| `var x = e`, `x := e` | Updates are checked against the first value. A literal in a `var` that is the output takes the output type |
+| Output | Every flow with an output assigns it |
+| `expect a == b` | Operand rules apply. Tests also compare structs, arrays, lists and `bytes` |
+
+Flows can call flows, and structs can use structs, that are declared later. Cycles are errors, except for direct recursion with
+`@decreases`. Effects are inferred in call order.
+
+`NodeInfo` holds the position and type of a source node outside equality and `productIterator`, so neither can change a
+fingerprint or block digest. A pass that rebuilds a node must pass on `node.info`. Block tests keep number literals as written,
+because the digest includes them. `CheckerGoldenSuite` records the digests of all examples and library files, and
+`RandomProgramSuite` compiles random programs that follow these rules.
+
 ## Constants
 
 `const Limit = 28000` names one number, string, `true` or `false` literal. Expressions, types and enum variants aren't
 accepted as values. Constants share the namespace of other declarations and are imported with them. Inputs, outputs and local
 bindings hide a constant with the same name.
 
-`ConstantInliner` replaces uses with the literal before `EnumResolver` runs, so the type follows each context exactly as a
+`ConstantInliner` replaces uses with the literal before `TypeChecker` runs, so the type follows each context exactly as a
 literal does. `ContractTypeChecker` does the same in contracts, which accept only whole numbers and Booleans. Later stages,
 block digests and proofs therefore see values, and replacing a literal with an equal constant invalidates nothing. Block
 contracts are checked in `ProgramBuilder`, after imports are merged. Verification messages keep the constant's name, while
@@ -120,7 +162,7 @@ of distinct variants, evaluates its operand once and binds more tightly than `no
 Every enum match lists each variant exactly once, without `default`. Scalar match rules are unchanged.
 
 Flow operators bind in the order unary `-`, `* / %`, `+ -`, one comparison, `not`, `and`, `or`. Operands share one type.
-`EnumResolver` checks them and gives a number literal the type of the other side or its destination. Integers wrap, and
+A number literal takes the type of the other side or its destination. Integers wrap, and
 dividing or taking a remainder by zero gives zero for every numeric type. `+` also joins strings. `%` needs integers, ordering needs numbers, and
 equality also accepts `bool`, `string` and enums. `FlowNormalizer` folds constant arithmetic with the same rules. The
 verifier maps operators to contract terms and reports `/`, `%` and strings as unsupported.
@@ -128,13 +170,13 @@ verifier maps operators to contract terms and reports `/`, `%` and strings as un
 `f"{won} won"` is an interpolated string in flows and flow or block tests. Braces hold any inline expression of type `int`,
 `long`, `float`, `double`, `bool` or `string`, including calls and nested strings. `{{` and `}}` are literal braces, and other
 escapes match plain strings. Decimals print without an exponent, with the fewest digits that read back as the same value, so
-`2.0` gives `2`. There are no width or precision options. The parser produces `FlowExpr.Format`, `EnumResolver` checks and
+`2.0` gives `2`. There are no width or precision options. The parser produces `FlowExpr.Format`, `TypeChecker` checks and
 records the part types, and `FlowNormalizer` lowers it to `+` with `OrderedAtom.Text` around numbers and Booleans. Scanners that
 run before the expression grammar must use `ParserKit.maskStrings`, because braces can contain quotes. Plain strings and block
 descriptions keep their own rules: `{` is text in a string, and `${name}` is a prompt reference in a description.
 
 `{value with field: x}` copies a struct and replaces the named fields. The value before `with` is evaluated once and doesn't
-change. `EnumResolver` checks field names and types and records the struct. `FlowNormalizer` lowers the update to a full
+change. `TypeChecker` checks field names and types and records the struct. `FlowNormalizer` lowers the update to a full
 struct value. Block tests can use updates too.
 
 `if condition:` with optional `else if` and `else:` is a statement, and so are `while` and `for`. Flow lowering turns them into
@@ -145,12 +187,12 @@ the variable is the output. Branches can be verified. `while` and `for` can't, s
 
 `for x in low..high:` runs its body for each `int` or `long` from `low` up to, but not including, `high`. It doesn't run when
 `low >= high`. Bounds are evaluated once, before the first iteration. `x` can't be updated and ends with the loop. Use `_` when
-the body doesn't need the number. `EnumResolver` checks the bounds and records their type. `FlowNormalizer` lowers the loop to
+the body doesn't need the number. `TypeChecker` checks the bounds and records their type. `FlowNormalizer` lowers the loop to
 `OrderedStmt.Repeat` with a counter, so later stages have no separate case for it. Ranges exist only in this header.
 
 `list<T>` is an immutable value of any length. `T` is any type except `unit`. `list<int>[1, 2]` is always a list. A plain
 `[1, 2]` is a list where one is expected, such as an output, argument, field or the other side of `+` or `==`. Otherwise it's a
-fixed array, and the two don't convert. `EnumResolver` settles this and records the item type in `FlowExpr.ArrayLiteral`.
+fixed array, and the two don't convert. `TypeChecker` settles this and records the item type in `FlowExpr.ArrayLiteral`.
 Lists have `length`, indexing, `+`, `map`, `filter`, `fold`, `take` and `drop`. `take` and `drop` limit their count to the list.
 `for x in xs:` goes through a list or array, evaluated once. Arrays also have `length`. Flow `==` on lists isn't supported,
 but tests compare them. List functions use method syntax, so they add no names to the shared namespace.

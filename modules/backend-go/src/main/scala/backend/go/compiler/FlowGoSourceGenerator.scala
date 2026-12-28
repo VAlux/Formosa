@@ -8,9 +8,10 @@ import lang.model.flow.{FlowLiteral, FlowOperator, OrderedFlow}
 
 import java.nio.file.Path
 
+/** Renders ordered statements as Go. Types come from the type checker through the ordered form. An error raised here is
+  * therefore a mistake in the compiler, not in the program.
+  */
 object FlowGoSourceGenerator:
-  private val LoopRecurTypePlaceholder = FormosaType.Named("<loop-recur>")
-
   /** Go packages that generated code uses next to local variables, which must not hide them. */
   private val packageNames = Set("fmt", "os", "strconv", "strings")
 
@@ -66,17 +67,17 @@ object FlowGoSourceGenerator:
 
   def emitStatements(statements: List[OrderedStmt], env: Env): (List[String], Env) =
     statements.foldLeft((List.empty[String], env)) {
-      case ((lines, currentEnv), OrderedStmt.Let(OrderedBinding(name, value))) =>
-        val valueType = inferValueType(value, None, currentEnv)
+      case ((lines, currentEnv), OrderedStmt.Let(binding @ OrderedBinding(name, value))) =>
+        val valueType = binding.tpe
         val (goName, namedEnv) = freshName(name, currentEnv)
         val emitEnv =
           namedEnv.copy(names = namedEnv.names + (name -> goName), types = namedEnv.types + (name -> valueType))
         val stmtLines = emitValueInto(value, goName, valueType, currentEnv.copy(names = namedEnv.names), declare = true)
-        (lines ++ stmtLines, emitEnv)
-      case ((lines, currentEnv), OrderedStmt.Discard(value)) =>
-        (lines ++ emitDiscard(value, currentEnv), currentEnv)
-      case ((lines, currentEnv), OrderedStmt.Branch(names, cond, yes, no)) =>
-        val types = branchTypes(yes, no, currentEnv)
+        (lines ++ stmtLines, reserveLoopNames(value, emitEnv))
+      case ((lines, currentEnv), stmt @ OrderedStmt.Discard(value)) =>
+        (lines ++ emitDiscard(value, stmt.tpe, currentEnv), reserveLoopNames(value, currentEnv))
+      case ((lines, currentEnv), stmt @ OrderedStmt.Branch(names, cond, yes, no)) =>
+        val types = stmt.types
         val joined = declareNames(names, types, currentEnv)
         val targets = names.map(joined.names)
         val inner = currentEnv.copy(usedNames = joined.usedNames)
@@ -89,7 +90,7 @@ object FlowGoSourceGenerator:
           else emitIfElse(condition, thenLines, elseLines)
         (lines ++ declarations ++ branch ++ targets.map(target => s"_ = $target"), joined)
       case ((lines, currentEnv), OrderedStmt.Repeat(bindings, test, cond, body)) =>
-        val types = bindings.map(b => inferAtomType(b.initialValue, None, currentEnv))
+        val types = bindings.map(_.tpe)
         val loopEnv = declareNames(bindings.map(_.name), types, currentEnv)
         val targets = bindings.map(b => loopEnv.names(b.name))
         val declarations = bindings.zip(targets).zip(types).map { case ((binding, target), tpe) =>
@@ -99,12 +100,17 @@ object FlowGoSourceGenerator:
         val exit = List(s"if !(${renderAtom(cond, Some(FormosaType.Bool), testEnv)}) {", "  break", "}")
         val (bodyLines, bodyEnv) = emitStatements(body.statements, loopEnv)
         val next = body.values.zip(targets).zip(types).map { case ((value, target), tpe) =>
-          checkUpdate(value, tpe, bodyEnv)
           (s"var ${target}__next ${mapType(tpe)} = ${renderAtom(value, Some(tpe), bodyEnv)}", s"$target = ${target}__next")
         }
         val iteration = testLines ++ exit ++ bodyLines ++ next.map(_._1) ++ next.map(_._2)
         (lines ++ declarations ++ List("for {") ++ indent(iteration) ++ List("}") ++ targets.map(t => s"_ = $t"), loopEnv)
     }
+
+  /** A loop declares its bindings next to the statement, so a later statement can't declare them again. */
+  private def reserveLoopNames(value: OrderedValue, env: Env): Env = value match
+    case OrderedValue.Loop(bindings, _) =>
+      env.copy(usedNames = bindings.foldLeft(env)((current, b) => freshName(b.name, current)._2).usedNames)
+    case _ => env
 
   private def declareNames(names: List[String], types: List[FormosaType], env: Env): Env =
     names.zip(types).foldLeft(env) { case (current, (name, tpe)) =>
@@ -112,26 +118,13 @@ object FlowGoSourceGenerator:
       named.copy(names = named.names + (name -> goName), types = named.types + (name -> tpe))
     }
 
-  private def branchTypes(yes: OrderedBlock, no: OrderedBlock, env: Env): List[FormosaType] =
-    def types(block: OrderedBlock): List[FormosaType] =
-      val (_, scope) = inferStatements(block.statements, env)
-      block.values.map(inferAtomType(_, None, scope))
-    types(yes).zip(types(no)).map { (left, right) =>
-      if left != right then
-        sys.error(s"A variable has type '${left.render}' after one branch and '${right.render}' after the other")
-      left
-    }
-
-  private def checkUpdate(value: OrderedAtom, expected: FormosaType, env: Env): Unit =
-    val actual = inferAtomType(value, Some(expected), env)
-    if actual != expected then
-      sys.error(s"Loop variable type mismatch: expected '${expected.render}', got '${actual.render}'")
-
   private def emitBlock(block: OrderedBlock, targets: List[String], types: List[FormosaType], env: Env): List[String] =
     val (lines, scope) = emitStatements(block.statements, env)
     lines ++ block.values.zip(targets).zip(types).map { case ((value, target), tpe) =>
       s"$target = ${renderAtom(value, Some(tpe), scope)}"
     }
+
+  private def internal(message: String): Nothing = sys.error(s"Internal error in Go generation: $message")
 
   private def callableOutputType(name: String, env: Env): FormosaType =
     env.blockDefs
@@ -140,7 +133,7 @@ object FlowGoSourceGenerator:
       .orElse(env.builtinDefs.get(name).map(_.output.tpe))
       .orElse(env.generatedDefs.get(name).map(_.output.tpe))
       .orElse(env.allFlows.get(name).map(_.output.tpe))
-      .getOrElse(sys.error(s"Unknown callable '$name' during structured codegen"))
+      .getOrElse(internal(s"unknown callable '$name'"))
 
   private def callableInputPorts(name: String, env: Env): List[Port] =
     env.blockDefs
@@ -149,17 +142,15 @@ object FlowGoSourceGenerator:
       .orElse(env.builtinDefs.get(name).map(_.inputs))
       .orElse(env.generatedDefs.get(name).map(_.inputs))
       .orElse(env.allFlows.get(name).map(_.inputs))
-      .getOrElse(sys.error(s"Unknown callable '$name' during structured codegen"))
+      .getOrElse(internal(s"unknown callable '$name'"))
 
-  private def lookupStructFieldType(structType: FormosaType, field: String, env: Env): FormosaType =
-    structType match
-      case FormosaType.Named(name) =>
-        env.structMap
-          .get(name)
-          .flatMap(_.fields.find(_.name == field).map(_.tpe))
-          .getOrElse(sys.error(s"Struct '$name' has no field '$field'"))
-      case other =>
-        sys.error(s"Field access requires a struct type, got '${other.render}'")
+  private def fieldType(struct: FormosaType, field: String, env: Env): FormosaType =
+    val definition = struct match
+      case FormosaType.Named(name) => env.structMap.get(name)
+      case _                       => None
+    definition
+      .flatMap(_.fields.find(_.name == field).map(_.tpe))
+      .getOrElse(internal(s"'${struct.render}' has no field '$field'"))
 
   private def freshName(base: String, env: Env): (String, Env) =
     val sanitizedBase = sanitizeName(base)
@@ -172,146 +163,38 @@ object FlowGoSourceGenerator:
         candidate = s"${sanitizedBase}_$idx"
       (candidate, env.copy(usedNames = env.usedNames + candidate))
 
-  private def isSupportedMatchScalarType(tpe: FormosaType): Boolean = tpe match
-    case _: FormosaType.Finite => true
-    case FormosaType.Int32 | FormosaType.Int64 | FormosaType.Float64 | FormosaType.Bool | FormosaType.String => true
-    case _                                                                                                   => false
-
-  private def comparableMatchType(left: FormosaType, right: FormosaType): Option[FormosaType] =
-    (left, right) match
-      case (l, r) if l == r && isSupportedMatchScalarType(l) => Some(l)
-      case (FormosaType.Int32, FormosaType.Int64) | (FormosaType.Int64, FormosaType.Int32) =>
-        Some(FormosaType.Int64)
-      case (FormosaType.Int32, FormosaType.Float64) | (FormosaType.Float64, FormosaType.Int32) =>
-        Some(FormosaType.Float64)
-      case (FormosaType.Int64, FormosaType.Float64) | (FormosaType.Float64, FormosaType.Int64) =>
-        Some(FormosaType.Float64)
-      case _ => None
-
-  private def inferMatchComparableType(left: OrderedAtom, right: OrderedAtom, env: Env): FormosaType =
-    val leftType = inferAtomType(left, None, env)
-    val rightType = inferAtomType(right, None, env)
-    if !isSupportedMatchScalarType(leftType) then
-      sys.error(s"Match supports only int, long, double, bool, and string scrutinees, got '${leftType.render}'")
-    comparableMatchType(leftType, rightType).getOrElse {
-      sys.error(s"Match case type mismatch: cannot compare '${leftType.render}' with '${rightType.render}'")
-    }
-
-  private def inferStructLiteralType(
-      fields: List[(String, OrderedAtom)],
-      expectedType: Option[FormosaType],
-      env: Env
-  ): FormosaType =
-    def isCompatibleWith(structDef: StructDef): Boolean =
-      val structFields = structDef.fields.map(_.name).toSet
-      val literalFields = fields.map(_._1).toSet
-      structFields == literalFields &&
-        fields.forall { case (name, atom) =>
-          val fieldType = lookupStructFieldType(FormosaType.Named(structDef.name), name, env)
-          inferAtomType(atom, Some(fieldType), env) == fieldType
-        }
-
-    expectedType match
-      case Some(tpe @ FormosaType.Named(name)) if env.structMap.contains(name) =>
-        val structDef = env.structMap(name)
-        if !isCompatibleWith(structDef) then sys.error(s"Struct literal does not match expected type '${tpe.render}'")
-        tpe
-      case Some(tpe) if tpe != LoopRecurTypePlaceholder =>
-        sys.error(s"Expected struct type for struct literal, got '${tpe.render}'")
-      case _ =>
-        val matches = env.structMap.values.filter(isCompatibleWith).map(_.name).toList
-        matches match
-          case only :: Nil => FormosaType.Named(only)
-          case Nil         => sys.error(s"Could not infer struct literal type from fields {${fields.map(_._1).mkString(", ")}}")
-          case many        => sys.error(s"Struct literal is ambiguous between types: ${many.sorted.mkString(", ")}")
-
-  private def inferArrayLiteralType(
-      items: List[OrderedAtom],
-      expectedType: Option[FormosaType],
-      env: Env
-  ): FormosaType =
-    expectedType match
-      case Some(list @ FormosaType.ListOf(elementType)) =>
-        items.foreach { item =>
-          val tpe = inferAtomType(item, Some(elementType), env)
-          if tpe != elementType then sys.error(s"A ${list.render} can't hold ${tpe.render}")
-        }
-        list
-      case Some(arrayType @ FormosaType.Array(elementType, size)) if !expectedType.contains(LoopRecurTypePlaceholder) =>
-        if items.length != size then
-          sys.error(
-            s"Array literal does not match expected type '${arrayType.render}': expected $size item(s), got ${items.length}"
-          )
-        items.foreach(item =>
-          if inferAtomType(item, Some(elementType), env) != elementType then
-            sys.error(s"Array literal element does not match expected type '${elementType.render}'")
-        )
-        arrayType
-      case Some(tpe) if tpe != LoopRecurTypePlaceholder =>
-        sys.error(s"Expected array type for array literal, got '${tpe.render}'")
-      case _ =>
-        if items.isEmpty then sys.error("Could not infer empty array literal type without an expected type. Write a type for an empty list, such as list<int>[]")
-        val elementType = inferAtomType(items.head, None, env)
-        items.tail.foreach { item =>
-          val itemType = inferAtomType(item, Some(elementType), env)
-          if itemType != elementType then
-            sys.error(
-              s"Array literal elements must share one type, got '${elementType.render}' and '${itemType.render}'"
-            )
-        }
-        FormosaType.Array(elementType, items.length)
-
-  private def inferAtomType(atom: OrderedAtom, expectedType: Option[FormosaType], env: Env): FormosaType = atom match
-    case OrderedAtom.Var(name) =>
-      env.types.getOrElse(name, sys.error(s"Unknown variable '$name' during structured codegen"))
-    case OrderedAtom.Literal(value) =>
-      literalType(value)
-    case OrderedAtom.Equal(left, right) =>
-      inferMatchComparableType(left, right, env)
-      FormosaType.Bool
+  private def typeOf(atom: OrderedAtom, env: Env): FormosaType = atom match
+    case OrderedAtom.Var(name)      => env.types.getOrElse(name, internal(s"unknown variable '$name'"))
+    case OrderedAtom.Literal(value) => literalType(value)
+    case OrderedAtom.Equal(_, _)    => FormosaType.Bool
     case OrderedAtom.Binary(op, left, right) =>
-      op.resultType(operandType(op, left, right, env)).fold(sys.error, identity)
-    case OrderedAtom.Negate(arg) =>
-      val tpe = inferAtomType(arg, None, env)
-      if !isNumeric(tpe) then sys.error(s"Operator '-' supports numbers, found ${tpe.render}")
-      tpe
-    case OrderedAtom.Text(_) => FormosaType.String
-    case OrderedAtom.Struct(fields, tpe) =>
-      inferStructLiteralType(fields, tpe.orElse(expectedType), env)
+      if op.arithmetic then operandType(left, right, env) else FormosaType.Bool
+    case OrderedAtom.Negate(arg)       => typeOf(arg, env)
+    case OrderedAtom.Text(_)           => FormosaType.String
+    case OrderedAtom.Struct(_, tpe)    => tpe
+    case OrderedAtom.Array(_, tpe)     => tpe
+    case OrderedAtom.Part(target, _, _) => typeOf(target, env)
     case OrderedAtom.Field(target, name) =>
-      inferAtomType(target, None, env) match
-        case _: (FormosaType.ListOf | FormosaType.Array) if name == "length" => FormosaType.Int32
-        case tpe => lookupStructFieldType(tpe, name, env)
-    case OrderedAtom.Array(items, element) =>
-      inferArrayLiteralType(items, element.map(FormosaType.ListOf(_)).orElse(expectedType), env)
-    case OrderedAtom.Part(target, count, _) =>
-      if inferAtomType(count, Some(FormosaType.Int32), env) != FormosaType.Int32 then sys.error("Item count must be int")
-      inferAtomType(target, None, env)
-    case OrderedAtom.Index(target, index, _) =>
-      if inferAtomType(index, Some(FormosaType.Int32), env) != FormosaType.Int32 then sys.error("Array index must be int")
-      inferAtomType(target, None, env) match
-        case FormosaType.Array(elementType, _) => elementType
-        case FormosaType.ListOf(elementType)   => elementType
-        case other                             => sys.error(s"Indexing requires an array or list type, got '${other.render}'")
+      typeOf(target, env) match
+        case _: (FormosaType.ListOf | FormosaType.Array) => FormosaType.Int32
+        case struct                                      => fieldType(struct, name, env)
+    case OrderedAtom.Index(target, _, _) => elementType(typeOf(target, env))
 
-  /** Shared operand type. Block tests keep literals as written, so an integer literal may still need widening. */
-  private def operandType(op: FlowOperator, left: OrderedAtom, right: OrderedAtom, env: Env): FormosaType =
-    val leftType = inferAtomType(left, None, env)
-    val rightType = inferAtomType(right, None, env)
-    if leftType == rightType then leftType
-    else if literalWidens(left, rightType) then rightType
-    else if literalWidens(right, leftType) then leftType
-    else
-      sys.error(
-        s"Both sides of '${op.token}' must have the same type, found ${leftType.render} and ${rightType.render}"
-      )
+  private def elementType(tpe: FormosaType): FormosaType = tpe match
+    case FormosaType.Array(element, _) => element
+    case FormosaType.ListOf(element)   => element
+    case other                         => internal(s"'${other.render}' has no items")
 
-  private def literalWidens(atom: OrderedAtom, target: FormosaType): Boolean = atom match
-    case OrderedAtom.Literal(value) => FlowOperator.widen(value, target).isDefined
-    case _                          => false
+  /** Shared operand type. Block tests and cases keep literals as written, so a literal takes the other side's type.
+    */
+  private def operandType(left: OrderedAtom, right: OrderedAtom, env: Env): FormosaType =
+    val (leftType, rightType) = (typeOf(left, env), typeOf(right, env))
+    left match
+      case OrderedAtom.Literal(value) if FlowOperator.widen(value, rightType).isDefined => rightType
+      case _                                                                            => leftType
 
   private def renderBinary(op: FlowOperator, left: OrderedAtom, right: OrderedAtom, env: Env): String =
-    val tpe = operandType(op, left, right, env)
+    val tpe = operandType(left, right, env)
     val goType = mapType(tpe)
     val l = renderAtom(left, Some(tpe), env)
     val r = renderAtom(right, Some(tpe), env)
@@ -332,155 +215,39 @@ object FlowGoSourceGenerator:
   /** Decimals never use an exponent and have the fewest digits that read back as the same value. */
   private def renderText(arg: OrderedAtom, env: Env): String =
     val value = renderAtom(arg, None, env)
-    inferAtomType(arg, None, env) match
+    typeOf(arg, env) match
       case FormosaType.String  => value
       case FormosaType.Bool    => s"strconv.FormatBool($value)"
       case FormosaType.Int32   => s"strconv.FormatInt(int64($value), 10)"
       case FormosaType.Int64   => s"strconv.FormatInt($value, 10)"
       case FormosaType.Float32 => s"strconv.FormatFloat(float64($value), 'f', -1, 32)"
       case FormosaType.Float64 => s"strconv.FormatFloat($value, 'f', -1, 64)"
-      case other               => sys.error(s"f\"...\" accepts numbers, bool and string in braces, found ${other.render}")
-
-  private def inferRegionType(region: OrderedRegion, expectedType: Option[FormosaType], env: Env): FormosaType =
-    val (_, regionEnv) = inferStatements(region.statements, env)
-    inferValueType(region.result, expectedType, regionEnv)
-
-  private def inferLoopControlType(
-      value: OrderedValue,
-      expectedType: Option[FormosaType],
-      env: Env,
-      loopBindingTypes: List[FormosaType]
-  ): FormosaType =
-    value match
-      case OrderedValue.Yield(inner) =>
-        inferValueType(inner, expectedType, env)
-      case OrderedValue.Recur(args) =>
-        if args.length != loopBindingTypes.length then
-          sys.error(s"Loop recur expects ${loopBindingTypes.length} argument(s), got ${args.length}")
-        args.zip(loopBindingTypes).foreach { case (arg, expected) =>
-          val argType = inferAtomType(arg, Some(expected), env)
-          if argType != expected then
-            sys.error(s"Loop recur argument type mismatch: expected '${expected.render}', got '${argType.render}'")
-        }
-        expectedType.getOrElse(LoopRecurTypePlaceholder)
-      case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
-        val condType = inferAtomType(cond, Some(FormosaType.Bool), env)
-        if condType != FormosaType.Bool then sys.error(s"If condition must be bool, got '${condType.render}'")
-        val thenType = inferLoopControlRegionType(thenBranch, expectedType, env, loopBindingTypes)
-        val elseExpected = if thenType == LoopRecurTypePlaceholder then expectedType else Some(thenType)
-        val elseType = inferLoopControlRegionType(elseBranch, elseExpected, env, loopBindingTypes)
-        if thenType == LoopRecurTypePlaceholder then elseType
-        else if elseType == LoopRecurTypePlaceholder then thenType
-        else if thenType == elseType then thenType
-        else sys.error(s"If branches in loop control must agree, got '${thenType.render}' and '${elseType.render}'")
-      case other =>
-        sys.error(s"Loop body must terminate with yield/recur, found '$other'")
-
-  private def inferLoopControlRegionType(
-      region: OrderedRegion,
-      expectedType: Option[FormosaType],
-      env: Env,
-      loopBindingTypes: List[FormosaType]
-  ): FormosaType =
-    val (_, regionEnv) = inferStatements(region.statements, env)
-    inferLoopControlType(region.result, expectedType, regionEnv, loopBindingTypes)
-
-  private def inferValueType(value: OrderedValue, expectedType: Option[FormosaType], env: Env): FormosaType =
-    value match
-      case OrderedValue.Atom(atom) =>
-        inferAtomType(atom, expectedType, env)
-      case OrderedValue.Call(_, callee, args) =>
-        val inputPorts = callableInputPorts(callee, env)
-        args.zipAll(inputPorts, null, null).foreach {
-          case (arg, port) if arg != null && port != null =>
-            val argType = inferAtomType(arg, Some(port.tpe), env)
-            // Block tests keep literals as written. Rendering converts them to the parameter type.
-            if argType != port.tpe && !literalWidens(arg, port.tpe) then
-              sys.error(s"Call to '$callee' expected '${port.tpe.render}' for '${port.name}', got '${argType.render}'")
-          case _ => ()
-        }
-        callableOutputType(callee, env)
-      case OrderedValue.Yield(inner) =>
-        env.loop match
-          case Some(loopCtx) =>
-            val resultType = inferValueType(inner, Some(loopCtx.resultType), env)
-            if resultType != loopCtx.resultType then
-              sys.error(s"Loop yield type mismatch: expected '${loopCtx.resultType.render}', got '${resultType.render}'")
-            loopCtx.resultType
-          case None => sys.error("'yield' is only valid inside loop code generation")
-      case OrderedValue.Recur(args) =>
-        env.loop match
-          case Some(loopCtx) =>
-            if args.length != loopCtx.bindingTypes.length then
-              sys.error(s"Loop recur expects ${loopCtx.bindingTypes.length} argument(s), got ${args.length}")
-            args.zip(loopCtx.bindingTypes).foreach { case (arg, expected) =>
-              val argType = inferAtomType(arg, Some(expected), env)
-              if argType != expected then
-                sys.error(s"Loop recur argument type mismatch: expected '${expected.render}', got '${argType.render}'")
-            }
-            loopCtx.resultType
-          case None => sys.error("'recur' is only valid inside loop code generation")
-      case OrderedValue.Condition(cond, thenBranch, elseBranch, requireUnitResult) =>
-        val condType = inferAtomType(cond, Some(FormosaType.Bool), env)
-        if condType != FormosaType.Bool then sys.error(s"If condition must be bool, got '${condType.render}'")
-        val branchExpected = if requireUnitResult then Some(FormosaType.Unit) else expectedType
-        val thenType = inferRegionType(thenBranch, branchExpected, env)
-        val elseType =
-          inferRegionType(elseBranch, if requireUnitResult then Some(FormosaType.Unit) else Some(thenType), env)
-        if thenType != elseType then sys.error(s"If branches must agree, got '${thenType.render}' and '${elseType.render}'")
-        if requireUnitResult && thenType != FormosaType.Unit then
-          sys.error(s"Statement-form match branches must be unit, got '${thenType.render}'")
-        thenType
-      case OrderedValue.Loop(bindings, body) =>
-        val (loopEnv, bindingTypes) = bindings.foldLeft((env, List.empty[FormosaType])) {
-          case ((currentEnv, types), binding) =>
-            val bindingType = inferAtomType(binding.initialValue, None, currentEnv)
-            val nextEnv = currentEnv.copy(types = currentEnv.types + (binding.name -> bindingType))
-            (nextEnv, types :+ bindingType)
-        }
-        val loopType = inferLoopControlRegionType(body, expectedType, loopEnv, bindingTypes)
-        if loopType == LoopRecurTypePlaceholder then sys.error("Could not infer loop result type from recur-only loop body")
-        loopType
-
-  private def inferStatements(statements: List[OrderedStmt], env: Env): (List[FormosaType], Env) =
-    statements.foldLeft((List.empty[FormosaType], env)) {
-      case ((types, currentEnv), OrderedStmt.Let(OrderedBinding(name, value))) =>
-        val valueType = inferValueType(value, None, currentEnv)
-        (types :+ valueType, currentEnv.copy(types = currentEnv.types + (name -> valueType)))
-      case ((types, currentEnv), OrderedStmt.Discard(_)) =>
-        (types, currentEnv)
-      case ((types, currentEnv), OrderedStmt.Branch(names, _, yes, no)) =>
-        (types, currentEnv.copy(types = currentEnv.types ++ names.zip(branchTypes(yes, no, currentEnv))))
-      case ((types, currentEnv), OrderedStmt.Repeat(bindings, _, _, _)) =>
-        val updated = bindings.map(b => b.name -> inferAtomType(b.initialValue, None, currentEnv))
-        (types, currentEnv.copy(types = currentEnv.types ++ updated))
-    }
+      case other               => internal(s"'${other.render}' has no text form")
 
   private def renderAtom(atom: OrderedAtom, expectedType: Option[FormosaType], env: Env): String =
-    val actualType = inferAtomType(atom, expectedType, env)
+    val actualType = typeOf(atom, env)
     val rendered = atom match
       case OrderedAtom.Var(name) =>
-        env.names.getOrElse(name, sys.error(s"Unknown variable '$name' during structured codegen"))
+        env.names.getOrElse(name, internal(s"unknown variable '$name'"))
       case OrderedAtom.Literal(value) =>
         literalToGo(value)
       case OrderedAtom.Equal(left, right) =>
-        inferMatchComparableType(left, right, env) match
-          case commonType => s"(${renderAtom(left, Some(commonType), env)} == ${renderAtom(right, Some(commonType), env)})"
+        val shared = Some(operandType(left, right, env))
+        s"(${renderAtom(left, shared, env)} == ${renderAtom(right, shared, env)})"
       case OrderedAtom.Binary(op, left, right) => renderBinary(op, left, right, env)
       case OrderedAtom.Negate(arg)             => s"(-${renderAtom(arg, None, env)})"
       case OrderedAtom.Text(arg)               => renderText(arg, env)
       case OrderedAtom.Struct(fields, tpe) =>
-        val structType = inferStructLiteralType(fields, tpe.orElse(expectedType), env)
         val fieldValues = fields.toMap
-        val structName = structType match
+        val structName = tpe match
           case FormosaType.Named(name) => name
-          case other                   => sys.error(s"Expected struct type, got '${other.render}'")
+          case other                   => internal(s"'${other.render}' is not a struct")
         val initializers = env
           .structMap(structName)
           .fields
           .map { field =>
             val rendered = renderAtom(
-              fieldValues.getOrElse(field.name, sys.error(s"Missing field '${field.name}'")),
+              fieldValues.getOrElse(field.name, internal(s"missing field '${field.name}'")),
               Some(field.tpe),
               env
             )
@@ -489,24 +256,21 @@ object FlowGoSourceGenerator:
           .mkString(", ")
         s"${sanitizeTypeName(structName)}{$initializers}"
       case OrderedAtom.Field(target, name) =>
-        val targetType = inferAtomType(target, None, env)
+        val targetType = typeOf(target, env)
         val value = renderAtom(target, Some(targetType), env)
         targetType match
           case _: (FormosaType.ListOf | FormosaType.Array) => s"int32(len($value))"
           case _                                           => s"$value.${fieldName(name)}"
       case OrderedAtom.Array(items, _) =>
-        val elementType = actualType match
-          case FormosaType.Array(element, _) => element
-          case FormosaType.ListOf(element)   => element
-          case other                         => sys.error(s"Expected an array or list type, got '${other.render}'")
-        s"${mapType(actualType)}{${items.map(renderAtom(_, Some(elementType), env)).mkString(", ")}}"
+        val element = Some(elementType(actualType))
+        s"${mapType(actualType)}{${items.map(renderAtom(_, element, env)).mkString(", ")}}"
       case OrderedAtom.Part(target, count, keep) =>
         val list = mapType(actualType)
         val part = if keep then "v[:n]" else "v[n:]"
         val limited = s"func(v $list, n int32) $list { n = max(0, min(n, int32(len(v)))); return $part }"
         s"$limited(${renderAtom(target, Some(actualType), env)}, ${renderAtom(count, Some(FormosaType.Int32), env)})"
       case OrderedAtom.Index(target, index, source) =>
-        inferAtomType(target, None, env) match
+        typeOf(target, env) match
           case arrayType: FormosaType.Array =>
             val position = renderIndex(index, arrayType.size, source, env)
             s"${renderAtom(target, Some(arrayType), env)}[$position]"
@@ -517,7 +281,7 @@ object FlowGoSourceGenerator:
               case Some(owner) => s"__formosa_item($items, $position, ${quoteGoString(renderPlace(source, owner))})"
               case None        => s"$items[$position]"
           case other =>
-            sys.error(s"Indexing requires an array or list type, got '${other.render}'")
+            internal(s"'${other.render}' has no items")
     maybeCast(rendered, actualType, expectedType)
 
   private def renderArguments(callee: String, args: List[OrderedAtom], env: Env): String =
@@ -578,17 +342,17 @@ object FlowGoSourceGenerator:
 
   private def emitRegionDiscardBody(region: OrderedRegion, env: Env): List[String] =
     val (stmtLines, regionEnv) = emitStatements(region.statements, env)
-    val resultLines = emitDiscard(region.result, regionEnv)
+    val resultLines = emitDiscard(region.result, FormosaType.Unit, regionEnv)
     stmtLines ++ resultLines
 
   private def emitLoopControl(value: OrderedValue, env: Env): List[String] =
     env.loop match
-      case None => sys.error("Internal error: loop control emission outside loop")
+      case None => internal("loop control outside a loop")
       case Some(loopCtx) =>
         value match
           case OrderedValue.Yield(inner) =>
             val exitLines =
-              if loopCtx.resultType == FormosaType.Unit then emitDiscard(inner, env.copy(loop = None))
+              if loopCtx.resultType == FormosaType.Unit then emitDiscard(inner, FormosaType.Unit, env.copy(loop = None))
               else emitValueInto(inner, loopCtx.resultVar, loopCtx.resultType, env.copy(loop = None), declare = false)
             exitLines ++ List("break")
           case OrderedValue.Recur(args) =>
@@ -603,17 +367,16 @@ object FlowGoSourceGenerator:
             val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)
             emitIfElse(condExpr, emitControlBranchBody(thenBranch, env), emitControlBranchBody(elseBranch, env))
           case other =>
-            sys.error(s"Loop body must terminate with yield/recur, found '$other'")
+            internal(s"a loop body ends in '$other'")
 
   private def emitControlBranchBody(region: OrderedRegion, env: Env): List[String] =
     val (stmtLines, regionEnv) = emitStatements(region.statements, env)
     val resultLines = emitLoopControl(region.result, regionEnv)
     stmtLines ++ resultLines
 
-  private def emitDiscard(value: OrderedValue, env: Env): List[String] = value match
+  private def emitDiscard(value: OrderedValue, tpe: FormosaType, env: Env): List[String] = value match
     case OrderedValue.Atom(atom) =>
-      val atomType = inferAtomType(atom, None, env)
-      if atomType == FormosaType.Unit then Nil else List(s"_ = ${renderAtom(atom, Some(atomType), env)}")
+      if tpe == FormosaType.Unit then Nil else List(s"_ = ${renderAtom(atom, Some(tpe), env)}")
     case OrderedValue.Call(_, callee, args) =>
       val retType = callableOutputType(callee, env)
       val goName = env.callableName(callee)
@@ -621,8 +384,7 @@ object FlowGoSourceGenerator:
       if retType == FormosaType.Unit then List(s"$goName($argExprs)")
       else List(s"_ = $goName($argExprs)")
     case OrderedValue.Condition(_, _, _, _) | OrderedValue.Loop(_, _) =>
-      val tmpType = inferValueType(value, None, env)
-      if tmpType == FormosaType.Unit then
+      if tpe == FormosaType.Unit then
         value match
           case OrderedValue.Condition(cond, thenBranch, elseBranch, _) =>
             val condExpr = renderAtom(cond, Some(FormosaType.Bool), env)
@@ -638,7 +400,7 @@ object FlowGoSourceGenerator:
           case _ => Nil
       else
         val (tmpName, nextEnv) = freshName("__discard", env)
-        emitValueInto(value, tmpName, tmpType, nextEnv, declare = true)
+        emitValueInto(value, tmpName, tpe, nextEnv, declare = true)
     case OrderedValue.Yield(_) | OrderedValue.Recur(_) =>
       emitLoopControl(value, env)
 
@@ -682,7 +444,7 @@ object FlowGoSourceGenerator:
   private def renderLoopBindings(bindings: List[OrderedLoopBinding], env: Env): (List[String], Env) =
     bindings.foldLeft((List.empty[String], env)) {
       case ((lines, currentEnv), binding) =>
-        val bindingType = inferAtomType(binding.initialValue, None, currentEnv)
+        val bindingType = binding.tpe
         val (goName, namedEnv) = freshName(binding.name, currentEnv)
         val nextEnv = namedEnv.copy(
           names = namedEnv.names + (binding.name -> goName),

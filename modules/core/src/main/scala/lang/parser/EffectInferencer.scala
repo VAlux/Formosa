@@ -9,10 +9,10 @@ import lang.model.flow.{FlowExpr, FlowStmt}
   * Effects originate from three sources:
   *   - The `inferredEffects` of a referenced block.
   *   - The declared `@effects` of a referenced builtin.
-  *   - The previously-inferred effects of a flow that comes earlier in declaration order
+  *   - The previously-inferred effects of a flow that comes earlier in call order
   *     (passed in via `visibleFlowEffects`).
   *
-  * Unknown callees contribute the empty set — they will be reported separately by [[FlowSemanticChecker]].
+  * Unknown callees contribute the empty set — they will be reported by [[lang.types.TypeChecker]].
   */
 private[parser] final class EffectInferencer(
     blockEffects: Map[String, EffectSet],

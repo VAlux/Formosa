@@ -41,7 +41,7 @@ private[lang] object FlowContracts:
     val invariants = ListBuffer.empty[ContractClause]
     var decreases = Option.empty[ContractClause]
     val loop = flow.statements.lastOption.collect {
-      case FlowStmt.Let(FlowBinding(name, value: FlowExpr.Loop)) if name == flow.output.name => value
+      case FlowStmt.Let(FlowBinding(name, value: FlowExpr.Loop, _)) if name == flow.output.name => value
     }
     lazy val scope = inputs ++ loop.toList.flatMap(l => carried(flow, l, raw.head.source))
     var previous = ""

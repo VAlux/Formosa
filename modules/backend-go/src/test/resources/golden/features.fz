@@ -1,0 +1,194 @@
+const Limit = 10
+const Label = "limit"
+
+enum Phase
+  Idle
+  Busy
+  Done
+
+struct Point
+  x: int
+  y: int
+
+struct Track
+  name: string
+  points: list<Point>
+  scale: double
+  total: long
+  pair: [long: 2]
+
+block addLong(a: long, b: long) -> long
+  Add ${a} and ${b}.
+
+  test literals stay as written
+    expect addLong(1, 2) == 3
+    expect addLong(a=5000000000, b=-1) == 4999999999
+    var total = addLong(1, 1)
+    total := addLong(total, 3)
+    expect total == 5
+    expect total > 4
+
+block scaleBy(value: double, factor: float) -> double
+  Multiply ${value} by ${factor}.
+
+  test wider literals
+    expect scaleBy(2, 1.5) == 3
+    expect scaleBy(1.5, 2) == 1 + 2
+
+block moved(point: Point, by: int) -> Point
+  Move ${point.x} by ${by}.
+
+  test structs
+    start = {x: 1, y: 2}
+    expect moved(start, 1) == {x: 2, y: 2}
+    expect moved({start with y: 5}, 1).x == 2
+    expect moved({x: 0, y: 0}, 2) != {start with x: 7}
+
+block widest(names: list<string>, sizes: [long: 2]) -> list<long>
+  Return the sizes of ${names} and ${sizes}.
+
+  test lists
+    expect widest(["a"], [5000000000, 6000000000]) == [1, 2]
+    expect widest([], [5000000000, 6000000000]) == list<long>[]
+    expect widest(["a", "b"], [5000000000, 6000000000])[0] == 1
+    if true:
+      _ = widest([], [5000000000, 6000000000])
+
+flow phaseName(phase: Phase) -> name: string
+  name =
+    phase match
+      case Idle: "idle"
+      case Busy: "busy"
+      case Done: "done"
+
+  test names
+    expect phaseName(Phase.Idle) == "idle"
+    now = Phase.Done
+    expect now == Phase.Done and now in {Busy, Done}
+
+flow classify(n: long, d: double, s: string, b: bool) -> code: int
+  byLong =
+    n match
+      case 0: 1
+      case 5000000000: 2
+      default: 3
+  byDouble =
+    d match
+      case 1: 10
+      case 2.5: 20
+      default: 30
+  byText =
+    s match
+      case "a": 100
+      default: 200
+  byFlag =
+    b match
+      case true: 1000
+      default: 2000
+  code = byLong + byDouble + byText + byFlag
+
+  test widths
+    expect classify(0, 1, "a", true) == 1111
+    expect classify(7, 2.5, "b", false) == 2223
+
+flow literals(l: long, f: float, d: double, flag: bool) -> total: double
+  a = l + 1
+  b = 2 * (l - (3 + 4))
+  c = f * 1.5 + (if flag then 1 else 2.5)
+  same = a == 0 or b > 1 and not (c < 0)
+  total = if same and d >= 1 then d * 2 else -(1 + 2)
+
+flow points(track: Track, extra: Point) -> out: Track
+  first = track.points[0]
+  next = {first with x: first.x + track.pair.length, y: -1}
+  list = track.points + [next, extra, {x: 1, y: 2}]
+  grown = {track with points: list, scale: 1, total: 2}
+  out = {grown with name: f"{track.name} {next.x} {track.scale} {track.total} {{ok}}", pair: [1, track.total]}
+
+  test values
+    start = {name: "a", points: [{x: 1, y: 2}], scale: 2, total: 3, pair: [4, 5]}
+    done = points(start, {x: 0, y: 0})
+    expect done.points.length == 4
+    expect done.pair == [1, 3]
+    expect done.name == "a 3 2 3 {ok}"
+    expect done.points.take(1) == [{x: 1, y: 2}]
+
+flow lists(xs: list<int>, pair: [int: 2]) -> out: list<long>
+  doubled = xs.map(x => x * 2).filter(x => x > Limit)
+  sum = doubled.fold(0, (total, x) => total + x)
+  names = doubled.map(x => f"{Label} {x}")
+  nested = [[1, 2], [3, 4]]
+  rest = names.drop(1).length + pair[1] + nested[1][0] + pair.length
+  out = if sum > rest then [1, 2] + xs.map(x => 3) else list<long>[] + [4]
+
+  test lists
+    expect lists([], [1, 2]) == [4]
+    expect lists([6, 7, 8], [1, 2]) == [1, 2, 3, 3, 3]
+    var seen = [0]
+    for x in list<int>[1, 2]:
+      seen := [x]
+    expect seen == [2]
+
+flow search(n: int, wide: long) -> found: long
+  found =
+    loop (i = 0, j = i + 1, acc = wide):
+      step = j * 2
+      if i >= n then
+        yield acc
+      else
+        do:
+          if step > 5:
+            ignored = step
+          next = i + 1
+          recur(next, step, acc + 1)
+
+flow counting(n: int, limit: long) -> total: long
+  var total = 0
+  var i = 0
+  while i < n and total != limit:
+    if i % 2 == 0:
+      total := total + 2
+    else if i > 100:
+      total := 0
+    else:
+      total := total + 1
+    i := i + 1
+  for step in 0..limit:
+    total := total + step
+  for _ in 0..n:
+    total := total + 1
+  for item in [1, 2, 3]:
+    if item > n:
+      total := total + limit
+
+  test counts
+    expect counting(3, 2) == 7
+    var got = counting(0, 0)
+    got := got + 1
+    while got < 5:
+      got := got + 1
+    expect got == 5
+
+flow shadow(x: int) -> x: int
+  y = x
+  y = f"{y}"
+  z = y + "!"
+  x = if z == "1!" then 1 else 2
+
+flow deep(p: Point, wide: long) -> r: long
+  r =
+    do:
+      sum = addLong(wide, 1)
+      q = moved({x: 1, y: 2}, by=3)
+      yield if q.x > p.x then addLong(sum, sum) else (if p.y == 0 then sum else 7)
+
+flow Main(n: int, name: string) -> unit
+  total = counting(n, 3)
+  n match
+    case 0: say("zero")
+    default: say(f"{name} {total}")
+  say(phaseName(if n > 1 then Phase.Busy else Phase.Idle))
+
+effect say(text: string) -> unit
+  @effects log.write
+  Print ${text}.

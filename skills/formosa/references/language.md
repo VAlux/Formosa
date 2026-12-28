@@ -185,8 +185,13 @@ pass are stored even if others fail, so submit only the failures again.
 
 - Bind with `name = expression`. Assign the output label explicitly. A flow returning a bare type uses
   its own name as the implicit output label. Prefer a separate label. There is no top-level `return` or `yield`.
-- Call earlier helper flows, blocks or imported functions. Flow bodies cannot call `Main`. Direct recursion
-  needs a [termination measure](verification.md). Avoid forward or mutually recursive flow calls.
+- The type of a binding comes from its value. Write `name: type = expression` or `var name: type = expression` where the value
+  alone doesn't show it, such as `names: list<string> = []`. A struct value that fits several structs needs a written type,
+  as in `corner: Point = {x: 0, y: 0}`. This also works in tests, `do:` and `loop (i: long = 0)`.
+- Call helper flows, blocks or imported functions in any order, including flows declared later. Pass exactly one argument for
+  each input. Flow bodies cannot call `Main`. Direct recursion needs a [termination measure](verification.md), and flows can't
+  call each other in a cycle.
+- `parse` checks every flow and test, even those that `Main` doesn't reach. Fix all reported lines before building.
 - Operators bind from tightest to loosest as unary `-`, then `* / %`, then `+ -`, then one comparison
   (`== != < <= > >=`), then `not`, `and`, `or`. Comparisons cannot be chained. Both sides must have the same type.
   A number literal takes the type of the other side. Convert other values with `intToLong` or `longToInt`.

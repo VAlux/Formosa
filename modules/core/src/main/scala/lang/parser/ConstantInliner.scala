@@ -42,23 +42,26 @@ private[parser] final class ConstantInliner(constants: Map[String, FlowLiteral])
     }
     inlined -> scope
 
-  private def statement(stmt: FlowStmt, bound: Bound): (FlowStmt, Bound) = stmt match
-    case FlowStmt.Let(FlowBinding(name, value)) =>
-      FlowStmt.Let(FlowBinding(name, expr(value, bound))) -> (bound + name)
-    case FlowStmt.Discard(value)              => FlowStmt.Discard(expr(value, bound)) -> bound
-    case FlowStmt.Assign(name, value, source) => FlowStmt.Assign(name, expr(value, bound), source) -> bound
-    case FlowStmt.Branch(names, cond, yes, no) =>
-      FlowStmt.Branch(names, expr(cond, bound), block(yes, bound), block(no, bound)) -> bound
-    case FlowStmt.Repeat(names, cond, body) =>
-      FlowStmt.Repeat(names, expr(cond, bound), block(body, bound)) -> bound
-    case loop: FlowStmt.For =>
-      loop.copy(over = loop.over.map(expr(_, bound)), body = block(loop.body, bound + loop.name)) -> bound
+  private def statement(stmt: FlowStmt, bound: Bound): (FlowStmt, Bound) =
+    given NodeInfo = stmt.info
+    stmt match
+      case FlowStmt.Let(FlowBinding(name, value, tpe)) =>
+        FlowStmt.Let(FlowBinding(name, expr(value, bound), tpe)) -> (bound + name)
+      case FlowStmt.Discard(value)              => FlowStmt.Discard(expr(value, bound)) -> bound
+      case FlowStmt.Assign(name, value, source) => FlowStmt.Assign(name, expr(value, bound), source) -> bound
+      case FlowStmt.Branch(names, cond, yes, no) =>
+        FlowStmt.Branch(names, expr(cond, bound), block(yes, bound), block(no, bound)) -> bound
+      case FlowStmt.Repeat(names, cond, body) =>
+        FlowStmt.Repeat(names, expr(cond, bound), block(body, bound)) -> bound
+      case loop: FlowStmt.For =>
+        loop.copy(over = loop.over.map(expr(_, bound)), body = block(loop.body, bound + loop.name)) -> bound
 
   private def block(value: FlowBlock, bound: Bound): FlowBlock =
     val (stmts, scope) = statements(value.statements, bound)
     FlowBlock(stmts, value.values.map(expr(_, scope)))
 
   private def expr(value: FlowExpr, bound: Bound): FlowExpr =
+    given NodeInfo = value.info
     def in(e: FlowExpr): FlowExpr = expr(e, bound)
     def fields(values: List[(String, FlowExpr)]) = values.map((name, e) => name -> in(e))
     value match
@@ -79,11 +82,11 @@ private[parser] final class ConstantInliner(constants: Map[String, FlowLiteral])
       case Recur(args)                         => Recur(args.map(in))
       case IfThenElse(cond, yes, no)           => IfThenElse(in(cond), in(yes), in(no))
       case Match(target, arms, fallback, unit) =>
-        Match(in(target), arms.map(a => MatchArm(a.pattern, in(a.body))), fallback.map(in), unit)
+        Match(in(target), arms.map(a => MatchArm(a.pattern, in(a.body))(using a.info)), fallback.map(in), unit)
       case Do(region) =>
         val (stmts, scope) = statements(region.statements, bound)
         Do(FlowRegion(stmts, expr(region.result, scope)))
       case Loop(bindings, body) =>
         val (stmts, scope) = statements(body.statements, bound ++ bindings.map(_.name))
-        val initial = bindings.map(b => LoopBinding(b.name, in(b.initialValue)))
+        val initial = bindings.map(b => b.copy(initialValue = in(b.initialValue)))
         Loop(initial, LoopBody(stmts, expr(body.result, scope)))

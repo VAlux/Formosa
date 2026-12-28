@@ -176,6 +176,17 @@ class FlowVerificationSuite extends munit.FunSuite:
     assertEquals(report.assumedBlocks, List("copy"))
     assertEquals(report.flows.map(_.name), List("Main"))
 
+  test("a contract can depend on a flow that is declared later"):
+    val src =
+      """flow Main(n: int) -> r: int
+        |  @ensures result == n + 1
+        |  r = inc(n)
+        |flow inc(x: int) -> y: int
+        |  @ensures result == x + 1
+        |  y = x + 1""".stripMargin
+    assertEquals(unwrap(verify(src)).flows.map(_.name).toSet, Set("inc", "Main"))
+    assert(failure(src.replace("y = x + 1", "y = x + 2")).contains("inc"))
+
   test("focus verifies dependencies first, with fresh results for nested and repeated calls"):
     val src =
       """block inc(x: int) -> int

@@ -2,9 +2,10 @@ package lang.parser
 
 import lang.*
 import lang.model.*
-import lang.model.flow.{Flow, OrderedFlow}
-import lang.model.flow.Flow.StructDef
+import lang.model.flow.{Flow, FlowLiteral, OrderedFlow}
+import lang.model.flow.Flow.{CallableTest, StructDef}
 import lang.source.SourceTemplateEngine
+import lang.types.{Signature, TypeChecker, TypeTable}
 import lang.verification.{Contract, ContractTypeChecker, FlowContracts}
 
 import scala.collection.mutable.ListBuffer
@@ -42,6 +43,9 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
   private val diagnostics = ListBuffer.empty[Diagnostic]
 
+  /** Flows with an error in their body or tests. Later phases skip them. */
+  private val broken = scala.collection.mutable.Set.empty[String]
+
   private val constantValues = constants.map(c => c.name -> c.value).toMap
   private val inliner = ConstantInliner(constantValues)
   private val blocks = raw.blocks.map { block =>
@@ -77,6 +81,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
   def build(): Result[ProgramDef] =
     validateConstants()
     validateStructFieldTypes()
+    // Later phases follow struct fields, which has no end in a cycle.
+    if reportStructCycles() then return Result.fromDiagnostics(diagnostics.toList, ProgramDef(blocks = Nil))
 
     val supportedDerives = derives.flatMap(d => DeriveFormat.byToken(d.format).map(d -> _))
     reportUnsupportedDerives()
@@ -98,7 +104,6 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
     val blockMap = blocksWithEffects.map(b => b.name -> b).toMap
     val builtinMap = builtins.map(b => b.name -> b).toMap
-    val generatedMap = generatedCallables.map(g => g.name -> g).toMap
 
     def containsEnum(t: FormosaType, seen: Set[String] = Set.empty): Boolean = resolve(t) match
       case _: FormosaType.Finite => true
@@ -121,13 +126,12 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       if (f.output :: f.inputs).exists(p => containsEnum(p.tpe)) then
         add("Main cannot use enum inputs or outputs", flowSource(f.name))
     }
-    val signatures = (external ++ rawFlows.map(f => f.name -> (f.inputs, f.output))).toMap
-    val resolver = new EnumResolver(domains, allStructMap, signatures)
-    val flows = lowerRawFlows(allStructMap, resolver)
-    validateFlowExprs(flows, blockMap, builtinMap, generatedMap)
+    val signatures = external ++ rawFlows.map(f => f.name -> (f.inputs, f.output))
+    val table = TypeTable(domains, allStructMap, signatures.toMap.view.mapValues(Signature(_, _)).toMap)
+    val flows = lowerRawFlows(table)
     val flowsWithEffects = inferFlowEffects(flows, blockMap, builtinMap)
 
-    val checkedBlocks = checkBlockTests(blocksWithEffects, allStructMap, resolver)
+    val checkedBlocks = checkBlockTests(blocksWithEffects, table)
     validateFlowTests(flowsWithEffects)
 
     val orderedFlows = normalizeFlows(flowsWithEffects)
@@ -155,16 +159,30 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     }
 
   private def validateStructFieldTypes(): Unit =
-    structs.foldLeft(Set.empty[String]) { (knownSoFar, structDef) =>
+    val names = structs.map(_.name).toSet
+    structs.foreach { structDef =>
       structDef.fields.foreach { field =>
-        if !FormosaType.isKnownType(field.tpe, knownSoFar) then
+        if !FormosaType.isKnownType(field.tpe, names) then
           add(
             s"Unknown type '${field.tpe}' in struct '${structDef.name}.${field.name}'",
             structSource(structDef.name)
           )
       }
-      knownSoFar + structDef.name
     }
+
+  private def reportStructCycles(): Boolean =
+    val fields = structs.map(s => s.name -> s.fields.flatMap(f => namedType(f.tpe))).toMap
+    val cycles = DeclarationOrder(structs.map(_.name), fields).cycles
+    cycles.foreach { cycle =>
+      add(s"Struct '${cycle.head}' contains itself: ${cycle.mkString(" -> ")}", structSource(cycle.head))
+    }
+    cycles.nonEmpty
+
+  private def namedType(tpe: FormosaType): Option[String] = tpe match
+    case FormosaType.Named(id)         => Some(id)
+    case FormosaType.Array(element, _) => namedType(element)
+    case FormosaType.ListOf(element)   => namedType(element)
+    case _                             => None
 
   private def reportUnsupportedDerives(): Unit =
     derives.foreach { derive =>
@@ -346,19 +364,25 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       case _ => ()
     }
 
-  private def lowerRawFlows(structMap: Map[String, StructDef], resolver: EnumResolver): List[Flow] =
+  /** Checks each flow. A flow with errors stays in the result, so that its callers get none because of it. */
+  private def lowerRawFlows(table: TypeTable): List[Flow] =
+    val placement = FlowSemanticChecker(flowSource)
     rawFlows.flatMap { rawFlow =>
       try
-        val flow = resolver(inliner(FlowParser.toFlowSource(rawFlow)))
-        val contract = FlowContracts.check(
-          flow,
-          rawFlow.clauses,
-          structMap,
-          domains,
-          rawFlow.outputLabel,
-          constantValues
-        )
-        Some(flow.copy(contract = contract))
+        val lowered = inliner(FlowParser.toFlowSource(rawFlow))
+        val misplaced = placement.check(lowered)
+        val (body, errors) = TypeChecker(table, lowered.name, mayCallItself(rawFlow)).flow(lowered)
+        val tests = body.tests.map(checkFlowTest(table, body, _))
+        diagnostics ++= misplaced
+        errors.foreach(e => add(e.message, e.source.orElse(flowSource(rawFlow.name))))
+        val flow = body.copy(tests = tests)
+        if errors.nonEmpty || misplaced.nonEmpty then
+          broken += flow.name
+          Some(flow)
+        else
+          val label = rawFlow.outputLabel
+          val contract = FlowContracts.check(flow, rawFlow.clauses, table.structs, domains, label, constantValues)
+          Some(flow.copy(contract = contract))
       catch
         case error: FlowTypeError =>
           add(error.message, error.source.orElse(flowSource(rawFlow.name)))
@@ -371,21 +395,22 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
           None
     }
 
-  private def validateFlowExprs(
-      flows: List[Flow],
-      blockMap: Map[String, BlockDef],
-      builtinMap: Map[String, BuiltinDef],
-      generatedMap: Map[String, GeneratedCallableDef]
-  ): Unit =
-    val symbols = blockMap.keySet ++ builtinMap.keySet ++ generatedMap.keySet
-    val checker = FlowSemanticChecker(symbols, flowSource)
-    flows.foldLeft(Set.empty[String]) { (visible, flow) =>
-      diagnostics ++= checker.check(flow, visible)
-      visible + flow.name
-    }
+  /** A termination measure without an invariant belongs to a recursive flow, not to a loop. */
+  private def mayCallItself(flow: RawFlow): Boolean =
+    val directives = flow.clauses.map(_.directive)
+    directives.contains("decreases") && !directives.contains("invariant") && !flow.name.equalsIgnoreCase("Main")
 
-  /** Walks `flows` in source order, inferring each flow's effects from the already-defined flows and the static
-    * block/builtin tables. Reports a diagnostic when `@effects` is declared but does not match inferred effects.
+  private def checkFlowTest(table: TypeTable, flow: Flow, test: CallableTest): CallableTest =
+    val (checked, errors) = TypeChecker(table, flow.name, inTest = true).test(test)
+    errors.foreach(e => add(e.message, e.source.orElse(testSource(flow.name, test, flowSource(flow.name)))))
+    if errors.nonEmpty then broken += flow.name
+    checked
+
+  private def testSource(owner: String, test: CallableTest, fallback: Option[SourceRef]): Option[SourceRef] =
+    sources.tests.get(owner -> test.name).orElse(fallback)
+
+  /** Infers the effects of each flow after the flows that it calls, and compares them with `@effects`. The result keeps
+    * the order of the source.
     */
   private def inferFlowEffects(
       flows: List[Flow],
@@ -395,7 +420,15 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     val blockEffects = blockMap.view.mapValues(_.effectiveEffects).toMap
     val builtinEffects = builtinMap.view.mapValues(_.effectiveEffects).toMap
 
-    flows
+    val byName = flows.map(f => f.name -> f).toMap
+    def callees(name: String): List[String] =
+      byName(name).statements.flatMap(CalleeCollector.collectStmtCallees).distinct.filter(_ != name)
+    val order = DeclarationOrder(flows.map(_.name), callees)
+    order.cycles.foreach { cycle =>
+      add(s"Flows can't call each other in a cycle: ${cycle.mkString(" -> ")}", flowSource(cycle.head))
+      broken ++= cycle
+    }
+    val enriched = order.names.map(byName)
       .foldLeft((List.empty[Flow], Map.empty[String, EffectSet])) { case ((acc, visible), flow) =>
         val inferencer = EffectInferencer(blockEffects, builtinEffects, visible)
         val inferred = flow.statements.foldLeft(EffectSet.empty)((es, st) => es ++ inferencer.inferStmt(st))
@@ -415,37 +448,40 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
         (acc :+ enriched, visible + (flow.name -> enriched.effectiveEffects))
       }
       ._1
+      .map(f => f.name -> f)
+      .toMap
+    flows.map(f => enriched(f.name))
 
-  /** Validates block tests and resolves the struct updates in them. */
-  private def checkBlockTests(
-      blocksWithEffects: List[BlockDef],
-      allStructMap: Map[String, StructDef],
-      resolver: EnumResolver
-  ): List[BlockDef] =
+  /** Validates block tests and checks their types. Literals stay as written, so block digests don't change. */
+  private def checkBlockTests(blocksWithEffects: List[BlockDef], table: TypeTable): List[BlockDef] =
     blocksWithEffects.map { block =>
       if block.tests.nonEmpty && block.effectiveEffects.nonEmpty then
         add(s"Block '${block.name}' is effectful and cannot define tests", blockSource(block.name))
-      if block.tests.nonEmpty && hasBytesInSignature(block, allStructMap) then
+      if block.tests.nonEmpty && hasBytesInSignature(block, table.structs) then
         add(s"Block '${block.name}' tests do not support 'bytes' in V1", blockSource(block.name))
       val tests = block.tests.map { test =>
-        val resolved =
-          try resolver.blockTest(test)
-          catch
-            case NonFatal(error) =>
-              add(error.getMessage, sources.tests.get(block.name -> test.name).orElse(blockSource(block.name)))
-              test
-        val callees = CalleeCollector.collectTestCallees(test)
-        val invalid = callees.filter(_ != block.name)
+        val source = testSource(block.name, test, blockSource(block.name))
+        val invalid = CalleeCollector.collectTestCallees(test).filter(_ != block.name)
         if invalid.nonEmpty then
           add(
             s"Block test '${test.name}' may only call the enclosing block '${block.name}', " +
               s"found: ${invalid.toList.sorted.mkString(", ")}",
-            sources.tests.get(block.name -> test.name).orElse(blockSource(block.name))
+            source
           )
-        resolved
+          test
+        else
+          val (checked, errors) = TypeChecker(table, block.name, inTest = true, widenLiterals = false).test(test)
+          errors.foreach(e => add(e.message, e.source.orElse(source)))
+          if errors.isEmpty && usesEnum(checked) then add("Enums are unsupported in generated block tests", source)
+          checked
       }
       block.copy(tests = tests)
     }
+
+  private def usesEnum(test: CallableTest): Boolean =
+    var found = false
+    TypeDependencies.visit(test) { case _: FlowLiteral.Variant => found = true }
+    found
 
   private def hasBytesInSignature(block: BlockDef, allStructMap: Map[String, StructDef]): Boolean =
     block.inputs.exists(p => FormosaType.containsBytes(p.tpe, allStructMap)) ||
@@ -470,7 +506,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     }
 
   private def normalizeFlows(flowsWithEffects: List[Flow]): List[OrderedFlow] =
-    flowsWithEffects.flatMap { flow =>
+    flowsWithEffects.filterNot(f => broken(f.name)).flatMap { flow =>
       FlowNormalizer.normalize(flow, flowSource(flow.name)).map(FlowNormalizer.readUnusedBindings) match
         case Right(orderedFlow) => Some(orderedFlow)
         case Left(report) =>
