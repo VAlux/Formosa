@@ -66,7 +66,9 @@ module.exports = grammar({
 
     _statement: $ => choice($._comment_line, $.assignment, $.while_statement, $.for_statement, $.if_statement,
       seq('expect', $._value), $._inline_value),
-    assignment: $ => seq(optional('var'), $.identifier, choice('=', ':='), $._value),
+    assignment: $ => seq(optional('var'), $.identifier,
+      choice(seq(optional($._type_annotation), '='), ':='), $._value),
+    _type_annotation: $ => seq(':', $._type),
     while_statement: $ => seq('while', $._expression, ':', $._suite),
     for_statement: $ => seq('for', field('name', $.identifier), 'in', $._expression,
       optional(seq('..', $._expression)), ':', $._suite),
@@ -101,7 +103,8 @@ module.exports = grammar({
     lambda: $ => seq(choice($.lambda_parameter, seq('(', list($.lambda_parameter), ')')), '=>', $._expression),
     lambda_parameter: $ => $.identifier,
     arguments: $ => seq('(', literalList($, choice($._expression, $.named_argument)), ')'),
-    named_argument: $ => seq($.identifier, '=', $._expression),
+    // Loop bindings use this rule too, and only they can have a type.
+    named_argument: $ => seq($.identifier, optional($._type_annotation), '=', $._expression),
     // Literal line breaks leave the enclosing statement's indentation stack untouched.
     _literal_break: $ => seq($._continuation, repeat(seq($.comment, $._continuation))),
     _continuation: _ => /\r?\n( *\r?\n)*  /,

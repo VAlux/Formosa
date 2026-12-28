@@ -383,6 +383,10 @@
           "named": true
         },
         {
+          "type": "array_type",
+          "named": true
+        },
+        {
           "type": "assignment",
           "named": true
         },
@@ -435,6 +439,10 @@
           "named": true
         },
         {
+          "type": "list_type",
+          "named": true
+        },
+        {
           "type": "loop_expression",
           "named": true
         },
@@ -451,7 +459,15 @@
           "named": true
         },
         {
+          "type": "named_type",
+          "named": true
+        },
+        {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "primitive_type",
           "named": true
         },
         {
@@ -2550,6 +2566,10 @@
           "named": true
         },
         {
+          "type": "array_type",
+          "named": true
+        },
+        {
           "type": "binary",
           "named": true
         },
@@ -2582,6 +2602,10 @@
           "named": true
         },
         {
+          "type": "list_type",
+          "named": true
+        },
+        {
           "type": "membership",
           "named": true
         },
@@ -2590,7 +2614,15 @@
           "named": true
         },
         {
+          "type": "named_type",
+          "named": true
+        },
+        {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "primitive_type",
           "named": true
         },
         {

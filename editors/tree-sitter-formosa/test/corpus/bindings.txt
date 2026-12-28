@@ -1,0 +1,65 @@
+==================
+Bindings with a type
+==================
+
+flow run(n: int) -> out: long
+  point: Point = {x: 1, y: 2}
+  names: list<string> = []
+  var total: long = 0
+  total := 5
+  out =
+    loop (i: long = 0, pair: [int: 2] = [1, 2]):
+      yield i
+
+---
+
+(source_file
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (identifier)
+      (primitive_type))
+    (assignment
+      (identifier)
+      (named_type
+        (identifier))
+      (record
+        (field_value
+          (identifier)
+          (number))
+        (field_value
+          (identifier)
+          (number))))
+    (assignment
+      (identifier)
+      (list_type
+        (primitive_type))
+      (array))
+    (assignment
+      (identifier)
+      (primitive_type)
+      (number))
+    (assignment
+      (identifier)
+      (number))
+    (assignment
+      (identifier)
+      (loop_expression
+        (arguments
+          (named_argument
+            (identifier)
+            (primitive_type)
+            (number))
+          (named_argument
+            (identifier)
+            (array_type
+              (primitive_type)
+              (number))
+            (array
+              (number)
+              (number))))
+        (identifier)))))
