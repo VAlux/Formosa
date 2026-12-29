@@ -1,0 +1,9 @@
+// Foundation HTML
+
+// Conversions between string and html. Templates escape strings, so most programs need neither of these for user text.
+
+builtin trustedHtml(text: string) -> result: html
+  Treats text as finished HTML without escaping it. Never pass text from a user.
+
+builtin htmlText(page: html) -> result: string
+  Returns the markup as text.

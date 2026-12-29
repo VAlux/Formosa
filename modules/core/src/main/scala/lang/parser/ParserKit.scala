@@ -171,6 +171,7 @@ private[lang] object ParserKit:
     case "bytes"  => FormosaType.Bytes
     case "bool"   => FormosaType.Bool
     case "unit"   => FormosaType.Unit
+    case "html"   => FormosaType.Html
     case other    => FormosaType.Named(other)
 
   def indentWidth(content: String): Int = content.takeWhile(_ == ' ').length

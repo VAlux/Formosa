@@ -293,7 +293,11 @@ final class TypeChecker(
         val types = typed.zip(parts).flatMap {
           case ((_, Kind.Known(t)), part) =>
             if !numeric(t) && t != Bool && t != FormosaType.String then
-              report(s"f\"...\" accepts numbers, bool and string in braces, found ${t.render}", part.info.source)
+              report(
+                s"f\"...\" accepts numbers, bool and string in braces, found ${t.render}" +
+                  hint(t, FormosaType.String),
+                part.info.source
+              )
             Some(t)
           case _ => None
         }

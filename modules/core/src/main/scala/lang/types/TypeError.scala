@@ -13,6 +13,9 @@ object TypeError:
   def hint(from: FormosaType, to: FormosaType): String =
     if Set(from, to) == Set(Int32, Int64) then ". Convert with intToLong or longToInt"
     else if to == FormosaType.String && numeric(from) then ". Put a number into text with f\"{value}\""
+    else if from == Html && to == FormosaType.String then ". Read the markup with htmlText"
+    else if from == FormosaType.String && to == Html then
+      ". Put text into an asset template, or mark finished markup with trustedHtml"
     else if from == ListOf(to) || to == ListOf(from) then ". Put a single item in brackets to join it to a list"
     else
       (from, to) match

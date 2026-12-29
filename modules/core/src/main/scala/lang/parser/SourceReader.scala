@@ -116,7 +116,7 @@ private[parser] final class SourceReader(src: String, path: String):
         constants += ConstantDef(name, value, source(start))
       case "enum" =>
         val name = enumIdentifier(rest)
-        if FormosaType.scalarTypes.exists(_.render == name) || name == "bytes" then
+        if FormosaType.builtinNames(name) then
           sys.error(s"Enum '$name' conflicts with a builtin type")
         sources = sources.copy(enums = sources.enums.updated(name, source(start)))
         val variants = scala.collection.mutable.LinkedHashSet.empty[String]
@@ -129,6 +129,7 @@ private[parser] final class SourceReader(src: String, path: String):
         enums += FormosaType.Finite(name, variants.toVector)
       case "struct" =>
         val name = checked(parse(rest, structName(using _)), "struct name")
+        if FormosaType.builtinNames(name) then sys.error(s"Struct '$name' conflicts with a builtin type")
         sources = sources.copy(structs = sources.structs.updated(name, source(start)))
         readStruct(name)
       case "block" | "effect" =>

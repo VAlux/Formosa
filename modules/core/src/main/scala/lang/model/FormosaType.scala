@@ -18,6 +18,9 @@ enum FormosaType(name: String) derives CanEqual:
   case Bytes extends FormosaType("bytes")
   case Bool extends FormosaType("bool")
   case Unit extends FormosaType("unit")
+
+  /** Finished markup. Only templates and `trustedHtml` create it, so it never holds unescaped user text by accident. */
+  case Html extends FormosaType("html")
   case Finite(id: String, variants: Vector[String]) extends FormosaType(id)
   case Named(name: String) extends FormosaType(name)
   case Array(elementType: FormosaType, size: Int) extends FormosaType(s"[${elementType.render}: $size]")
@@ -31,10 +34,13 @@ object FormosaType:
   /** Builtin scalar types that can pass directly through CLI parsing and Go signatures. */
   val scalarTypes: Set[FormosaType] = Set(Int32, Int64, Float32, Float64, String, Bool, Unit)
 
+  /** Names that a declaration can't take. */
+  val builtinNames: Set[String] = (scalarTypes + Bytes + Html).map(_.render)
+
   /** Returns true when a type tree only references builtin scalars or named types known in the current program. */
   @tailrec
   def isKnownType(tpe: FormosaType, knownNamedTypes: Set[String]): Boolean = tpe match
-    case Bytes | _: Finite        => true
+    case Bytes | Html | _: Finite => true
     case Named(name)              => knownNamedTypes.contains(name)
     case Array(elementType, size) => size >= 0 && isKnownType(elementType, knownNamedTypes)
     case ListOf(elementType)      => elementType != Unit && isKnownType(elementType, knownNamedTypes)
@@ -52,6 +58,14 @@ object FormosaType:
     case Named(name) if !visited.contains(name) =>
       structMap.get(name).exists(_.fields.exists(field => containsBytes(field.tpe, structMap, visited + name)))
     case _ => false
+
+  /** Returns true when a value of this type holds `html` at any depth. */
+  def containsHtml(tpe: FormosaType, structMap: Map[String, StructDef]): Boolean = tpe match
+    case Html                  => true
+    case Array(elementType, _) => containsHtml(elementType, structMap)
+    case ListOf(elementType)   => containsHtml(elementType, structMap)
+    case Named(name)           => structMap.get(name).exists(_.fields.exists(f => containsHtml(f.tpe, structMap)))
+    case _                     => false
 
   /** Returns true when a value of this type holds a list at any depth. */
   def containsList(tpe: FormosaType, structMap: Map[String, StructDef]): Boolean = tpe match

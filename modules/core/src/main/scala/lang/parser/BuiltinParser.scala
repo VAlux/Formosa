@@ -5,7 +5,7 @@ import lang.model.{EffectSet, FormosaType, Port}
 private[parser] object BuiltinParser:
   // These signatures are part of the runtime contract. A matching name alone cannot establish purity.
   private val primitives =
-    import FormosaType.{Bool, Float32, Int32, Int64, ListOf, String as Text}
+    import FormosaType.{Bool, Float32, Html, Int32, Int64, ListOf, String as Text}
     Map(
       "widenInt"       -> (List(Int32), Int64),
       "narrowLong"     -> (List(Int64), Int32),
@@ -16,7 +16,9 @@ private[parser] object BuiltinParser:
       "stringLines"    -> (List(Text), ListOf(Text)),
       "lowercase"      -> (List(Text), Text),
       "characters"     -> (List(Text), ListOf(Text)),
-      "decimalValue"   -> (List(Text), Float32)
+      "decimalValue"   -> (List(Text), Float32),
+      "trustedHtml"    -> (List(Text), Html),
+      "htmlText"       -> (List(Html), Text)
     )
 
   def purePrimitive(name: String): Boolean = primitives.contains(name)

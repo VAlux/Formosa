@@ -1,3 +1,5 @@
+@import std/foundation/html.fz
+
 // Runtime HTTP
 
 // Host-backed HTTP server capabilities.
@@ -45,9 +47,9 @@ flow httpSendText(conn: int, status: int, body: string) -> unit
   @effects http.write
   httpSend(conn, status, "text/plain; charset=utf-8", body)
 
-flow httpSendHtml(conn: int, status: int, body: string) -> unit
+flow httpSendHtml(conn: int, status: int, page: html) -> unit
   @effects http.write
-  httpSend(conn, status, "text/html; charset=utf-8", body)
+  httpSend(conn, status, "text/html; charset=utf-8", htmlText(page))
 
 flow httpSendJson(conn: int, status: int, body: string) -> unit
   @effects http.write

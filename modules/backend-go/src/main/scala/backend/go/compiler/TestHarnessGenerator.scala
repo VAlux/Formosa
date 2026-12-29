@@ -104,7 +104,7 @@ object TestHarnessGenerator:
       val separated = items.zipWithIndex.flatMap((item, i) => if i == 0 then item else quoteGoString(", ") :: item)
       quoteGoString(open) :: separated ::: List(quoteGoString(close))
     tpe match
-      case FormosaType.String => List(s"""fmt.Sprintf("%q", $src)""")
+      case FormosaType.String | FormosaType.Html => List(s"""fmt.Sprintf("%q", $src)""")
       case domain: FormosaType.Finite =>
         val cases = domain.variants.map { name =>
           s"case ${_root_.backend.go.FormosaGoTypeMapping.variantName(domain, name)}: return ${quoteGoString(s"${domain.id}.$name")}"

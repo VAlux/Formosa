@@ -102,6 +102,9 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     rawFlows.filter(_.name.equalsIgnoreCase("Main")).foreach { f =>
       if (f.output :: f.inputs).exists(p => containsEnum(p.tpe)) then
         add("Main cannot use enum inputs or outputs", flowSource(f.name))
+      f.inputs.filter(p => FormosaType.containsHtml(p.tpe, allStructMap)).foreach { p =>
+        add(s"Main can't take html, because '${p.name}' comes from outside the program. Use string", flowSource(f.name))
+      }
     }
     val signatures = external ++ rawFlows.map(f => f.name -> (f.inputs, f.output))
     val table = TypeTable(domains, allStructMap, signatures.toMap.view.mapValues(Signature(_, _)).toMap)
@@ -216,6 +219,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       add(s"${deriveLabel(format)} target '${derive.targetType}' must be a known struct", deriveSource(derive))
       Nil
     else
+      if FormosaType.containsHtml(FormosaType.Named(derive.targetType), structMap) then
+        add(s"${deriveLabel(format)} doesn't support html in '${derive.targetType}'. Use string", deriveSource(derive))
       val resultName = format.resultTypeName(derive.targetType)
       GeneratedCallableDef.DerivedEncoder(derive.encoderName, derive.targetType, format) ::
         derive.decoderName.toList.map(name =>

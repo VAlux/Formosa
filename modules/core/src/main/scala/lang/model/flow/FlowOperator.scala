@@ -27,14 +27,15 @@ enum FlowOperator(val token: String) derives CanEqual:
     val accepted = this match
       case Add     => numeric || operand == FormosaType.String || operand.isInstanceOf[ListOf]
       case Mod     => integer
-      case Eq | Ne => numeric || operand == Bool || operand == FormosaType.String || operand.isInstanceOf[FormosaType.Finite]
+      case Eq | Ne => numeric || operand == Bool || operand == FormosaType.String || operand == FormosaType.Html ||
+        operand.isInstanceOf[FormosaType.Finite]
       case _       => numeric
     if accepted then Right(if arithmetic then operand else Bool)
     else
       val supported = this match
         case Mod           => "int and long"
         case Add           => "numbers, string and lists"
-        case _ if equality => "numbers, bool, string and enums"
+        case _ if equality => "numbers, bool, string, html and enums"
         case _             => "numbers"
       Left(s"Operator '$token' supports $supported, found ${operand.render}")
 

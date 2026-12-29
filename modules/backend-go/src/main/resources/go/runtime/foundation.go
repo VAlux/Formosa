@@ -54,3 +54,11 @@ func decimalValue(text string) float32 {
   }
   return float32(value)
 }
+
+func trustedHtml(text string) string {
+  return text
+}
+
+func htmlText(page string) string {
+  return page
+}

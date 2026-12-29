@@ -90,7 +90,7 @@ object FormosaGoTypeMapping:
     case FormosaType.Int64            => "int64"
     case FormosaType.Float32          => "float32"
     case FormosaType.Float64          => "float64"
-    case FormosaType.String           => "string"
+    case FormosaType.String | FormosaType.Html => "string"
     case FormosaType.Bytes            => "[]byte"
     case FormosaType.Bool             => "bool"
     case FormosaType.Unit             => ""
@@ -126,6 +126,7 @@ object FormosaGoTypeMapping:
     case FormosaType.Bytes            => "bytes"
     case FormosaType.Bool             => "bool"
     case FormosaType.Unit             => "unit"
+    case FormosaType.Html             => "html"
     case d: FormosaType.Finite => enumName(d)
     case FormosaType.Named(name)      => sanitizeName(name)
     case FormosaType.Array(elem, len) => s"a_${sanitizeTypeToken(elem)}_$len"
