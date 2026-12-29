@@ -1,6 +1,7 @@
 body	BMR	11afd240839c8313
 body	Main	02ebdd0fe2ba7623
 body	Main	18a3060000c31f55
+body	Main	1aa90ca2de8a7083
 body	Main	3b536a30101ba7bd
 body	Main	572453cb9bdbaaf5
 body	Main	66d76404b2bac8b6
@@ -11,7 +12,6 @@ body	Main	98be29eb67336b7e
 body	Main	9ffe19445c425815
 body	Main	ab7525d34d4fd294
 body	Main	aff85f91eea97759
-body	Main	b73f1fcf668a5298
 body	Main	bd53ad811f2b163a
 body	Main	d2f521492e913390
 body	Main	f8b9b92762943bcc
@@ -20,6 +20,7 @@ body	TDEE	6b375dce92d3b65c
 body	abs	0365c29237bc21bd
 body	addLong	73fceff2fcf3f7dd
 body	addMatch	9c7097e082258c4f
+body	addTask	c09e1e34339e478f
 body	advance	3bbff1b5061b7cc6
 body	aim	68a03d1985fa3b61
 body	applyNumber	305a08e16b04070f
@@ -35,6 +36,7 @@ body	bounceY	7e5ad96398e99c71
 body	canTransition	0227d24d15df081d
 body	cell	0458d0dc22010285
 body	centered	14c7fa9e156fade2
+body	change	a0e07c7e960d8ee9
 body	chooseScore	2b0084d818d54222
 body	clamp	4f8a24e1ea0725d6
 body	clamp	e1ef11987ffac8e9
@@ -58,6 +60,7 @@ body	courtRow	0c7976b7c14986d7
 body	decodeStatus	b7801ee61c9fbe09
 body	deep	42ba507f4fa7fcf3
 body	deflect	65313c9dfc9cca6e
+body	deleteTask	71df14aa00cae7fe
 body	digitPixel	b549e4f9b314b76a
 body	dots	b29b841f36b4342d
 body	driveStep	b86760514bb29452
@@ -69,16 +72,17 @@ body	filledDots	6c6e153820bd9181
 body	filterFlightsJson	d35a9323a53027e9
 body	finishPhase	b5da92b194d4bd1c
 body	finishedMatches	1d45ae27304ac09c
+body	firstTasks	b9b1fb6c37b6e0a3
 body	fits	9cbc9a5ecf839678
 body	flightControlConfig	19d4ffeb48add833
 body	flownY	eb6bf742693e2edb
 body	foldPath	c314122588f85468
+body	formValue	04c7a3f2106a7a84
 body	fsExists	893dd40039ef2580
 body	fsIsDir	b13bf4b085d6cff8
 body	fsIsFile	8f5223319227f7c8
 body	fullFrame	671013cb729f35c0
 body	getRouteId	8cf1488bd83bc0d7
-body	getRouteId	f09521d10ddfbaf0
 body	glyph	10e22d5bda8dfd93
 body	glyph	b8a0a069271a4ea4
 body	glyphRow	8789de27f76209ed
@@ -87,12 +91,13 @@ body	hasPermission	526568ee52851597
 body	header	e97c792c7aedc479
 body	healthJson	f1d8475746899022
 body	hints	146503898fed6ed5
-body	httpSendHtml	805f14a52e8c6206
+body	httpSendHtml	3eb0fe37cba72699
 body	httpSendJson	65f2dc8a5fec54d3
 body	httpSendText	23cbacda57f7dc6c
 body	initGame	844a882c4e5cec65
 body	intToLong	809c22aa31b9c132
 body	intToString	7573b52dcdec3871
+body	join	1e3c5ede0edb1890
 body	joinThree	618dd29cbe33c1d8
 body	keyHint	0d7e71378bef0e9a
 body	leader	b2080dbe6eb6e10e
@@ -150,7 +155,6 @@ body	points	2e12d37483bd9cfc
 body	press	a11aafa9de22f4f7
 body	pressKey	9d79a43a6c27e1a4
 body	printBanner	4f329d63deb4f8b9
-body	printBanner	a46571276170baef
 body	quicken	dcce39f8fe39c25f
 body	rallyCall	a83f8aacd5e1add0
 body	readByte	bf356cd83b240467
@@ -158,25 +162,23 @@ body	record	39b6af6a86c359a0
 body	recordText	b5f6625be213ccee
 body	render	041077e67d077ba4
 body	render	1484621d84f25a8e
-body	renderAppHtml	a8b998fcec94a40a
 body	renderGame	7b84363aae43c78e
+body	renderTask	9a8b46ccef31d512
+body	renderTodo	7c853cb7f58ecaf9
 body	repeatString	311722b3324a67ad
-body	responseBody	7e8b22e3b328cd54
+body	responseBody	5f9f9ee992301fb8
 body	responseBody	9237aa8a3791d7fe
-body	responseBody	a1eda49bea650f90
-body	responseContentType	6b37308bacade5bf
 body	responseContentType	9aff2b99adc2db35
 body	responseContentType	ebdeb7f86fb89562
 body	responseForRequest	544506466d54528f
 body	responseStatus	2e23aa5af7444f42
-body	responseStatus	9588a1b68d00264d
+body	responseStatus	66e4c0f06832618e
 body	responseStatus	ddb1b277776fa638
 body	resultText	c7038e5fc2e8f0ce
 body	returned	382e614f5df850d4
 body	rivalMove	a06e51b0bfaeb294
 body	routeId	415faaa6d131a677
 body	routeId	5dad0acbd99ebc21
-body	routeId	f4a43a8b327c564d
 body	rows	bedc3b60a4b542f2
 body	runFullScreen	cba3da3d31ad9cd5
 body	runFullScreen	ea056e42cd67e14d
@@ -201,6 +203,7 @@ body	steer	dcf81350dcf31a3d
 body	tick	377ffc008edb7b6c
 body	tick	c78320680371e800
 body	todayLine	1a0a73e093d35d4d
+body	toggleTask	d81a9763ad5dd1b1
 body	touches	7c822f656b193010
 body	transitionDecisionJson	54eae987f6dc9481
 body	trimString	6e6cfd5259ddf3a1
@@ -213,6 +216,7 @@ raw	BMR	22718a5e81296f48
 raw	Main	110ee47f8bfd33e4
 raw	Main	1a086be651091631
 raw	Main	24d39866f6b26a21
+raw	Main	47cbfddb8f16f6db
 raw	Main	4ab081765f51ebf4
 raw	Main	507b1d96360208b6
 raw	Main	599a6f1b94a4b9fa
@@ -226,11 +230,11 @@ raw	Main	df949383dbdf0de0
 raw	Main	f13a145db4a181e6
 raw	Main	f58392c0a9d3155b
 raw	Main	f85f879e29c68a75
-raw	Main	fd18af8c9029d799
 raw	TDEE	f33716ea34e9264f
 raw	abs	eebd13b1f4435410
 raw	addLong	a749a217093ef956
 raw	addMatch	6bb9232ea02c8fe1
+raw	addTask	17a0c69db8c7fba9
 raw	advance	54687e3443932f49
 raw	aim	9e1bbd87deb0af24
 raw	applyNumber	cd178b104a61037a
@@ -246,6 +250,7 @@ raw	bounceY	4bbec4f9349f8a2b
 raw	canTransition	47049ca89df38a97
 raw	cell	a5b38f33a1dcbc11
 raw	centered	56bd89d6d706c79a
+raw	change	b5b9f5d740f8cf7e
 raw	chooseScore	aeffcabadb5bf6f3
 raw	clamp	3516dc9d53785959
 raw	clamp	86c5a2d2ebc1e96e
@@ -269,6 +274,7 @@ raw	courtRow	8809df20f3a6c9a7
 raw	decodeStatus	3343400b3dad35d4
 raw	deep	83814d19187d0c46
 raw	deflect	f8a245d360e12b10
+raw	deleteTask	c7157ce903748276
 raw	digitPixel	47ba45cf4eb4c45a
 raw	dots	fbfd2093eea89801
 raw	driveStep	e0513149f3c0ccce
@@ -280,15 +286,16 @@ raw	filledDots	aa37457f66fbbdc7
 raw	filterFlightsJson	edd969b0e75c00f6
 raw	finishPhase	a01d5e82cf828a0e
 raw	finishedMatches	11c1818c703f0c45
+raw	firstTasks	054b479b172715e6
 raw	fits	9fafdcb86db274d7
 raw	flightControlConfig	af9853107efe5980
 raw	flownY	bb803bcf85de2e83
 raw	foldPath	238183b47ee98414
+raw	formValue	11e2d29bc4a74260
 raw	fsExists	6bbc45c6948e03a5
 raw	fsIsDir	b04594e7ba767ec6
 raw	fsIsFile	1d2530752c9a1097
 raw	fullFrame	d03fff584f0f7490
-raw	getRouteId	1380897dae12eb67
 raw	getRouteId	4966447d6cd5d163
 raw	glyph	8b8dcea5d2268631
 raw	glyph	93f095889ec63d32
@@ -298,12 +305,13 @@ raw	hasPermission	1528f00a0cadda33
 raw	header	565be8f1ac22f16f
 raw	healthJson	b16b78474ef23703
 raw	hints	90455ac468c10ce2
-raw	httpSendHtml	c2e0e76e5f9caef7
+raw	httpSendHtml	e7466a5906fa6edb
 raw	httpSendJson	59f5cec098672c75
 raw	httpSendText	a40a76cc83995f20
 raw	initGame	ada62b4655a748bc
 raw	intToLong	6f76b003bb10d9e1
 raw	intToString	d7bb38db1c7d1383
+raw	join	a237dc49b754f3cf
 raw	joinThree	050e48554f78f6f9
 raw	keyHint	8f6b09badddef021
 raw	leader	9d1505a21127aedb
@@ -361,7 +369,6 @@ raw	points	a393f9cc9bf760b0
 raw	press	344044ab0a7ff8ec
 raw	pressKey	31221053bbf1a048
 raw	printBanner	90fad18cf7d22f65
-raw	printBanner	f7cb386eecd2517b
 raw	quicken	995755c10fbd1646
 raw	rallyCall	aed34f6e5b1a612e
 raw	readByte	29e474bf680b886d
@@ -369,23 +376,21 @@ raw	record	0dc93b54d4aa9c78
 raw	recordText	13619ff860a59852
 raw	render	255c0f18dc8c54ff
 raw	render	cf4a8f7a3e8989fc
-raw	renderAppHtml	dd5cf33e501f3075
 raw	renderGame	ff75402146340ff1
+raw	renderTask	381c9908759e879c
+raw	renderTodo	43a5d857e756deac
 raw	repeatString	a032053d4f030378
 raw	responseBody	13467ed35e5e118c
-raw	responseBody	82ee8d6fd2785bfa
-raw	responseBody	da2aa244f5ece56c
+raw	responseBody	86a184aaee290077
 raw	responseContentType	01afd43adf384f8c
-raw	responseContentType	c75f5c69c0df9e45
 raw	responseContentType	d0980cadc29edd7c
 raw	responseForRequest	adf5ff4352b2e99f
 raw	responseStatus	386a47b5b754d24e
-raw	responseStatus	aacf8ff7539cf967
+raw	responseStatus	87356ecdfdf17de4
 raw	responseStatus	cefadd9d7f69a5d9
 raw	resultText	454546756b5ca811
 raw	returned	41e0edb170a343a7
 raw	rivalMove	02e4268b18517627
-raw	routeId	4d358c9ccee6656c
 raw	routeId	66406d2fec4cddbe
 raw	routeId	8b44310e7f96ac95
 raw	rows	4012c7b33391e81c
@@ -412,6 +417,7 @@ raw	steer	93211d2cbf53363a
 raw	tick	9ab7e57e033a6afb
 raw	tick	ab09b69fbf8b5b66
 raw	todayLine	2c210eb25a5933b8
+raw	toggleTask	97ca41ed4feb6bd5
 raw	touches	d21c3cea51379666
 raw	transitionDecisionJson	1f6705ca9f8d7898
 raw	trimString	ab7a352ffd632518
@@ -443,6 +449,8 @@ test	between/reversed bounds	324aa95a00a468ac
 test	bounceY/reflects off both walls	a0bbd2c0afe4e6f6
 test	canTransition/cancelled flights cannot depart	f58fcedcfca5efe6
 test	canTransition/scheduled flights can be delayed	97883abc3e3ecde8
+test	change/adds, finishes and deletes tasks	97c75597cf7a91ca
+test	change/ignores an empty title and an unknown task	bfc251a04368e460
 test	clamp/above maximum	587d7194f125b1b8
 test	clamp/above range	e54066651a6cda17
 test	clamp/below minimum	8f25e79f13bf8354
@@ -483,6 +491,7 @@ test	finishPhase/every fourth session earns a long break	e4e7b95ce9f22e28
 test	finishedMatches/matches finish on every level	b37ef831b779dfb0
 test	flownY/the prediction matches the real flight	1d336be4d5d52050
 test	foldPath/bounces	96383fdf7786272b
+test	formValue/reads one field	cf8628183ffcc810
 test	getRouteId/api route	524bcf68863c272e
 test	getRouteId/fragment route	587599207f96bcff
 test	getRouteId/missing route	5d4671e8fd1d3b7e
@@ -545,6 +554,9 @@ test	record/keeps scores in order	4e5235e0f783b1a1
 test	recordText/summary	f00de20c2e7c076f
 test	render/a frame has 23 lines and a small window gets a message	8c999a12cdca6063
 test	render/a small window gets the one-line view	7a6c4d3618c08da6
+test	renderTask/escapes the title	8c2d64b571c31b8e
+test	renderTodo/counts finished tasks	0d57956b45d128d8
+test	renderTodo/shows an empty list	564295a752320172
 test	repeatString/none	d9e5408ac006cc23
 test	repeatString/repeats	c8fed356b5e4446b
 test	responseContentType/fallback text type	dc4bd4c3c403ce63
@@ -552,6 +564,7 @@ test	responseContentType/fragment type	76492e45f3d2e1fd
 test	responseContentType/json type	c3ee683e739a052d
 test	responseContentType/script type	f3265e2ab5c98a33
 test	responseContentType/shell type	cabd9135fa0e64a9
+test	responseStatus/checks the path and method	965a7e9f64c694c4
 test	responseStatus/missing response	fb0bdebcf4d5a085
 test	responseStatus/ok response	e3bbab16d6161b77
 test	responseStatus/wrong method response	f7b6538548d04c6d

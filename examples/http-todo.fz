@@ -1,14 +1,65 @@
+@import std/foundation.fz
 @import std/runtime/http.fz
 @import std/runtime/terminal.fz
 
 // HTTP Todo
 
-// Minimal HTTP todo app with a small route surface.
-// The HTML already contains the todo UI, and the JavaScript only handles in-page state and DOM updates.
+// A todo list rendered on the server, without any browser code. Forms send each change, and flows build the new page.
+// Templates escape the titles, so a task can contain any text. Tasks are kept in memory until the program stops.
 
-static asset renderTodoShell() -> body: string
-  @content-type text/html
+struct Task
+  id: int
+  title: string
+  done: bool
 
+struct Todo
+  nextId: int
+  tasks: list<Task>
+
+static asset styles()
+  @content-type text/css
+
+  :root { --ink:#263630; --paper:#fffdf7; --accent:#376656; }
+  body { margin:0; background:#eeefe6; color:var(--ink); font:1rem/1.5 system-ui; }
+  main { max-width:32rem; margin:10vh auto; padding:clamp(1rem,6vw,3rem); background:var(--paper);
+    box-shadow:0 1rem 3rem #26363014; border-radius:1.25rem; }
+  h1 { font:2.5rem Georgia; margin:0; }
+  .row,.task-row { display:flex; align-items:center; gap:.7rem; }
+  button,input { font:inherit; padding:.65rem 1rem; border-radius:.5rem; }
+  #task-input { flex:1; min-width:0; border:1px solid #acb9b1; }
+  button { color:white; background:var(--accent); border:none; cursor:pointer; }
+  button:hover { filter:brightness(.88); }
+  #task-summary { color:var(--accent); font-weight:600; }
+  ul { padding:0; }
+  form { margin:0; }
+  .task-row { border-top:1px solid #d8ddd5; padding:.8rem 0; }
+  .task-title { flex:1; overflow-wrap:anywhere; }
+  .task-done .task-title { text-decoration:line-through; opacity:.65; }
+  .task-toggle { color:var(--accent); background:#e3ebe0; padding:.4rem .6rem; }
+  .task-delete { color:#81402e; background:#f7eae2; padding:.4rem .6rem; }
+  @media(max-width:38rem) { main { margin:1rem; } }
+
+// Forms use text/plain, which sends one name=value line for each field without any encoding.
+asset taskRow(task: Task, state: string, action: string) -> html
+  <li class="task-row {{ state }}">
+    <form method="post" action="/toggle" enctype="text/plain">
+      <button class="task-toggle" name="id" value="{{ task.id }}" aria-label="{{ action }} {{ task.title }}">{{ action }}</button>
+    </form>
+    <span class="task-title">{{ task.title }}</span>
+    <form method="post" action="/delete" enctype="text/plain">
+      <button class="task-delete" name="id" value="{{ task.id }}" aria-label="Delete {{ task.title }}">Delete</button>
+    </form>
+  </li>
+
+asset taskList(rows: list<html>) -> html
+  <ul id="task-list">
+  {{ rows }}
+  </ul>
+
+asset emptyList() -> html
+  <p id="empty-state">No tasks yet.</p>
+
+asset todoPage(done: int, total: int, tasks: html) -> html
   <!doctype html>
   <html lang="en">
   <head>
@@ -16,140 +67,132 @@ static asset renderTodoShell() -> body: string
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Today's list</title>
     <style>
-      :root { --ink:#263630; --paper:#fffdf7; --accent:#376656; }
-      body { margin:0; background:#eeefe6; color:var(--ink); font:1rem/1.5 system-ui; }
-      main { max-width:32rem; margin:10vh auto; padding:clamp(1rem,6vw,3rem); background:var(--paper);
-        box-shadow:0 1rem 3rem #26363014; border-radius:1.25rem; }
-      h1 { font:2.5rem Georgia; margin:0; }
-      .row,.task-row { display:flex; align-items:center; gap:.7rem; }
-      button,input { font:inherit; padding:.65rem 1rem; border-radius:.5rem; }
-      #task-input { flex:1; min-width:0; border:1px solid #acb9b1; }
-      button { color:white; background:var(--accent); border:none; cursor:pointer; }
-      button:hover { filter:brightness(.88); }
-      #task-summary { color:var(--accent); font-weight:600; }
-      ul { padding:0; }
-      .task-row { border-top:1px solid #d8ddd5; padding:.8rem 0; }
-      .task-title { flex:1; overflow-wrap:anywhere; }
-      input:checked + .task-title { text-decoration:line-through; opacity:.65; }
-      .task-delete { color:#81402e; background:#f7eae2; padding:.4rem .6rem; }
-      @media(max-width:38rem) { main { margin:1rem; } }
+    {{ styles() }}
     </style>
   </head>
   <body>
     <main>
       <h1>Today's list</h1>
       <p>Write a task and press Enter to add it.</p>
-      <div class="row"><input id="task-input" aria-label="New task" placeholder="What needs doing?">
-        <button id="task-add">Add</button></div>
-      <p id="task-summary" aria-live="polite"></p>
-      <p id="empty-state" hidden>No tasks yet.</p>
-      <ul id="task-list"></ul>
+      <form class="row" method="post" action="/add" enctype="text/plain">
+        <input id="task-input" name="title" aria-label="New task" placeholder="What needs doing?" required autofocus>
+        <button id="task-add">Add</button>
+      </form>
+      <p id="task-summary">{{ done }} of {{ total }} complete</p>
+      {{ tasks }}
     </main>
-    <script type="module" src="/app.js"></script>
   </body>
   </html>
 
-static asset renderTodoAppEntry() -> body: string
-  @content-type text/javascript
+flow renderTask(task: Task) -> row: html
+  row = if task.done then taskRow(task, "task-done", "Reopen") else taskRow(task, "task-open", "Finish")
 
-  const input = document.getElementById("task-input");
-  const list = document.getElementById("task-list");
-  const summary = document.getElementById("task-summary");
-  const empty = document.getElementById("empty-state");
-  let tasks = [
-    {id: 1, title: "Open the list", completed: true},
-    {id: 2, title: "Add a task", completed: false}
-  ];
-  let nextId = 3;
-  function render() {
-    list.replaceChildren();
-    empty.hidden = tasks.length > 0;
-    summary.textContent = tasks.filter(t => t.completed).length + " of " + tasks.length + " complete";
-    for (const task of tasks) {
-      const row = document.createElement("li");
-      row.className = "task-row";
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.checked = task.completed;
-      check.setAttribute("aria-label", task.title);
-      check.onchange = () => { task.completed = check.checked; render(); };
-      const title = document.createElement("span");
-      title.className = "task-title";
-      title.textContent = task.title;
-      const remove = document.createElement("button");
-      remove.className = "task-delete";
-      remove.textContent = "Delete";
-      remove.onclick = () => { tasks = tasks.filter(t => t.id !== task.id); render(); };
-      row.append(check, title, remove);
-      list.append(row);
-    }
+  test escapes the title
+    row = htmlText(renderTask({id: 1, title: "<script>alert(1)</script>", done: false}))
+    expect stringContains(row, "<span class=\"task-title\">&lt;script&gt;alert(1)&lt;/script&gt;</span>")
+    expect not stringContains(row, "<script>")
+
+flow renderTodo(todo: Todo) -> page: html
+  tasks = if todo.tasks.length == 0 then emptyList() else taskList(todo.tasks.map(t => renderTask(t)))
+  page = todoPage(todo.tasks.filter(t => t.done).length, todo.tasks.length, tasks)
+
+  test counts finished tasks
+    page = htmlText(renderTodo(firstTasks()))
+    expect stringContains(page, "1 of 2 complete")
+
+  test shows an empty list
+    expect stringContains(htmlText(renderTodo({nextId: 1, tasks: []})), "No tasks yet.")
+
+flow firstTasks() -> todo: Todo
+  todo = {
+    nextId: 3,
+    tasks: [
+      {id: 1, title: "Open the list", done: true},
+      {id: 2, title: "Add a task", done: false}
+    ]
   }
-  function add() {
-    const title = input.value.trim();
-    if (!title) return;
-    tasks.push({id: nextId++, title, completed: false});
-    input.value = "";
-    input.focus();
-    render();
-  }
-  input.onkeydown = event => { if (event.key === "Enter") add(); };
-  document.getElementById("task-add").onclick = add;
-  render();
 
-flow printBanner(port: int) -> unit
-  @effects terminal.write
-  printLine(f"Server started on port {port}")
+flow join(parts: list<string>) -> text: string
+  text = parts.fold("", (all, part) => all + part)
 
-flow getRouteId(path: string) -> routeId: int
-  routeId =
+flow formValue(body: string, name: string) -> value: string
+  prefix = name + "="
+  size = stringLength(prefix)
+  var found = ""
+  for line in stringLines(body):
+    letters = characters(line)
+    if join(letters.take(size)) == prefix:
+      found := trimString(join(letters.drop(size)))
+  value = found
+
+  test reads one field
+    expect formValue("title=a = <b> & c\r\n", "title") == "a = <b> & c"
+    expect formValue("id=3\r\ntitle=x\r\n", "title") == "x"
+    expect formValue("subtitle=x", "title") == ""
+
+flow addTask(todo: Todo, title: string) -> next: Todo
+  added: Todo = {nextId: todo.nextId + 1, tasks: todo.tasks + [{id: todo.nextId, title: title, done: false}]}
+  next = if title == "" then todo else added
+
+flow toggleTask(todo: Todo, id: string) -> next: Todo
+  next = {todo with tasks: todo.tasks.map(t => if intToString(t.id) == id then {t with done: not t.done} else t)}
+
+flow deleteTask(todo: Todo, id: string) -> next: Todo
+  next = {todo with tasks: todo.tasks.filter(t => intToString(t.id) != id)}
+
+flow change(todo: Todo, path: string, body: string) -> next: Todo
+  next =
     path match
-      case "/": 1
-      case "/app.js": 2
-      default: 3
+      case "/add": addTask(todo, formValue(body, "title"))
+      case "/toggle": toggleTask(todo, formValue(body, "id"))
+      case "/delete": deleteTask(todo, formValue(body, "id"))
+      default: todo
 
-flow routeId(method: string, path: string) -> result: int
-  getRoute = getRouteId(path)
-  result =
-    method match
-      case "GET": getRoute
-      default: 4
+  test adds, finishes and deletes tasks
+    added = change(firstTasks(), "/add", "title=Read\r\n")
+    expect added.tasks.map(t => t.title) == ["Open the list", "Add a task", "Read"]
+    finished = change(added, "/toggle", "id=3\r\n")
+    expect finished.tasks.filter(t => t.done).map(t => t.id) == [1, 3]
+    expect change(finished, "/delete", "id=1\r\n").tasks.map(t => t.id) == [2, 3]
 
-flow responseStatus(routeId: int) -> status: int
-  status =
-    routeId match
-      case 1: 200
-      case 2: 200
-      case 3: 404
-      default: 405
+  test ignores an empty title and an unknown task
+    todo = firstTasks()
+    expect change(todo, "/add", "title= \r\n") == todo
+    expect change(todo, "/delete", "id=9\r\n") == todo
 
-flow responseContentType(routeId: int) -> contentType: string
-  contentType =
-    routeId match
-      case 1: "text/html; charset=utf-8"
-      case 2: "text/javascript; charset=utf-8"
-      default: "text/plain; charset=utf-8"
+flow responseStatus(method: string, path: string) -> status: int
+  allowed =
+    path match
+      case "/": "GET"
+      case "/add": "POST"
+      case "/toggle": "POST"
+      case "/delete": "POST"
+      default: ""
+  status = if allowed == "" then 404 else if method == allowed then 200 else 405
 
-flow responseBody(routeId: int) -> body: string
-  body =
-    routeId match
-      case 1: renderTodoShell()
-      case 2: renderTodoAppEntry()
-      case 3: "Not Found\n"
-      default: "Method Not Allowed\n"
+  test checks the path and method
+    expect responseStatus("GET", "/") == 200
+    expect responseStatus("POST", "/add") == 200
+    expect responseStatus("GET", "/delete") == 405
+    expect responseStatus("GET", "/missing") == 404
 
 flow Main(port: int) -> unit
   @effects http.listen, http.accept, http.read, http.write, http.close, terminal.write
 
   server = httpListen(port)
-  printBanner(port)
+  if server >= 0:
+    printLine(f"Server started on http://localhost:{port}")
+  else:
+    printLine(f"Can't listen on port {port}")
 
-  while true:
+  var todo = firstTasks()
+  while server >= 0:
     conn = httpAccept(server)
-    method = httpMethod(conn)
-    path = httpPath(conn)
-    selectedRoute = routeId(method, path)
-    status = responseStatus(selectedRoute)
-    contentType = responseContentType(selectedRoute)
-    body = responseBody(selectedRoute)
-    httpSend(conn, status, contentType, body)
+    status = responseStatus(httpMethod(conn), httpPath(conn))
+    if status == 200:
+      if httpMethod(conn) == "POST":
+        todo := change(todo, httpPath(conn), httpBody(conn))
+      httpSendHtml(conn, status, renderTodo(todo))
+    else:
+      httpSendText(conn, status, if status == 404 then "Not Found\n" else "Method Not Allowed\n")
     httpClose(conn)

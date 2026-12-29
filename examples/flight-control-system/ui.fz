@@ -1,12 +1,9 @@
 // Flight Control UI Assets
 
-// Static, inline assets for the flight control system, decomposed into
-// composable static assets. Each asset is an indented literal snippet; the
-// linker writes each one to `<binary>/web/` and the api flow inlines the
-// top-level composers (`renderIndexBody`, `renderDetailBody`, `renderStylesCss`,
-// `renderAppJs`) into the served HTML response. Composers use `{{ name() }}`
-// references to assemble their content from the smaller fragments at link
-// time — there is no runtime template engine; the on-disk files are fully baked.
+// Literal assets for the flight control page. `{{ name() }}` includes one asset in
+// another when the program is built. The page template in api.fz includes the
+// top-level ones: `renderIndexBody`, `renderDetailBody`, `renderStylesCss` and
+// `renderAppJs`.
 
 // The HTML composers are decomposed into header, toolbar, table, and editor-modal
 // fragments. The CSS lives as one asset because its rules are interleaved by

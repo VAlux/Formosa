@@ -5,23 +5,34 @@
 
 // Flight Control App Wiring
 
-// Self-contained browser asset composition. The native runtime serves one HTML
-// document plus narrow JSON endpoints for flight filtering and transition policy;
-// there are no static asset routes and no persisted store writes.
+// The native runtime serves one HTML document plus narrow JSON endpoints for flight
+// filtering and transition policy. The page includes its styles and script, so there
+// are no other asset routes, and nothing is stored.
 
 struct HttpResponse
   status: int
   contentType: string
   body: string
 
-flow renderAppHtml(config: AppConfig, styles: string, script: string, indexBody: string, detailBody: string) -> body: string
-  viewport = "<meta name='viewport' content='width=device-width, initial-scale=1'>\n<title>"
-  doctype = "<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n"
-  title = joinThree(concatString(doctype, viewport), config.text.appName, "</title>\n")
-  head = joinThree(title, joinThree("<style>\n", styles, "\n</style>\n"), "</head>\n<body>\n")
-  content = joinThree(indexBody, "\n", detailBody)
-  module = joinThree("\n<script type='module'>\n", script, "\n</script>\n</body>\n</html>\n")
-  body = joinThree(head, content, module)
+asset appPage(appName: string) -> html
+  <!doctype html>
+  <html lang="en">
+  <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ appName }}</title>
+  <style>
+  {{ renderStylesCss() }}
+  </style>
+  </head>
+  <body>
+  {{ renderIndexBody() }}
+  {{ renderDetailBody() }}
+  <script type="module">
+  {{ renderAppJs() }}
+  </script>
+  </body>
+  </html>
 
 flow seedFlightsJson(config: AppConfig) -> body: string
   flight1 = {
@@ -178,14 +189,9 @@ flow responseContentType(config: AppConfig, routeId: int) -> contentType: string
       default: config.contentTypes.text
 
 flow responseBody(config: AppConfig, routeId: int, requestBody: string) -> body: string
-  script = renderAppJs()
-  styles = renderStylesCss()
-  indexBody = renderIndexBody()
-  detailBody = renderDetailBody()
-  appBody = renderAppHtml(config, styles, script, indexBody, detailBody)
   body =
     routeId match
-      case 1: appBody
+      case 1: htmlText(appPage(config.text.appName))
       case 2: transitionDecisionJson(config, requestBody)
       case 3: "Not Found\n"
       case 5: filterFlightsJson(requestBody)
