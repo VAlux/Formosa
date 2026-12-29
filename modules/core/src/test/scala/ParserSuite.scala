@@ -1,7 +1,7 @@
 import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt}
-import lang.model.{AssetContentType, BlockDef, BlockKind, FormosaType, OrderedAtom, OrderedStmt, OrderedValue}
+import lang.model.{AssetContentType, StaticAssetContent, FormosaType, OrderedAtom, OrderedStmt, OrderedValue}
 import lang.parser.Parser
-import lang.{CallId, DiagnosticDomain, FieldDef, InterpPath, InterpPathSegment, LoopBinding, LoopBody, MatchArm, OrderedLoopBinding, OrderedRegion, Port, PromptPart, StructDef}
+import lang.{CallId, DiagnosticDomain, FieldDef, LoopBinding, LoopBody, MatchArm, OrderedLoopBinding, OrderedRegion, Port, StructDef}
 import lang.ProgramDef
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
 import java.nio.file.{Files, Paths}
@@ -59,114 +59,18 @@ class ParserSuite extends munit.FunSuite:
     assert(report.diagnostics.head.message.contains("must be string"), render(report))
     assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
 
-  test("parses LLM asset block with html content-type"):
-    val p = parse(
-      """asset indexHtml() -> body: string
-        |  @content-type text/html
-        |
-        |  Produce a small HTML5 document with the title "Demo".
-        |
-        |flow Main() -> body: string
-        |  body = indexHtml()
-        |""".stripMargin
-    )
-    val asset = p.blocks.find(_.name == "indexHtml").getOrElse(fail("indexHtml not parsed"))
-    assertEquals(asset.kind, BlockKind.Asset(AssetContentType.Html, ""))
-    assertEquals(asset.output, Port("body", FormosaType.String))
-    assert(!asset.description.contains("@content-type"), s"description still contains directive: ${asset.description}")
+  test("rejects free-text callables with a migration diagnostic"):
+    for declaration <- List("block value() -> int", "effect print()") do
+      val error = expectFailure(Parser.parseProgramDef(s"$declaration\n  Description."))
+      assert(render(error).contains("Use a flow"))
+    val error = expectFailure(Parser.parseProgramDef("asset page()\n  @content-type text/html\n  A page."))
+    assert(render(error).contains("static asset"))
 
-  test("LLM asset block accepts css and js content types"):
-    val css = parse(
-      """asset styles() -> body: string
-        |  @content-type text/css
-        |
-        |  Plain styles.
-        |
-        |flow Main() -> body: string
-        |  body = styles()
-        |""".stripMargin
-    )
-    assertEquals(css.blocks.find(_.name == "styles").map(_.kind), Some(BlockKind.Asset(AssetContentType.Css, "")))
+  test("static assets reject effects"):
+    val source = "static asset page()\n  @content-type text/html\n  @effects terminal.write\n  <p>Hello</p>"
+    assert(render(expectFailure(Parser.parseProgramDef(source))).contains("cannot declare @effects"))
 
-    val js = parse(
-      """asset script() -> body: string
-        |  @content-type text/javascript
-        |
-        |  A vanilla script.
-        |
-        |flow Main() -> body: string
-        |  body = script()
-        |""".stripMargin
-    )
-    assertEquals(js.blocks.find(_.name == "script").map(_.kind), Some(BlockKind.Asset(AssetContentType.JavaScript, "")))
-
-  test("LLM asset block captures @path directive"):
-    val p = parse(
-      """asset indexHtml() -> body: string
-        |  @content-type text/html
-        |  @path web/static
-        |
-        |  Produce a small page.
-        |
-        |flow Main() -> body: string
-        |  body = indexHtml()
-        |""".stripMargin
-    )
-    assertEquals(p.blocks.find(_.name == "indexHtml").map(_.kind), Some(BlockKind.Asset(AssetContentType.Html, "web/static")))
-
-  test("LLM asset block requires @content-type"):
-    val report = expectFailure(Parser.parseProgramDef(
-      """asset noType() -> body: string
-        |
-        |  Some prompt.
-        |
-        |flow Main() -> body: string
-        |  body = noType()
-        |""".stripMargin
-    ))
-    assert(report.diagnostics.exists(_.message.contains("missing required '@content-type'")), render(report))
-
-  test("LLM asset block rejects unsupported content-type"):
-    val report = expectFailure(Parser.parseProgramDef(
-      """asset png() -> body: string
-        |  @content-type image/png
-        |
-        |  Some prompt.
-        |
-        |flow Main() -> body: string
-        |  body = png()
-        |""".stripMargin
-    ))
-    assert(report.diagnostics.exists(_.message.contains("unsupported content type 'image/png'")), render(report))
-
-  test("LLM asset block rejects @path with .. segments"):
-    val report = expectFailure(Parser.parseProgramDef(
-      """asset bad() -> body: string
-        |  @content-type text/html
-        |  @path ../secrets
-        |
-        |  Prompt.
-        |
-        |flow Main() -> body: string
-        |  body = bad()
-        |""".stripMargin
-    ))
-    assert(report.diagnostics.exists(_.message.contains("must not contain '..'")), render(report))
-
-  test("LLM asset block rejects non-string output type"):
-    val report = expectFailure(Parser.parseProgramDef(
-      """asset bad() -> body: int
-        |  @content-type text/html
-        |
-        |  Some prompt.
-        |
-        |flow Main() -> body: string
-        |  body = "x"
-        |""".stripMargin
-    ))
-    assert(report.diagnostics.exists(_.message.contains("must declare output type 'string'")), render(report))
-
-  test("parses StaticAsset block with literal HTML"):
+  test("parses static asset with literal HTML"):
     val p = parse(
       """static asset appShell() -> body: string
         |  @content-type text/html
@@ -178,8 +82,8 @@ class ParserSuite extends munit.FunSuite:
         |  body = appShell()
         |""".stripMargin
     )
-    val asset = p.blocks.find(_.name == "appShell").getOrElse(fail("appShell not parsed"))
-    assertEquals(asset.kind, BlockKind.StaticAsset(AssetContentType.Html, "web", "<h1>Hand-written</h1>\n"))
+    val asset = p.staticAssets.find(_.name == "appShell").getOrElse(fail("appShell not parsed"))
+    assertEquals(asset.body, StaticAssetContent(AssetContentType.Html, "web", "<h1>Hand-written</h1>\n"))
     assertEquals(asset.inputs, Nil)
     assertEquals(asset.output, Port("body", FormosaType.String))
 
@@ -195,8 +99,8 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     )
     assertEquals(
-      css.blocks.find(_.name == "stylesCss").map(_.kind),
-      Some(BlockKind.StaticAsset(AssetContentType.Css, "", "body { margin: 0; }\n"))
+      css.staticAssets.find(_.name == "stylesCss").map(_.body),
+      Some(StaticAssetContent(AssetContentType.Css, "", "body { margin: 0; }\n"))
     )
 
     val js = parse(
@@ -210,8 +114,8 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     )
     assertEquals(
-      js.blocks.find(_.name == "bootJs").map(_.kind),
-      Some(BlockKind.StaticAsset(AssetContentType.JavaScript, "", "console.log(\"hi\");\n"))
+      js.staticAssets.find(_.name == "bootJs").map(_.body),
+      Some(StaticAssetContent(AssetContentType.JavaScript, "", "console.log(\"hi\");\n"))
     )
 
   test("StaticAsset rejects non-empty parameter list in V1"):
@@ -356,11 +260,11 @@ class ParserSuite extends munit.FunSuite:
   test("parseProgramDef aggregates multiple semantic diagnostics with source refs"):
     val report = expectFailure(
       Parser.parseProgramDef(
-        """block badFirst(x: unit) -> MissingType
-          |  Desc.
+        """builtin badFirst(x: unit) -> MissingType
+          |  @effects test.read
           |
-          |block badSecond(value: MissingInput) -> int
-          |  Desc.
+          |builtin badSecond(value: MissingInput) -> int
+          |  @effects test.read
           |""".stripMargin
       )
     )
@@ -385,29 +289,29 @@ class ParserSuite extends munit.FunSuite:
   // ─── Type aliases ─────────────────────────────────────────────────────────
 
   test("passes through int unchanged"):
-    val p = parse("block f(x: int) -> int\n\n  Desc.\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Int32)
-    assertEquals(p.blocks.head.output.tpe, FormosaType.Int32)
+    val p = parse("flow f(x: int) -> int\n\n  f = x\n")
+    assertEquals(p.flows.last.inputs.head.tpe, FormosaType.Int32)
+    assertEquals(p.flows.last.output.tpe, FormosaType.Int32)
 
   test("passes through long unchanged"):
-    val p = parse("block f(x: long) -> long\n\n  Desc.\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Int64)
-    assertEquals(p.blocks.head.output.tpe, FormosaType.Int64)
+    val p = parse("flow f(x: long) -> long\n\n  f = x\n")
+    assertEquals(p.flows.last.inputs.head.tpe, FormosaType.Int64)
+    assertEquals(p.flows.last.output.tpe, FormosaType.Int64)
 
   test("passes through float unchanged"):
-    val p = parse("block f(x: float) -> float\n\n  Desc.\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Float32)
-    assertEquals(p.blocks.head.output.tpe, FormosaType.Float32)
+    val p = parse("flow f(x: float) -> float\n\n  f = x\n")
+    assertEquals(p.flows.last.inputs.head.tpe, FormosaType.Float32)
+    assertEquals(p.flows.last.output.tpe, FormosaType.Float32)
 
   test("passes through double unchanged"):
-    val p = parse("block f(x: double) -> double\n\n  Desc.\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Float64)
-    assertEquals(p.blocks.head.output.tpe, FormosaType.Float64)
+    val p = parse("flow f(x: double) -> double\n\n  f = x\n")
+    assertEquals(p.flows.last.inputs.head.tpe, FormosaType.Float64)
+    assertEquals(p.flows.last.output.tpe, FormosaType.Float64)
 
   test("passes through string type unchanged"):
-    val p = parse("block f(x: string) -> string\n\n  Desc.\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.String)
-    assertEquals(p.blocks.head.output.tpe, FormosaType.String)
+    val p = parse("flow f(x: string) -> string\n\n  f = x\n")
+    assertEquals(p.flows.last.inputs.head.tpe, FormosaType.String)
+    assertEquals(p.flows.last.output.tpe, FormosaType.String)
 
   test("parses bytes in structs, builtins, and flows"):
     val p = parse(
@@ -425,23 +329,17 @@ class ParserSuite extends munit.FunSuite:
     )
     assertEquals(p.structs.head.fields.head.tpe, FormosaType.Bytes)
     assertEquals(p.builtins.head.inputs.head.tpe, FormosaType.Bytes)
-    assertEquals(p.flows.head.inputs.head.tpe, FormosaType.Bytes)
+    assertEquals(p.flows.last.inputs.head.tpe, FormosaType.Bytes)
 
   test("passes through bool type unchanged"):
-    val p = parse("block f(x: bool) -> bool\n\n  Desc.\n")
-    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Bool)
-    assertEquals(p.blocks.head.output.tpe, FormosaType.Bool)
-
-  test("rejects bytes in block signatures"):
-    val err = intercept[RuntimeException] {
-      parse("block digest(payload: bytes) -> string\n  Reads bytes.\n")
-    }
-    assert(err.getMessage.contains("cannot use 'bytes'"))
+    val p = parse("flow f(x: bool) -> bool\n\n  f = x\n")
+    assertEquals(p.flows.last.inputs.head.tpe, FormosaType.Bool)
+    assertEquals(p.flows.last.output.tpe, FormosaType.Bool)
 
   test("parses bool test comparisons"):
     val p = parse(
-      """block isPos(n: int) -> bool
-        |  Desc.
+      """flow isPos(n: int) -> bool
+        |  isPos = n > 0
         |
         |  test positive
         |    expect isPos(1) == true
@@ -450,7 +348,7 @@ class ParserSuite extends munit.FunSuite:
         |    expect isPos(-1) == false
         |""".stripMargin
     )
-    val assertions = p.blocks.head.tests.map(_.statements.head.asInstanceOf[TestStmt.Expect].assertion)
+    val assertions = p.flows.last.tests.map(_.statements.head.asInstanceOf[TestStmt.Expect].assertion)
     assertions match
       case List(
             TestAssertion.Compare(FlowExpr.Call(_, "isPos", List(FlowExpr.Literal(FlowLiteral.Int32(1)))), TestCompareOp.Eq, FlowExpr.Literal(FlowLiteral.Bool(true))),
@@ -461,8 +359,8 @@ class ParserSuite extends munit.FunSuite:
 
   test("bool input accepted in flow port"):
     val src =
-      """block isEven(n: int) -> bool
-        |  Returns true if n is even.
+      """flow isEven(n: int) -> bool
+        |  isEven = n % 2 == 0
         |
         |  test even
         |    expect isEven(2) == true
@@ -474,134 +372,34 @@ class ParserSuite extends munit.FunSuite:
         |  result = isEven(n)
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.flows.head.output.tpe, FormosaType.Bool)
+    assertEquals(p.flows.last.output.tpe, FormosaType.Bool)
 
   test("parses string test comparisons"):
     val p = parse(
-      """block greet(name: string) -> string
-        |  Desc.
+      """flow greet(name: string) -> string
+        |  greet = "hello"
         |
         |  test world
         |    expect greet("world") == "hello"
         |""".stripMargin
     )
-    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    val ex = p.flows.last.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
     ex match
       case TestAssertion.Compare(FlowExpr.Call(_, "greet", List(FlowExpr.Literal(FlowLiteral.Str("world")))), TestCompareOp.Eq, FlowExpr.Literal(FlowLiteral.Str("hello"))) =>
         ()
       case other =>
         fail(s"unexpected assertion: $other")
 
-  // ─── Block signature ────────────────────────────────────────────────────────
-
-  test("parses block name"):
-    val p = parse("block add(a: int, b: int) -> int\n\n  Desc.\n")
-    assertEquals(p.blocks.head.name, "add")
-
-  test("unnamed output port defaults to block name"):
-    val p = parse("block add(a: int, b: int) -> int\n\n  Desc.\n")
-    assertEquals(p.blocks.head.output.name, "add")
-
-  test("explicit output port name is used when provided"):
-    val p = parse("block add(a: int, b: int) -> sum: int\n\n  Desc.\n")
-    assertEquals(p.blocks.head.output.name, "sum")
-    assertEquals(p.blocks.head.output.tpe, FormosaType.Int32)
-
-  test("parses multiple inputs"):
-    val p = parse("block f(a: int, b: int, c: int) -> int\n\n  Desc.\n")
-    assertEquals(p.blocks.head.inputs.map(_.name), List("a", "b", "c"))
-
-  test("parses single input"):
-    val p = parse("block fib(n: int) -> int\n\n  Desc.\n")
-    assertEquals(p.blocks.head.inputs, List(Port("n", FormosaType.Int32)))
-
-  // ─── Description ──────────────────────────────────────────────────────────
-
-  test("captures single-line description"):
-    val p = parse("block f(x: int) -> int\n\n  Returns the square.\n")
-    assertEquals(p.blocks.head.description, "Returns the square.")
-
-  test("captures multi-line description joined by space"):
-    val p = parse("block f(x: int) -> int\n\n  First line.\n  Second line.\n")
-    assertEquals(p.blocks.head.description, "First line. Second line.")
-
-  test("captures multi-paragraph description"):
-    val p = parse("block f(x: int) -> int\n\n  First para.\n\n  Second para.\n")
-    assert(p.blocks.head.description.contains("First para."))
-    assert(p.blocks.head.description.contains("Second para."))
-
-  test("a block specified by tests alone has an empty description"):
-    val p = parse("block f(x: int) -> int\n  test identity\n    expect f(1) == 1\n")
-    assertEquals(p.blocks.head.description, "")
-
-  test("parses scalar prompt interpolation in block description"):
-    val p = parse("block f(name: string) -> string\n  Greets ${name}.\n")
-    assertEquals(
-      p.blocks.head.promptTemplate.parts,
-      List(
-        PromptPart.Text("Greets "),
-        PromptPart.Interpolation(InterpPath("name")),
-        PromptPart.Text(".")
-      )
-    )
-
-  test("parses nested prompt interpolation paths"):
-    val p =
-      parse(
-        """struct User
-          |  name: string
-          |
-          |block greet(user: User, tags: [string: 2]) -> string
-          |  Uses ${user.name} with ${tags[0]}.
-          |""".stripMargin
-      )
-    assertEquals(
-      p.blocks.head.promptTemplate.parts,
-      List(
-        PromptPart.Text("Uses "),
-        PromptPart.Interpolation(InterpPath("user", List(InterpPathSegment.Field("name")))),
-        PromptPart.Text(" with "),
-        PromptPart.Interpolation(InterpPath("tags", List(InterpPathSegment.Index(0)))),
-        PromptPart.Text(".")
-      )
-    )
-
-  test("supports escaped prompt interpolation markers in description text"):
-    val p = parse("block f(name: string) -> string\n  Writes \\${name} literally.\n")
-    assertEquals(p.blocks.head.promptTemplate.parts, List(PromptPart.Text("Writes ${name} literally.")))
-
-  test("rejects unknown prompt interpolation inputs"):
-    intercept[RuntimeException](
-      parse("block f(name: string) -> string\n  Greets ${missing}.\n")
-    )
-
-  test("rejects invalid prompt interpolation field access on scalar inputs"):
-    intercept[RuntimeException](
-      parse("block f(count: int) -> int\n  Uses ${count.value}.\n")
-    )
-
-  test("rejects out of bounds prompt interpolation array access"):
-    intercept[RuntimeException](
-      parse("block f(items: [int: 2]) -> int\n  Uses ${items[2]}.\n")
-    )
-
-  test("rejects malformed prompt interpolation syntax"):
-    intercept[RuntimeException](
-      parse("block f(name: string) -> string\n  Greets ${name.\n")
-    )
-
-  // ─── Tests ────────────────────────────────────────────────────────────────
-
   test("parses single-arg test comparison"):
     val p = parse(
-      """block fib(n: int) -> int
-        |  Desc.
+      """flow fib(n: int) -> int
+        |  fib = if n < 2 then n else n - 1
         |
         |  test fib 4
         |    expect fib(4) == 3
         |""".stripMargin
     )
-    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    val ex = p.flows.last.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
     ex match
       case TestAssertion.Compare(FlowExpr.Call(_, "fib", List(FlowExpr.Literal(FlowLiteral.Int32(4)))), TestCompareOp.Eq, FlowExpr.Literal(FlowLiteral.Int32(3))) =>
         ()
@@ -610,14 +408,14 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses multi-arg test comparison"):
     val p = parse(
-      """block add(a: int, b: int) -> int
-        |  Desc.
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |  test sum
         |    expect add(40, 2) == 42
         |""".stripMargin
     )
-    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    val ex = p.flows.last.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
     ex match
       case TestAssertion.Compare(
             FlowExpr.Call(_, "add", List(FlowExpr.Literal(FlowLiteral.Int32(40)), FlowExpr.Literal(FlowLiteral.Int32(2)))),
@@ -629,9 +427,8 @@ class ParserSuite extends munit.FunSuite:
 
   test("collects multiple tests"):
     val p = parse(
-      """block fib(n: int) -> int
-        |
-        |  Desc.
+      """flow fib(n: int) -> int
+        |  fib = if n < 2 then n else n - 1
         |
         |  test zero
         |    expect fib(0) == 0
@@ -643,28 +440,12 @@ class ParserSuite extends munit.FunSuite:
         |    expect fib(4) == 3
         |""".stripMargin
     )
-    assertEquals(p.blocks.head.tests.length, 3)
-
-  test("block with no tests parses to empty list"):
-    val p = parse("block f(x: int) -> int\n\n  Desc.\n")
-    assertEquals(p.blocks.head.tests, Nil)
-
-  test("block tests may only call the enclosing block"):
-    intercept[RuntimeException](
-      parse(
-        """block add(a: int, b: int) -> int
-          |  Desc.
-          |
-          |  test invalid
-          |    expect other(1, 2) == 3
-          |""".stripMargin
-      )
-    )
+    assertEquals(p.flows.last.tests.length, 3)
 
   test("effectful flows cannot define tests"):
     intercept[RuntimeException](
       parse(
-        """effect log(msg: string)
+        """builtin log(msg: string) -> unit
           |  @effects console.write
           |  Writes to stdout.
           |
@@ -682,8 +463,8 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses named tests"):
     val p = parse(
-      """block add(a: int, b: int) -> int
-        |  Desc.
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |  test one
         |    expect add(1, 2) == 3
@@ -692,74 +473,64 @@ class ParserSuite extends munit.FunSuite:
         |    expect add(0, 0) == 0
         |""".stripMargin
     )
-    assertEquals(p.blocks.head.tests.length, 2)
+    assertEquals(p.flows.last.tests.length, 2)
 
-  test("skips blank lines between blocks"):
+  test("skips blank lines between flows"):
     val src =
-      """block f(x: int) -> int
+      """flow f(x: int) -> int
+        |  f = x * 2
         |
-        |  Desc.
         |
-        |  - f(x=1) == 1
+        |flow g(x: int) -> int
+        |  g = x
         |
-        |block g(x: int) -> int
-        |
-        |  Desc.
-        |
-        |  - g(x=2) == 2
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.blocks.length, 2)
+    assertEquals(p.flows.length, 2)
 
-  test("two blocks in one file yields two BlockDefs"):
+  test("two flows in one file yield two definitions"):
     val src =
-      """block add(a: int, b: int) -> int
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
-        |  Returns the sum.
         |
-        |  - add(a=40, b=2) == 42
+        |flow timesTwo(x: int) -> int
+        |  timesTwo = x * 2
         |
-        |block timesTwo(x: int) -> int
-        |
-        |  Returns x times two.
-        |
-        |  - timesTwo(x=21) == 42
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.blocks.length, 2)
+    assertEquals(p.flows.length, 2)
 
   // ─── Flow ─────────────────────────────────────────────────────────────────
 
-  private def flowSrc(blocks: String, flowBody: String): String =
-    s"""${blocks}block add(a: int, b: int) -> int
-       |  Returns the sum.
-       |  - add(a=1, b=2) == 3
+  private def flowSrc(helpers: String, flowBody: String): String =
+    s"""${helpers}flow add(a: int, b: int) -> int
+       |  add = a + b
        |$flowBody""".stripMargin
 
   test("parses flow name"):
     val src = flowSrc("", "flow Main(a: int, b: int) -> y: int\n  y = add(a, b)\n")
-    assertEquals(parse(src).flows.head.name, "Main")
+    assertEquals(parse(src).flows.last.name, "Main")
 
   test("parses flow inputs"):
     val src = flowSrc("", "flow Main(a: int, b: int) -> y: int\n  y = add(a, b)\n")
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(flow.inputs.map(_.name), List("a", "b"))
 
   test("parses flow single output port"):
     val src = flowSrc("", "flow Main(a: int, b: int) -> y: int\n  y = add(a, b)\n")
-    assertEquals(parse(src).flows.head.output.name, "y")
+    assertEquals(parse(src).flows.last.output.name, "y")
 
   test("builds structured source-flow statements for flat flow syntax"):
     val src =
       flowSrc(
-        """block timesTwo(x: int) -> int
-          |  Doubles.
-          |  - timesTwo(x=2) == 4
+        """flow timesTwo(x: int) -> int
+          |  timesTwo = x * 2
           |""".stripMargin,
         "flow Main(a: int, b: int) -> y: int\n  sum = add(a, b)\n  y = timesTwo(sum)\n"
       )
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(flow.name, "Main")
     assertEquals(flow.statements.length, 2)
     assertEquals(
@@ -788,7 +559,7 @@ class ParserSuite extends munit.FunSuite:
         "flow Main(a: int, b: int) -> y: int\n  x = add(a, b)\n  y = add(x, b)\n"
       )
 
-    val calls = parse(src).flows.head.statements.collect {
+    val calls = parse(src).flows.last.statements.collect {
       case FlowStmt.Let(lang.FlowBinding(_, call: FlowExpr.Call, _)) => call
     }
 
@@ -805,7 +576,7 @@ class ParserSuite extends munit.FunSuite:
           |""".stripMargin
       )
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -822,19 +593,17 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses nested call expressions into source flow expressions"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
-        |block timesTwo(x: int) -> int
-        |  Desc.
-        |  - timesTwo(x=2) == 4
+        |flow timesTwo(x: int) -> int
+        |  timesTwo = x * 2
         |
         |flow Main(a: int) -> y: int
         |  y = add(timesTwo(a), 2)
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -854,19 +623,17 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization hoists nested calls into deterministic bindings"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
-        |block timesTwo(x: int) -> int
-        |  Desc.
-        |  - timesTwo(x=2) == 4
+        |flow timesTwo(x: int) -> int
+        |  timesTwo = x * 2
         |
         |flow Main(a: int) -> y: int
         |  y = add(timesTwo(a), 2)
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -891,7 +658,7 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses do regions into source flow expressions"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -902,7 +669,7 @@ class ParserSuite extends munit.FunSuite:
         |      yield 42
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -928,7 +695,7 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses bare calls as discard statements"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -936,7 +703,7 @@ class ParserSuite extends munit.FunSuite:
         |  printLine("hello")
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements,
       List(
@@ -952,7 +719,7 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses bare calls as discard statements inside do regions"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -963,7 +730,7 @@ class ParserSuite extends munit.FunSuite:
         |      yield 42
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -993,7 +760,7 @@ class ParserSuite extends munit.FunSuite:
         |  result = if flag then 1 else 0
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -1018,7 +785,7 @@ class ParserSuite extends munit.FunSuite:
         |      default: 3
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -1043,7 +810,7 @@ class ParserSuite extends munit.FunSuite:
         |    case 1: unit
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements,
       List(
@@ -1064,7 +831,7 @@ class ParserSuite extends munit.FunSuite:
         |  result = a and b or not c
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -1089,13 +856,11 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses grouped boolean combinators in while sugar conditions"):
     val src =
-      """block keepGoing(flag: bool) -> bool
-        |  Returns flag unchanged.
-        |  - keepGoing(flag=true) == true
+      """flow keepGoing(flag: bool) -> bool
+        |  keepGoing = flag
         |
-        |block bump(n: int) -> int
-        |  Returns n plus one.
-        |  - bump(n=0) == 1
+        |flow bump(n: int) -> int
+        |  bump = n + 1
         |
         |flow Main(a: bool, b: bool, c: bool) -> result: int
         |  var i = 0
@@ -1104,7 +869,7 @@ class ParserSuite extends munit.FunSuite:
         |  result = i
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     flow.statements match
       case List(FlowStmt.Let(lang.FlowBinding("result", FlowExpr.Do(region), _))) =>
         region.statements(1) match
@@ -1132,7 +897,7 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization preserves if branches as ordered regions"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -1148,7 +913,7 @@ class ParserSuite extends munit.FunSuite:
         |        yield 0
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -1197,7 +962,7 @@ class ParserSuite extends munit.FunSuite:
         |      default: 3
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -1232,19 +997,17 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization preserves boolean short-circuiting as nested conditions"):
     val src =
-      """block left(flag: bool) -> bool
-        |  Returns flag unchanged.
-        |  - left(flag=true) == true
+      """flow left(flag: bool) -> bool
+        |  left = flag
         |
-        |block right(flag: bool) -> bool
-        |  Returns flag unchanged.
-        |  - right(flag=true) == true
+        |flow right(flag: bool) -> bool
+        |  right = flag
         |
         |flow Main(flag: bool) -> result: bool
         |  result = left(flag) and right(flag)
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -1309,9 +1072,8 @@ class ParserSuite extends munit.FunSuite:
 
   test("parses loop expressions into source flow expressions"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |flow Main() -> result: int
         |  result =
@@ -1320,7 +1082,7 @@ class ParserSuite extends munit.FunSuite:
         |      if false then yield acc else recur(next, acc)
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -1357,13 +1119,11 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization preserves loop-carried bindings and body control values"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
-        |block isDone(i: int) -> bool
-        |  Desc.
-        |  - isDone(i=0) == false
+        |flow isDone(i: int) -> bool
+        |  isDone = i > 0
         |
         |flow Main() -> result: int
         |  result =
@@ -1374,7 +1134,7 @@ class ParserSuite extends munit.FunSuite:
         |        recur(add(i, 1))
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -1423,13 +1183,11 @@ class ParserSuite extends munit.FunSuite:
 
   test("while names the variables it updates"):
     val src =
-      """block lt(a: int, b: int) -> bool
-        |  Returns true if a is less than b.
-        |  - lt(a=1, b=2) == true
+      """flow lt(a: int, b: int) -> bool
+        |  lt = a < b
         |
-        |block add(a: int, b: int) -> int
-        |  Returns sum.
-        |  - add(a=1, b=2) == 3
+        |flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |flow Main(n: int) -> result: int
         |  var i = 0
@@ -1440,7 +1198,7 @@ class ParserSuite extends munit.FunSuite:
         |  result = acc
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     flow.statements match
       case List(FlowStmt.Let(lang.FlowBinding("result", FlowExpr.Do(region), _))) =>
         region.statements(2) match
@@ -1453,9 +1211,8 @@ class ParserSuite extends munit.FunSuite:
 
   test("mutable reassignment requires a preceding var declaration"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Returns sum.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |flow Main(n: int) -> result: int
         |  i := add(n, 1)
@@ -1465,9 +1222,8 @@ class ParserSuite extends munit.FunSuite:
 
   test("mutable variables must use := for updates"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Returns sum.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |flow Main(n: int) -> result: int
         |  var i = 0
@@ -1490,13 +1246,11 @@ class ParserSuite extends munit.FunSuite:
 
   test("loop validation allows nested do regions that terminate with recur control"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
-        |block isDone(i: int) -> bool
-        |  Desc.
-        |  - isDone(i=0) == false
+        |flow isDone(i: int) -> bool
+        |  isDone = i > 0
         |
         |flow Main() -> result: int
         |  result =
@@ -1510,8 +1264,8 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
 
     val program = parse(src)
-    assertEquals(program.flows.length, 1)
-    assertEquals(program.orderedFlows.length, 1)
+    assertEquals(program.flows.length, 3)
+    assertEquals(program.orderedFlows.length, 3)
 
   test("loop validation rejects recur arity mismatches"):
     val src =
@@ -1555,13 +1309,11 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization inlines do region statements before the outer binding"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
-        |block timesTwo(x: int) -> int
-        |  Desc.
-        |  - timesTwo(x=2) == 4
+        |flow timesTwo(x: int) -> int
+        |  timesTwo = x * 2
         |
         |flow Main(a: int, b: int) -> result: int
         |  result =
@@ -1571,7 +1323,7 @@ class ParserSuite extends munit.FunSuite:
         |      yield y
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -1598,9 +1350,8 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization keeps do locals scoped by renaming collisions"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |flow Main(value: int) -> result: int
         |  result =
@@ -1609,7 +1360,7 @@ class ParserSuite extends munit.FunSuite:
         |      yield value
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -1642,7 +1393,7 @@ class ParserSuite extends munit.FunSuite:
         |  value = point.x
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -1653,7 +1404,7 @@ class ParserSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      parse(src).orderedFlows.head.statements.head,
+      parse(src).orderedFlows.last.statements.head,
       OrderedStmt.Let(
         lang.OrderedBinding(
           "value",
@@ -1672,7 +1423,7 @@ class ParserSuite extends munit.FunSuite:
         |  value = { x = 0, y = 0 }
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -1688,7 +1439,7 @@ class ParserSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      parse(src).orderedFlows.head.statements.head,
+      parse(src).orderedFlows.last.statements.head,
       OrderedStmt.Let(
         lang.OrderedBinding(
           "value",
@@ -1711,15 +1462,14 @@ class ParserSuite extends munit.FunSuite:
         |  x: int
         |  y: int
         |
-        |block getX(point: Point) -> int
-        |  Desc.
-        |  - getX(point={"x":1,"y":2}) == 1
+        |flow getX(point: Point) -> int
+        |  getX = point.x
         |
         |flow Main() -> value: int
         |  value = getX({ x = 1, y = 2 })
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -1750,15 +1500,14 @@ class ParserSuite extends munit.FunSuite:
         |  x: int
         |  y: int
         |
-        |block makePoint(x: int, y: int) -> Point
-        |  Desc.
-        |  - makePoint(x=1, y=2) == {"x":1,"y":2}
+        |flow makePoint(x: int, y: int) -> Point
+        |  makePoint = {x: x, y: y}
         |
         |flow Main() -> value: int
         |  value = makePoint(1, 2).x
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     assertEquals(
       flow.statements.head,
       FlowStmt.Let(
@@ -1781,15 +1530,14 @@ class ParserSuite extends munit.FunSuite:
         |  x: int
         |  y: int
         |
-        |block makePoint(x: int, y: int) -> Point
-        |  Desc.
-        |  - makePoint(x=1, y=2) == {"x":1,"y":2}
+        |flow makePoint(x: int, y: int) -> Point
+        |  makePoint = {x: x, y: y}
         |
         |flow Main() -> value: int
         |  value = makePoint(1, 2).x
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -1817,14 +1565,13 @@ class ParserSuite extends munit.FunSuite:
       """struct SnakeState
         |  segments: [int: 16]
         |
-        |block head(state: SnakeState) -> result: int
-        |  Returns the head segment.
-        |  - head(state={"segments":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]}) == 1
+        |flow head(state: SnakeState) -> result: int
+        |  result = state.segments[0]
         |""".stripMargin
 
     val p = parse(src)
     assertEquals(p.structs.head.fields.head.tpe, FormosaType.Array(FormosaType.Int32, 16))
-    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Named("SnakeState"))
+    assertEquals(p.flows.last.inputs.head.tpe, FormosaType.Named("SnakeState"))
 
   test("parses array literals into source flow expressions"):
     val src =
@@ -1832,13 +1579,13 @@ class ParserSuite extends munit.FunSuite:
         |  values = [1, 2, 3]
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     flow.statements.head match
       case FlowStmt.Let(lang.FlowBinding("values", FlowExpr.ArrayLiteral(items, None, _), _)) =>
         assertEquals(items, List(1, 2, 3).map(n => FlowExpr.Literal(FlowLiteral.Int32(n))))
       case other => fail(s"unexpected statement: $other")
     assertEquals(
-      parse(src).orderedFlows.head.statements.head,
+      parse(src).orderedFlows.last.statements.head,
       OrderedStmt.Let(
         lang.OrderedBinding(
           "values",
@@ -1863,7 +1610,7 @@ class ParserSuite extends munit.FunSuite:
         |  value = values[1]
         |""".stripMargin
 
-    val flow = parse(src).flows.head
+    val flow = parse(src).flows.last
     val source = flow.statements(1) match
       case FlowStmt.Let(lang.FlowBinding(_, index: FlowExpr.Index, _)) => index.source
       case other                                                    => fail(s"Expected an index, found $other")
@@ -1882,7 +1629,7 @@ class ParserSuite extends munit.FunSuite:
       )
     )
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements(1),
       OrderedStmt.Let(
@@ -1902,7 +1649,7 @@ class ParserSuite extends munit.FunSuite:
   test("ordered normalization preserves positional args as ordered call arguments"):
     val src = flowSrc("", "flow Main(a: int, b: int) -> y: int\n  y = add(a, b)\n")
     assertEquals(
-      parse(src).orderedFlows.head.statements.head,
+      parse(src).orderedFlows.last.statements.head,
       OrderedStmt.Let(
         lang.OrderedBinding(
           "y",
@@ -1921,7 +1668,7 @@ class ParserSuite extends munit.FunSuite:
       )
 
     assertEquals(
-      parse(src).orderedFlows.head.statements.head,
+      parse(src).orderedFlows.last.statements.head,
       OrderedStmt.Let(
         lang.OrderedBinding(
           "y",
@@ -1936,9 +1683,8 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization preserves sub-flow calls"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |flow Double(x: int) -> y: int
         |  y = add(x, x)
@@ -1947,7 +1693,7 @@ class ParserSuite extends munit.FunSuite:
         |  r = Double(a)
         |""".stripMargin
     val p    = parse(src)
-    assertEquals(p.flows.length, 2)
+    assertEquals(p.flows.length, 3)
     val main = p.orderedFlows.find(_.name == "Main").get
     assertEquals(
       main.statements.head,
@@ -1961,9 +1707,8 @@ class ParserSuite extends munit.FunSuite:
 
   test("rejects call to Main from another flow"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |flow Main(a: int, b: int) -> y: int
         |  y = add(a, b)
@@ -1977,32 +1722,29 @@ class ParserSuite extends munit.FunSuite:
 
   test("rejects unresolved calls during parsing"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |flow Main(a: int, b: int) -> y: int
         |  y = NotDefined(a, b)
         |""".stripMargin
     val report = expectFailure(Parser.parseProgramDef(src))
     assertEquals(report.diagnostics.size, 1)
-    assert(report.diagnostics.head.message.contains("Unknown block, builtin, generated callable, or flow 'NotDefined'"), render(report))
+    assert(report.diagnostics.head.message.contains("Unknown static asset, builtin, generated callable, or flow 'NotDefined'"), render(report))
 
   test("desugars multi-step flow with intermediate variables"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Returns the sum.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
-        |block timesTwo(x: int) -> int
-        |  Doubles.
-        |  - timesTwo(x=2) == 4
+        |flow timesTwo(x: int) -> int
+        |  timesTwo = x * 2
         |
         |flow Main(a: int, b: int) -> y: int
         |  sum = add(a, b)
         |  y   = timesTwo(sum)
         |""".stripMargin
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -2028,7 +1770,7 @@ class ParserSuite extends munit.FunSuite:
         "flow Main(a: int, b: int) -> y: int\n  x = add(a, b)\n  y = add(x, b)\n"
       )
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     val callIds = ordered.statements.collect {
       case OrderedStmt.Let(lang.OrderedBinding(_, OrderedValue.Call(callId, "add", _))) => callId
     }
@@ -2036,19 +1778,17 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization hoists nested calls into temporaries"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Desc.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> int
+        |  add = a + b
         |
-        |block timesTwo(x: int) -> int
-        |  Desc.
-        |  - timesTwo(x=2) == 4
+        |flow timesTwo(x: int) -> int
+        |  timesTwo = x * 2
         |
         |flow Main(a: int) -> y: int
         |  y = add(timesTwo(a), 2)
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -2099,7 +1839,7 @@ class ParserSuite extends munit.FunSuite:
       p.builtins.map(_.name).sorted,
       List("formatLocalTime", "nowMs", "nowUnixMs", "randomInt", "randomIntBetween", "sleepMs")
     )
-    assertEquals(p.flows.head.declaredEffects, Some(Set("random", "time.sleep")))
+    assertEquals(p.flows.last.declaredEffects, Some(Set("random", "time.sleep")))
 
   // ─── Struct declarations ───────────────────────────────────────────────────
 
@@ -2112,19 +1852,18 @@ class ParserSuite extends munit.FunSuite:
     )
     assertEquals(p.structs, List(StructDef("Point", List(FieldDef("x", FormosaType.Float64), FieldDef("y", FormosaType.Float64)))))
 
-  test("parses struct used as port type in a block"):
+  test("parses struct used as port type in a flow"):
     val p = parse(
       """|struct Vec2
          |  x: float
          |  y: float
          |
-         |block length(v: Vec2) -> float
-         |  Returns the Euclidean length.
-         |  - length(v={"x": 3.0, "y": 4.0}) == 5.0
+         |flow length(v: Vec2) -> float
+         |  length = v.x
          |""".stripMargin
     )
     assertEquals(p.structs.head.name, "Vec2")
-    assertEquals(p.blocks.head.inputs.head.tpe, FormosaType.Named("Vec2"))
+    assertEquals(p.flows.last.inputs.head.tpe, FormosaType.Named("Vec2"))
 
   test("parses nested struct (field type is another struct)"):
     val p = parse(
@@ -2147,14 +1886,14 @@ class ParserSuite extends munit.FunSuite:
          |  x: double
          |  y: double
          |
-         |block makeVec2(x: double, y: double) -> Vec2
-         |  Constructs a Vec2.
+         |flow makeVec2(x: double, y: double) -> Vec2
+         |  makeVec2 = {x: x, y: y}
          |
          |  test builds vec
          |    expect makeVec2(1.0, 2.0) == { x = 1.0, y = 2.0 }
          |""".stripMargin
     )
-    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    val ex = p.flows.last.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
     ex match
       case TestAssertion.Compare(_, TestCompareOp.Eq, FlowExpr.StructLiteral(fields)) =>
         assertEquals(fields(0)._2, FlowExpr.Literal(FlowLiteral.Float64(1.0)))
@@ -2168,14 +1907,14 @@ class ParserSuite extends munit.FunSuite:
          |  x: double
          |  y: double
          |
-         |block addVec2(a: Vec2, b: Vec2) -> Vec2
-         |  Returns sum.
+         |flow addVec2(a: Vec2, b: Vec2) -> Vec2
+         |  addVec2 = {x: a.x + b.x, y: a.y + b.y}
          |
          |  test adds vectors
          |    expect addVec2({ x = 1.0, y = 2.0 }, { x = 3.0, y = 4.0 }) == { x = 4.0, y = 6.0 }
          |""".stripMargin
     )
-    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    val ex = p.flows.last.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
     ex match
       case TestAssertion.Compare(FlowExpr.Call(_, "addVec2", args), TestCompareOp.Eq, FlowExpr.StructLiteral(fields)) =>
         assertEquals(args.length, 2)
@@ -2189,15 +1928,15 @@ class ParserSuite extends munit.FunSuite:
          |  running: int
          |  segments: [int: 4]
          |
-         |block head(state: SnakeState) -> result: int
-         |  Returns the head segment.
+         |flow head(state: SnakeState) -> result: int
+         |  result = state.segments[0]
          |
          |  test reads json-style state
          |    expect head({"running":1,"segments":[7,6,5,4]}) == 7
          |""".stripMargin
     )
 
-    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    val ex = p.flows.last.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
     ex match
       case TestAssertion.Compare(FlowExpr.Call(_, "head", List(FlowExpr.StructLiteral(fields))), TestCompareOp.Eq, rhs) =>
         assertEquals(fields.map(_._1), List("running", "segments"))
@@ -2223,15 +1962,15 @@ class ParserSuite extends munit.FunSuite:
          |  running: int
          |  segments: [int: 4]
          |
-         |block head(state: SnakeState, fallback: int) -> result: int
-         |  Returns the head segment.
+         |flow head(state: SnakeState, fallback: int) -> result: int
+         |  result = state.segments[0]
          |
          |  test reads named args
          |    expect head(state={"running":1,"segments":[7,6,5,4]}, fallback=0) == 7
          |""".stripMargin
     )
 
-    val ex = p.blocks.head.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
+    val ex = p.flows.last.tests.head.statements.head.asInstanceOf[TestStmt.Expect].assertion
     ex match
       case TestAssertion.Compare(FlowExpr.Call(_, "head", args), TestCompareOp.Eq, rhs) =>
         assertEquals(args.length, 2)
@@ -2241,54 +1980,14 @@ class ParserSuite extends munit.FunSuite:
       case other =>
         fail(s"unexpected assertion: $other")
 
-  test("rejects unknown type in block port"):
+  test("rejects unknown type in flow port"):
     intercept[RuntimeException](
-      parse("block f(v: Unknown) -> double\n  Desc.\n  - f(v=1.0) == 1.0\n")
-    )
-
-  // ─── Effect blocks ────────────────────────────────────────────────────────
-
-  test("parses effect signature"):
-    val p = parse("effect printLine(msg: string)\n  @effects console.write\n  Prints msg.\n")
-    assertEquals(p.blocks.head.name, "printLine")
-    assertEquals(p.blocks.head.inputs, List(Port("msg", FormosaType.String)))
-    assertEquals(p.blocks.head.output, Port("_", FormosaType.Unit))
-
-  test("effect block has empty tests list"):
-    val p = parse("effect printLine(msg: string)\n  @effects console.write\n  Prints msg.\n")
-    assertEquals(p.blocks.head.tests, Nil)
-
-  test("effect block description is captured"):
-    val p = parse("effect log(msg: string)\n  @effects console.write\n  Writes msg to stdout.\n")
-    assertEquals(p.blocks.head.description, "Writes msg to stdout.")
-
-  test("effect block bullet descriptions are captured as part of the spec"):
-    val p =
-      parse(
-        """effect renderGame(state: int)
-          |  @effects console.write
-          |  Renders the game board.
-          |  - Draw walls as `#`
-          |  - Draw the head as `@`
-          |""".stripMargin
-      )
-    assertEquals(p.blocks.head.description, "Renders the game board. - Draw walls as `#` - Draw the head as `@`")
-
-  test("effect block with no inputs parses correctly"):
-    val p = parse("effect printNewline()\n  @effects console.write\n  Prints a newline.\n")
-    assertEquals(p.blocks.head.inputs, Nil)
-    assertEquals(p.blocks.head.output.tpe, FormosaType.Unit)
-    assertEquals(p.blocks.head.declaredEffects, Some(Set("console.write")))
-    assertEquals(p.blocks.head.inferredEffects, Set("console.write"))
-
-  test("effect block without @effects is rejected"):
-    intercept[RuntimeException](
-      parse("effect printLine(msg: string)\n  Prints msg.\n")
+      parse("flow f(v: Unknown) -> double\n  f = 1.0\n")
     )
 
   test("flow infers effects from effectful callees"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -2296,12 +1995,12 @@ class ParserSuite extends munit.FunSuite:
         |  _ = printLine(msg)
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.flows.head.inferredEffects, Set("console.write"))
-    assertEquals(p.flows.head.effectiveEffects, Set("console.write"))
+    assertEquals(p.flows.last.inferredEffects, Set("console.write"))
+    assertEquals(p.flows.last.effectiveEffects, Set("console.write"))
 
   test("flow declared effects must match inferred effects exactly"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -2313,7 +2012,7 @@ class ParserSuite extends munit.FunSuite:
 
   test("flow declared effects reject missing inferred capability"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -2325,7 +2024,7 @@ class ParserSuite extends munit.FunSuite:
 
   test("flow declared effects accept an exact match"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -2334,11 +2033,11 @@ class ParserSuite extends munit.FunSuite:
         |  _ = printLine(msg)
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.flows.head.inferredEffects, Set("console.write"))
+    assertEquals(p.flows.last.inferredEffects, Set("console.write"))
 
   test("unit is a valid output type for flow"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -2346,24 +2045,24 @@ class ParserSuite extends munit.FunSuite:
         |  _ = printLine(msg)
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.flows.head.output.tpe, FormosaType.Unit)
+    assertEquals(p.flows.last.output.tpe, FormosaType.Unit)
 
   test("unit flow keeps only ordered effect statements"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
         |flow Main(msg: string) -> unit
         |  _ = printLine(msg)
         |""".stripMargin
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(ordered.statements.length, 1)
     assert(ordered.statements.head.isInstanceOf[OrderedStmt.Discard])
 
   test("unit flow preserves flow input as an ordered call argument"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -2371,15 +2070,15 @@ class ParserSuite extends munit.FunSuite:
         |  _ = printLine(msg)
         |""".stripMargin
     assertEquals(
-      parse(src).orderedFlows.head.statements.head,
+      parse(src).orderedFlows.last.statements.head,
       OrderedStmt.Discard(
         OrderedValue.Call(CallId("Main#1:printLine"), "printLine", List(OrderedAtom.Var("msg")))
       )
     )
 
-  test("zero-input effect block preserves an empty ordered call argument list"):
+  test("zero-input builtin preserves an empty ordered call argument list"):
     val src =
-      """effect printNewline()
+      """builtin printNewline() -> unit
         |  @effects console.write
         |  Prints newline.
         |
@@ -2387,19 +2086,18 @@ class ParserSuite extends munit.FunSuite:
         |  _ = printNewline()
         |""".stripMargin
     assertEquals(
-      parse(src).orderedFlows.head.statements.head,
+      parse(src).orderedFlows.last.statements.head,
       OrderedStmt.Discard(OrderedValue.Call(CallId("Main#1:printNewline"), "printNewline", Nil))
     )
 
   test("effect callee result cannot be used as downstream input"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
-        |block add(a: int, b: int) -> int
-        |  Returns sum.
-        |  - add(a=1, b=2) == 3
+        |flow add(a: int, b: int) -> int
+        |  add = a + b
         |
         |flow Main(a: int, b: int) -> int
         |  _ = printLine("hello")
@@ -2431,35 +2129,20 @@ class ParserSuite extends munit.FunSuite:
         |  result = randomInt()
         |""".stripMargin
     val p = parse(src)
-    assertEquals(p.flows.head.inferredEffects, Set("random"))
+    assertEquals(p.flows.last.inferredEffects, Set("random"))
 
-  test("unit is rejected as input type in block"):
+  test("unit is rejected as input type in flow"):
     intercept[RuntimeException](
-      parse("block f(x: unit) -> int\n  Desc.\n  - f(x=1) == 1\n")
+      parse("flow f(x: unit) -> int\n  Desc.\n  - f(x=1) == 1\n")
     )
-
-  test("effect block coexists with regular block"):
-    val src =
-      """effect log(msg: string)
-        |  @effects console.write
-        |  Logs msg.
-        |
-        |block add(a: int, b: int) -> int
-        |  Returns sum.
-        |  - add(a=1, b=2) == 3
-        |""".stripMargin
-    val p = parse(src)
-    assertEquals(p.blocks.length, 2)
-    assertEquals(p.blocks.find(_.name == "log").get.output.tpe, FormosaType.Unit)
-    assertEquals(p.blocks.find(_.name == "add").get.output.tpe, FormosaType.Int32)
 
   test("ordered normalization preserves source order for independent effect calls"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
-        |effect printNewline()
+        |builtin printNewline() -> unit
         |  @effects console.write
         |  Prints newline.
         |
@@ -2470,7 +2153,7 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
 
     val program = parse(src)
-    val ordered = program.orderedFlows.head
+    val ordered = program.orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -2500,11 +2183,11 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization preserves source order for bare effect calls"):
     val src =
-      """effect printLine(msg: string)
+      """builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
-        |effect printNewline()
+        |builtin printNewline() -> unit
         |  @effects console.write
         |  Prints newline.
         |
@@ -2514,7 +2197,7 @@ class ParserSuite extends munit.FunSuite:
         |  printLine("second")
         |""".stripMargin
 
-    val ordered = parse(src).orderedFlows.head
+    val ordered = parse(src).orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -2532,11 +2215,10 @@ class ParserSuite extends munit.FunSuite:
 
   test("ordered normalization hoists nested call arguments before effect calls deterministically"):
     val src =
-      """block prefixName(name: string) -> string
-        |  Adds a prefix.
-        |  - prefixName(name="Ada") == "User: Ada"
+      """flow prefixName(name: string) -> string
+        |  prefixName = f"User: {name}"
         |
-        |effect printLine(msg: string)
+        |builtin printLine(msg: string) -> unit
         |  @effects console.write
         |  Prints msg.
         |
@@ -2546,7 +2228,7 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
 
     val program = parse(src)
-    val ordered = program.orderedFlows.head
+    val ordered = program.orderedFlows.last
     assertEquals(
       ordered.statements,
       List(
@@ -2601,20 +2283,19 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(imports("@import a.fz\n\n@import b.fz\n"), List("a.fz", "b.fz"))
 
   test("extractImportPaths returns empty list when no imports are present"):
-    assertEquals(imports("block f(x: int) -> int\n  Desc.\n  - f(x=1) == 1\n"), Nil)
+    assertEquals(imports("flow f(x: int) -> int\n  f = x\n"), Nil)
 
   test("extractImportPaths stops at the first non-import, non-blank line"):
-    assertEquals(imports("@import a.fz\nblock block\n  @import b.fz\n"), List("a.fz"))
+    assertEquals(imports("@import a.fz\nflow main() -> unit\n  @import b.fz\n"), List("a.fz"))
 
-  test("parseProgramDef skips @import lines and still parses blocks"):
+  test("parseProgramDef skips @import lines and still parses flows"):
     val src =
       """|@import lib.fz
-         |block f(x: int) -> int
-         |  Doubles x.
-         |  - f(x=2) == 4
+         |flow f(x: int) -> int
+         |  f = x * 2
          |""".stripMargin
     val pd = parse(src)
-    assertEquals(pd.blocks.head.name, "f")
+    assertEquals(pd.flows.last.name, "f")
 
   test("multiline JSON-style structs and arrays lower like inline literals"):
     val header =
@@ -2636,14 +2317,14 @@ class ParserSuite extends munit.FunSuite:
         |    }
         |""".stripMargin)
     val inline = parse(header + """  out = {"label": "a \" } [", "items": [1, 2]}""")
-    assertEquals(multiline.orderedFlows.head.statements, inline.orderedFlows.head.statements)
+    assertEquals(multiline.orderedFlows.last.statements, inline.orderedFlows.last.statements)
 
   test("supports multiline literals in test bindings, call arguments and both sides of expect"):
     val p = parse(
       """struct Data
         |  items: [int: 2]
-        |block items(data: Data) -> result: [int: 2]
-        |  Returns the items.
+        |flow items(data: Data) -> result: [int: 2]
+        |  result = data.items
         |  test values
         |    xs = [
         |      1,
@@ -2657,7 +2338,7 @@ class ParserSuite extends munit.FunSuite:
         |    expect xs[1] == 2
         |""".stripMargin
     )
-    val statements = p.blocks.head.tests.head.statements
+    val statements = p.flows.last.tests.head.statements
     assertEquals(statements.size, 3)
     assertEquals(statements(1).asInstanceOf[TestStmt.Expect].source, "expect items({ items = xs }) == [ 1, 2 ]")
 
@@ -2669,3 +2350,25 @@ class ParserSuite extends munit.FunSuite:
     assertEquals(errorLine("    1, 2\n  }"), Some(4))
     assertEquals(errorLine("    1, 2"), Some(2))
     assertEquals(errorLine("    1, 2\n  ]\n  bad ="), Some(5))
+
+  test("checks transitive effects on value-producing flows across branches"):
+    val src =
+      """builtin read() -> value: int
+        |  @effects terminal.read
+        |builtin now() -> value: int
+        |  @effects time.read
+        |flow Main(flag: bool) -> value: int
+        |  @effects time.read, terminal.read
+        |  value = if flag then sample() else now()
+        |flow sample() -> value: int
+        |  value = read()
+        |""".stripMargin
+    val main = parse(src).flows.head
+    assertEquals(main.inferredEffects, Set("terminal.read", "time.read"))
+    val mismatch = expectFailure(Parser.parseProgramDef(src.replace("time.read, terminal.read", "time.read")))
+    assert(render(mismatch).contains("do not match inferred effects"), render(mismatch))
+    assertEquals(mismatch.diagnostics.head.source.map(_.line), Some(5))
+
+  test("runtime builtins with no known pure implementation require explicit effects"):
+    val failure = expectFailure(Parser.parseProgramDef("builtin printLine(line: string) -> unit"))
+    assert(render(failure).contains("must declare @effects"), render(failure))

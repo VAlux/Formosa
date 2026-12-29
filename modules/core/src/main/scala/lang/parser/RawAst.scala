@@ -138,14 +138,6 @@ private[lang] case class RawDeriveDef(
 
 private[lang] case class RawClause(directive: String, text: String, source: SourceRef)
 
-/** A block whose contract is checked once imports are merged, because it can refer to imported constants. */
-private[lang] case class RawBlock(
-    definition: BlockDef,
-    clauses: List[RawClause] = Nil,
-    outputLabel: Option[String] = None
-):
-  def name: String = definition.name
-
 /** Surface-level flow as parsed from .fz source, before desugaring and type validation. */
 private[lang] case class RawFlow(
     name: String,
@@ -161,7 +153,7 @@ private[lang] case class RawFlow(
 /** All raw definitions parsed from a single source file. No cross-definition validation has run yet. */
 private[lang] case class RawProgramDef(
     structs: List[StructDef],
-    blocks: List[RawBlock],
+    staticAssets: List[StaticAssetDef],
     builtins: List[BuiltinDef],
     rawFlows: List[RawFlow],
     assets: List[RawAssetDef] = Nil,

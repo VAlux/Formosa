@@ -24,7 +24,7 @@ private[entrypoint] object PolicyCommands:
         case _ => invalid("Expected --replace CALLABLE=PATH")
     case _ => invalid("Only one --replace is supported per policy")
 
-  def run(base: Path, options: CliContext.ExportOptions, resolve: String => Result[LanguageBackend]): Result[Unit] =
+  def run(options: CliContext.ExportOptions, resolve: String => Result[LanguageBackend]): Result[Unit] =
     def select(program: ProgramDef): Result[PolicyBundle] =
       (options.from, options.backend, options.flow, options.name) match
         case (Some(dir), None, None, None) if options.replacements.isEmpty =>
@@ -34,7 +34,7 @@ private[entrypoint] object PolicyCommands:
           for
             backend <- resolve(id)
             input <- replacement(options.replacements)
-            bundle <- PolicyExports.prepare(program, backend, base, root, name, input)
+            bundle <- PolicyExports.prepare(program, backend, root, name, input)
           yield bundle
         case _ => invalid("Provide --backend, --flow and --name, or restore with --from")
 

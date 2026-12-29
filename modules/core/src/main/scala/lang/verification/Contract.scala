@@ -11,7 +11,7 @@ final case class Contract(
 ):
   def clauses: List[ContractClause] = requires ++ ensures ++ invariants ++ decreases
 
-  /** The clauses of a block with values in place of constants. */
+  /** The clauses of a flow with values in place of constants. */
   def renderInlined: String =
     clauses.map { c =>
       val directive = c.source.snippet.getOrElse("").take(c.source.column.getOrElse(1) - 1).trim

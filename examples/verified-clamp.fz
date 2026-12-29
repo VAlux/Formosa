@@ -1,4 +1,4 @@
-block clamp(x: int, low: int, high: int) -> int
+flow clamp(x: int, low: int, high: int) -> result: int
   @requires low <= high
   @ensures result >= low
   @ensures result <= high
@@ -6,7 +6,7 @@ block clamp(x: int, low: int, high: int) -> int
   @ensures x > high implies result == high
   @ensures x >= low and x <= high implies result == x
 
-  Restrict x to the inclusive range between low and high.
+  result = if x < low then low else if x > high then high else x
 
   test below minimum
     expect clamp(-5, 0, 100) == 0

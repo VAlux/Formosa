@@ -70,17 +70,17 @@ class StructUpdateSuite extends munit.FunSuite:
     assert(rejected("{t with left: n}").contains("Field 'left' has type long, found int. Convert with intToLong"))
     assert(rejected("{n with left: 1}").contains("'with' updates a struct, found int"))
 
-  test("resolves updates in block tests and leaves other block tests as written"):
+  test("resolves updates and widens literals in flow tests"):
     val program = unwrap(Parser.parseProgramDef(
-      prelude + """block age(t: Timer) -> long
-                  |  Returns the time left.
+      prelude + """flow age(t: Timer) -> long
+                  |  age = t.left
                   |  test updated
                   |    t = {left: 1, paused: false}
                   |    expect age({t with left: 5}) == 5
                   |""".stripMargin))
     val List(TestStmt.Flow(setup), TestStmt.Expect(TestAssertion.Compare(FlowExpr.Call(_, _, args), _, rhs), _)) =
-      program.blocks.head.tests.head.statements: @unchecked
-    assertEquals(rhs, FlowExpr.Literal(FlowLiteral.Int32(5)))
+      program.flows.last.tests.head.statements: @unchecked
+    assertEquals(rhs, FlowExpr.Literal(FlowLiteral.Int64(5)))
     args.head match
       case FlowExpr.StructUpdate(_, _, _, struct) => assertEquals(struct.map(_.name), Some("Timer"))
       case other                                  => fail(s"Unexpected argument $other")

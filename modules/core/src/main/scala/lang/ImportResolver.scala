@@ -92,7 +92,7 @@ object ImportResolver:
       _ <- checkConflicts(afterTransitive.raw, localFiltered, source.displayPath)
     yield MergeState(
       // Flows are checked in dependency order. Preserve the existing order for declarations
-      // such as structs whose ordering participates in block artifact digests.
+      // including structs referenced across modules.
       raw = mergeRaw(afterTransitive.raw, localFiltered).copy(
         rawFlows = afterTransitive.raw.rawFlows ++ localFiltered.rawFlows
       ),
@@ -112,7 +112,7 @@ object ImportResolver:
       structs = incoming.structs ++ acc.structs,
       enums = incoming.enums ++ acc.enums,
       constants = incoming.constants ++ acc.constants,
-      blocks = incoming.blocks ++ acc.blocks,
+      staticAssets = incoming.staticAssets ++ acc.staticAssets,
       builtins = incoming.builtins ++ acc.builtins,
       rawFlows = incoming.rawFlows ++ acc.rawFlows,
       assets = incoming.assets ++ acc.assets,
@@ -121,7 +121,7 @@ object ImportResolver:
     )
 
   private def checkConflicts(existing: RawProgramDef, incoming: RawProgramDef, incomingPath: String): Result[Unit] =
-    val existingBlockNames = existing.blocks.map(_.name).toSet
+    val existingStaticAssetNames = existing.staticAssets.map(_.name).toSet
     val existingBuiltinNames = existing.builtins.map(_.name).toSet
     val existingFlowNames = existing.rawFlows.map(_.name).toSet
     val existingStructNames = existing.structs.map(_.name).toSet
@@ -131,18 +131,18 @@ object ImportResolver:
       )).toSet
     val diagnostics = ListBuffer.empty[Diagnostic]
 
-    incoming.blocks.foreach { b =>
-      if existingBlockNames.contains(b.name) || existingBuiltinNames.contains(b.name) || existingFlowNames.contains(
+    incoming.staticAssets.foreach { b =>
+      if existingStaticAssetNames.contains(b.name) || existingBuiltinNames.contains(b.name) || existingFlowNames.contains(
           b.name
         ) || existingGeneratedNames.contains(b.name)
       then diagnostics += Diagnostic(
         DiagnosticDomain.importing,
-        s"Name conflict: block '${b.name}' from '$incomingPath' is already defined",
-        incoming.sources.blocks.get(b.name)
+        s"Name conflict: static asset '${b.name}' from '$incomingPath' is already defined",
+        incoming.sources.staticAssets.get(b.name)
       )
     }
     incoming.builtins.foreach { b =>
-      if existingBuiltinNames.contains(b.name) || existingBlockNames.contains(b.name) || existingFlowNames.contains(
+      if existingBuiltinNames.contains(b.name) || existingStaticAssetNames.contains(b.name) || existingFlowNames.contains(
           b.name
         ) || existingGeneratedNames.contains(b.name)
       then diagnostics += Diagnostic(
@@ -152,7 +152,7 @@ object ImportResolver:
       )
     }
     incoming.rawFlows.foreach { f =>
-      if existingFlowNames.contains(f.name) || existingBlockNames.contains(f.name) || existingBuiltinNames.contains(
+      if existingFlowNames.contains(f.name) || existingStaticAssetNames.contains(f.name) || existingBuiltinNames.contains(
           f.name
         ) || existingGeneratedNames.contains(f.name)
       then diagnostics += Diagnostic(
@@ -171,7 +171,7 @@ object ImportResolver:
     }
     (incoming.assets.map(_.name) ++ incoming.derives.flatMap(_.generatedNames))
       .foreach { name =>
-        if existingGeneratedNames.contains(name) || existingBlockNames.contains(name) || existingBuiltinNames.contains(
+        if existingGeneratedNames.contains(name) || existingStaticAssetNames.contains(name) || existingBuiltinNames.contains(
             name
           ) || existingFlowNames.contains(name)
         then diagnostics += Diagnostic(

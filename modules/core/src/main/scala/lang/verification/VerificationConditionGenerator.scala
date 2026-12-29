@@ -1,7 +1,7 @@
 package lang.verification
 
 import lang.*
-import lang.model.{BlockKind, FormosaType, OrderedAtom, OrderedBlock, OrderedStmt, OrderedValue}
+import lang.model.{FormosaType, OrderedAtom, OrderedBlock, OrderedStmt, OrderedValue}
 import lang.model.FormosaType.{Bool, Int32, Int64}
 import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowOperator, FlowStmt}
 import lang.verification.Predicate.*
@@ -13,12 +13,11 @@ private[verification] trait VerificationChecks:
   def satisfiable(condition: VerificationCondition): Boolean
   def consistent(condition: VerificationCondition, failure: String): Unit
   def abort(message: String, source: Option[SourceRef], outcome: PropertyOutcome): Nothing
-  def assume(block: BlockDef): Unit
   def useFlow(flow: Flow, ancestors: Set[String]): Unit
 
 private[verification] final class VerificationScope(program: ProgramDef):
   val sources = program.sources
-  val blocks = program.blocks.map(b => b.name -> b).toMap
+  val staticAssets = program.staticAssets.map(b => b.name -> b).toMap
   val flows = program.flows.map(f => f.name -> f).toMap
   val ordered = program.orderedFlows.map(f => f.name -> f).toMap
   val structs = program.structs.map(s => s.name -> s).toMap
@@ -30,9 +29,9 @@ private[verification] final class VerificationConditionGenerator(
     program: VerificationScope,
     checks: VerificationChecks
 ):
-  import checks.{assume, prove, satisfiable, useFlow}
+  import checks.{prove, satisfiable, useFlow}
   private type Bindings = Map[String, Predicate]
-  import program.{blocks, flows, ordered, structs}
+  import program.{staticAssets, flows, ordered, structs}
 
   private def fields(port: Port): List[Port] = FlowContracts.fields(port, structs)
 
@@ -85,14 +84,6 @@ private[verification] final class VerificationConditionGenerator(
     checks.proveAll(goals, Ensures)
 
   private def parameters(ports: List[Port]): Bindings = ports.map(p => p.name -> Ref(p.name, p.tpe)).toMap
-
-  def verifyBlock(ir: BlockImplementation): Unit =
-    val block = ir.block
-    consistent(block.name, block.contract.requires, "preconditions")
-    // Fresh immutable locals are definitions. Keeping them as equations avoids exponential substitution.
-    val definitions = ir.bindings.map { (name, value) => Binary(Operator.Eq, Ref(name, value.tpe), value) }
-    val facts = block.contract.requires.map(_.predicate) ++ definitions
-    postconditions(s"Block ${block.name}", block.contract, parameters(block.inputs), ir.result, facts)
 
   def verifyFlow(flow: Flow, ancestors: Set[String]): Unit =
     if ancestors.contains(flow.name) then unsupported(flow.name, "recursive dependency")
@@ -361,14 +352,8 @@ private[verification] final class VerificationConditionGenerator(
     private def call(id: CallId, name: String, args: List[Predicate], stack: Set[String]): Predicate =
       val recursive = name == target.name && target.contract.decreases.isDefined && target.contract.invariants.isEmpty
       if stack.contains(name) && !recursive then unsupported(name, "recursive dependency")
-      val (ports, output, contract) = blocks.get(name) match
-        case Some(block) =>
-          if block.kind != BlockKind.Function then unsupported(name, "asset")
-          if block.isEffect || block.effectiveEffects.nonEmpty then unsupported(name, "effectful block")
-          if block.contract.ensures.isEmpty then unsupported(name, "block lacks @ensures")
-          signature(name, block.inputs, block.output)
-          assume(block)
-          (block.inputs, block.output, block.contract)
+      val (ports, output, contract) = staticAssets.get(name) match
+        case Some(_) => unsupported(name, "asset")
         case None =>
           val flow = flows.getOrElse(name, unsupported(name, "builtin or generated callable"))
           if flow.effectiveEffects.nonEmpty then unsupported(name, "effectful flow")

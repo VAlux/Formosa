@@ -5,15 +5,13 @@
   </picture>
 </h1>
 
-Formosa is a programming language for building native programs from plain text. You describe what a function should do, give it examples, and write the code that connects the functions. Formosa uses a language model to generate Go implementations and checks them against your tests.
-
-**Try it without an API key.** The first program uses a function that ships with Formosa.
+Formosa compiles typed, plain-text programs into native executables. Write logic in flows, declare effects and check behavior with executable tests and optional formal proofs.
 
 For `.fz` syntax highlighting, see [Zed and Neovim setup](editors/README.md).
 
 ## Install on Apple Silicon
 
-The macOS arm64 package requires macOS 13.3 or later. It includes the native compiler, a private Go SDK and Z3. You can run the quickstart and verify flows without installing additional tools or setting up a model.
+The macOS arm64 package requires macOS 13.3 or later. It includes the native compiler, a private Go SDK and Z3. You can run the quickstart and verify flows without installing additional tools.
 
 ```sh
 curl -fsSL https://github.com/VAlux/Formosa/releases/latest/download/install.sh | sh
@@ -51,7 +49,7 @@ Start a new agent session and paste this to try it.
 
 ```text
 Use the Formosa skill to write a program that sums the integers from 1 through n.
-Include zero and negative tests and run the checks without a model.
+Include zero and negative tests and run the checks.
 ```
 
 ### Share the skill with a project
@@ -117,90 +115,27 @@ formosa run first.fz 40 2
 
 The program prints **42**. Try different numbers in the last command.
 
-`build` links a native executable without calling a model. `run` starts the last executable you built. **Build again after editing the source.**
+`build` compiles the source into a native executable. `run` starts the last executable you built. **Build again after editing the source.**
 
-## Write a function in plain English
+## Effects
 
-A **flow** contains steps you write. A **block** describes a function for the model to implement. Save this second program as `double.fz`.
+Use a flow for both calculations and actions. Formosa infers the union of the effects of all calls,
+including nested expressions, branches and other flows. An optional `@effects` declaration must match
+that set exactly. Adding a new kind of I/O to a helper changes its callers' inferred effects.
 
 ```fz
-block twice(n: int) -> int
-  Return the input multiplied by two.
+@import std/runtime/terminal.fz
 
-  test positive number
-    expect twice(21) == 42
+flow announce(count: int) -> unit
+  @effects terminal.write
+  printLine(f"{count} items")
 
-  test negative number
-    expect twice(-3) == -6
-
-flow Main(n: int) -> result: int
-  result = twice(n)
+flow Main(count: int) -> unit
+  announce(count)
 ```
 
-Check the syntax and types without calling a model.
-
-```sh
-formosa parse double.fz
-```
-
-### Write the code yourself
-
-You or a coding agent can implement the block without a model. List what is needed first.
-
-```sh
-formosa implement double.fz
-```
-
-The list shows the Go signature, `func twice(n int32) int32`. Save this as `twice.go`.
-
-```go
-func twice(n int32) int32 {
-	return n * 2
-}
-```
-
-Formosa compiles the file, runs both examples and stores the result. Then build as before.
-
-```sh
-formosa implement double.fz twice=twice.go
-formosa build double.fz
-formosa run double.fz 21
-```
-
-A Go file holds one function. Put helpers inside it. For an `asset` block, supply the HTML, CSS or JavaScript file. Add
-`--json` for output that an agent can read. **Checking a block runs its code, so only submit code you trust.**
-
-Changing the block's description, signature, tests or types makes its code stale. Submit a new file or use `crystallize`
-to have a model write one. Undoing the change brings the earlier code back.
-
-To share stored code through Git, commit the block store and ignore the rest of `.formosa/`.
-
-```gitignore
-.formosa/*
-!.formosa/backends/
-.formosa/backends/*/history/
-```
-
-### Connect a model
-
-`formosa crystallize` creates `.formosa/config.yaml` on first use. Other commands use the same defaults without writing the file. It defaults to a local OpenAI-compatible server at `http://localhost:11434/v1`. Set `OPENAI_MODEL` to a model your server provides.
-
-For a hosted OpenAI-compatible provider, set these variables in your terminal. Replace the example values with your provider’s details.
-
-```sh
-export OPENAI_BASE_URL="https://your-provider.example/v1"
-export OPENAI_MODEL="your-model-name"
-export OPENAI_API_KEY="your-api-key"
-```
-
-Now build and run the second program.
-
-```sh
-formosa crystallize double.fz
-formosa run double.fz 21
-```
-
-Formosa asks the configured provider to implement `twice`, checks both examples, and builds the executable. The result is **42**. Formosa caches successful implementations locally. Changing a block’s instructions, signature, tests or referenced types can trigger fresh generation.
+Here both flows have the `terminal.write` effect. A flow may return a value while performing I/O.
+Keep contracts and executable tests on pure flows. Isolate I/O in callers.
 
 ## Verify a flow
 
@@ -208,24 +143,7 @@ Use `formosa verify` to check whether a pure flow meets its guarantees for every
 
 Source builds use `z3` on `PATH`. On macOS you can install it with `brew install z3`. Set `FORMOSA_Z3_PATH` to an executable path to override the solver in either build.
 
-In [verified-clamp.fz](examples/verified-clamp.fz), the block promises to return a value within the supplied bounds. The flow must establish that the lower bound is at most the upper bound before it can use that promise.
-
-```fz
-block clamp(x: int, low: int, high: int) -> int
-  @requires low <= high
-  @ensures result >= low
-  @ensures result <= high
-
-  Restrict x to the inclusive range between low and high.
-
-flow Main(score: int) -> grade: int
-  @ensures result >= 0
-  @ensures result <= 100
-
-  grade = clamp(score, 0, 100)
-```
-
-Place each clause on its own line before the body. All `@requires` clauses must hold together. They can use the inputs. All `@ensures` clauses must then hold together. They can also use `result`, which names the return value even when the output is named `grade`. Reserve `result` for that purpose.
+In [verified-clamp.fz](examples/verified-clamp.fz), Formosa checks the implementation of `clamp` and proves that `Main` returns a value between 0 and 100.
 
 ```sh
 formosa verify examples/verified-clamp.fz
@@ -234,8 +152,6 @@ formosa verify examples/verified-composition.fz --flow Main --timeout 30
 
 By default the command checks all flows with `@ensures` in the resolved program, including imports. Use `--flow` to select one such flow and its dependencies. The timeout defaults to 10 seconds per solver query. The command exits with code 1 if it finds a counterexample, cannot finish a proof, encounters unsupported code or has no valid target.
 
-**Read the assumptions in the report.** A proof of `Main` depends on the listed blocks meeting their contracts. Formosa checks the flow logic and basic contract consistency. By default, generation leaves block contracts as assumptions. If the local cache contains matching verified implementations, Formosa rechecks them and lists each successful proof separately.
-
 Contracts support `int`, `long`, `bool`, parentheses, `+`, `-`, `*`, comparisons, `and`, `or`, `not` and `implies`. Integers wrap at 32 or 64 bits. [verification-overflow.fz](examples/verification-overflow.fz) demonstrates why adding one can make a number smaller. [verification-precondition.fz](examples/verification-precondition.fz) passes a potentially negative upper bound to `clamp`. Both examples intentionally fail.
 
 ```sh
@@ -243,7 +159,7 @@ formosa verify examples/verification-overflow.fz
 formosa verify examples/verification-precondition.fz
 ```
 
-The first reports `x = 2147483647` and `result = -2147483648`. Add `@requires x < 2147483647` to its flow to exclude overflow. In the second, add `@requires limit >= 0` to the flow to establish the block precondition.
+The first reports `x = 2147483647` and `result = -2147483648`. Add `@requires x < 2147483647` to its flow to exclude overflow. In the second, add `@requires limit >= 0` to the flow to establish the callee precondition.
 
 Flow bodies use the same arithmetic, comparison and Boolean operators, plus `/` and `%`, as in `next = stock + incoming`. `implies` is only for contracts. The verifier knows what the operators mean, so they add no assumptions. It can't yet check `/` and `%`. Both sides need the same type, and dividing by zero gives zero.
 
@@ -353,12 +269,7 @@ allowed, err := policy.CanTransition(policy.FlightStatusScheduled, policy.Flight
 ```
 
 The wrapper rejects out-of-domain enum values. Supported ports are `bool`, `int`, `long` and
-enums. Pick a pure flow other than `Main` with postconditions and no preconditions. Standard
-library blocks such as `lte` ship with Formosa. Other reachable function blocks need matching
-local pins. Neither export nor inspection calls a model.
-
-Standard library blocks have no postconditions, so a flow that calls one exports and runs its
-examples but cannot be `PROVEN`. Use a contracted block when CI must require the proof.
+enums. Pick a pure flow other than `Main` with postconditions and no preconditions.
 
 Add `--replace canTransition=manual/transition.go` to the export command to swap implementations.
 The Go file must belong to the selected package and provide the matching private function. Its
@@ -371,8 +282,7 @@ For release CI, use **`report --export DIR`**. Plain `report` checks the source 
 A replacement can pass every example and still be `ASSUMED`. A caller relying on it becomes
 `CONDITIONAL`. Archive the whole directory, including `formosa.lock.json` and any `_formosa/`
 evidence. Restore with `formosa export domain.fz --from saved-policy --out go-service/policy`
-and rerun the report. Proofs of pinned blocks count only with the same Z3 build and timeout that
-recorded them, so use the same Formosa release in CI. See the [swap and restore walkthrough](examples/flight-control-system/verification.md#export-swap-and-restore).
+and rerun the report.
 
 ## Preview the impact of an edit
 
@@ -393,15 +303,10 @@ See the [flight demonstration](examples/flight-control-system/verification.md#pr
 
 - **Review** follows dependencies from a change to its consumers. **Tests** lists named examples to
   inspect or rerun. The preview never executes them.
-- **Artifacts** distinguishes a changed definition from a missing local implementation. It predicts the
-  ordinary build and, for contracted blocks, the verified build. Relinking reflects changes to reachable
-  runtime inputs. An empty local cache can require generation even with unchanged sources.
+- **Relink** indicates whether a change affects reachable executable code.
 - **Proofs** identifies affected obligations conservatively. Add `--recheck` for actual results on all
   reachable guarantees. A library without `Main` checks its contracted flows and has no executable
   prediction. Use `--timeout 30` or `--proofs FILE` with `--recheck` as for `report`.
-
-The cache uses one definition digest and proof format. Older application pins will miss on the next
-build. Snapshot and impact commands leave them on disk.
 
 The default baseline is per entry under `.formosa/snapshots/`. Running `snapshot` again replaces it
 atomically after successful analysis. For CI, use `formosa snapshot main.fz --output baseline.json`
@@ -409,9 +314,8 @@ and `formosa impact main.fz --baseline baseline.json --json` with matching proje
 Keep the snapshot as a comparison artifact. It contains names, relative locations, fingerprints and
 dependency metadata. It cannot restore source or supply proof evidence.
 
-Neither command contacts a model or runs Go. The default preview needs no solver. It reads local
-cache records without changing them. The JSON output has `changes`, `review`, `tests`,
-`proofs`, `artifacts`, `relink`, `verification`, `diagnostics` and `summary`. Follow each finding's
+The default preview needs no solver. The JSON output has `changes`, `review`, `tests`,
+`proofs`, `relink`, `verification`, `diagnostics` and `summary`. Follow each finding's
 `path` from cause to consumer. A null `verification` means no recheck ran. Check `complete` before
 using predictions. Invalid input, missing or incompatible baselines and failed or inconclusive checks
 exit with status 1. An edit that needs review can still exit successfully.
@@ -430,26 +334,20 @@ formosa report examples/verified-clamp.fz --require-proven Main
 formosa report examples/verified-clamp.fz --require-proven Main --require-proven clamp --json
 ```
 
-With an empty cache, `Main` is **CONDITIONAL** on `clamp`. The block is **ASSUMED** and its two declared
-tests have unconfirmed execution. With matching [verified block evidence](#verify-generated-blocks),
-Formosa replays the proof. A successful replay makes both callables **PROVEN**. The report then shows
-that the generation harness passed both tests.
+The verifier checks both flow bodies. Both must be proven for this command to succeed.
 
 | Status | What it establishes |
 |---|---|
-| `PROVEN` | The obligations hold under the stated preconditions, with every block assumption discharged. |
-| `CONDITIONAL` | The flow proof depends on the listed block contracts. |
-| `ASSUMED` | A proof relies on this block's contract without a successful implementation replay. |
+| `PROVEN` | All obligations hold under the stated preconditions. |
+| `CONDITIONAL` | The proof relies on an assumed contract of an exported replacement. |
+| `ASSUMED` | A replacement implementation lies outside the proof. |
 | `TESTED` | Matching evidence confirms tests only. |
 | `TRUSTED` | The runtime or compiler supplies this implementation. |
 | `UNCHECKED` | No applicable proof or confirmed tests establish a guarantee. |
 | `FAILED` | A counterexample or inconsistent contract refutes an obligation. |
 | `INCONCLUSIVE` | Unsupported behavior, a failed dependency, a timeout or a checker error prevented verification. |
 
-Reporting works offline and leaves the cache untouched. It runs no model, Go tool, executable or test
-harness. Use `--timeout seconds` for the per-query deadline (default 10) and `--proofs FILE` for
-[explicit proofs](#supply-an-explicit-proof-with-antt-experimental). Only a matching verified record
-confirms generation tests. Ordinary cached code and flow test declarations leave execution unconfirmed.
+Use `--timeout seconds` for the per-query deadline (default 10) and `--proofs FILE` for explicit proofs.
 The proof covers the supported formal semantics and contracts. IR lowering, Go compilation and runtime
 behavior remain trusted. The report cannot certify an existing binary.
 
@@ -479,40 +377,11 @@ are `unchecked`. A `counterexample` maps observed names to strings so signed 64-
 For [the overflow example](examples/verification-overflow.fz), the map includes
 `{"result":"-2147483648","x":"2147483647"}`.
 
-For blocks, `proof.state` is `matching`, `missing`, `stale` or `corrupt`. A change to the definition,
-resolved contracts, solver or timeout can make evidence stale. Inspect `proof.explanation` and
-`proof.replay` separately. `tests` gives the declared names, count, harness evidence state and
-`confirmed` flag. Unavailable optional fields use `null`.
-
 With `report --export DIR --json`, the `export` object has `backend`,
 `root`, `name`, `digest` and nullable `replaced`. The selected root appears first. Confirmed
 examples refer to the export run. A replacement has origin `replacement`. The digest identifies
 the released source files, target and exporter versions. If the bundle cannot be validated, the
 command exits 1 with diagnostics and `export` is `null`.
-
-## Verify generated blocks
-
-Use `--verified` to ask the configured model for restricted implementations of reachable contracted blocks. This build needs your usual provider settings. The native package supplies Go and Z3. Run `verify` separately to check how flows use those blocks.
-
-```sh
-formosa crystallize examples/verified-clamp.fz --verified
-formosa verify examples/verified-clamp.fz
-```
-
-For example, the model can implement `clamp` with two lines of intermediate representation (IR).
-
-```text
-let bounded: int = if x < low then low else x
-return if bounded > high then high else bounded
-```
-
-Formosa checks the types, asks Z3 to prove every postcondition under the preconditions, then translates the proven IR to Go and runs the block tests. Counterexamples include inputs and the candidate's result. The model can use them to correct its next attempt. **Keep writing tests.** A block that always returns the lower bound meets a range guarantee alone but fails the upper-bound example in [verified-clamp.fz](examples/verified-clamp.fz).
-
-Each contracted block needs at least one `@ensures` and a pure signature using only `int`, `long` and `bool`. An inconclusive proof or exhausted retries stop that block from being built. Use `--verified --timeout 30` to allow 30 seconds per solver query and use the same `--timeout 30` when verifying the flow. Blocks without contracts, assets and effects keep their usual generation paths. Omitting `--verified` preserves ordinary generation and cache behavior.
-
-With matching evidence, the second command reports `Reverified block IR: clamp.` and zero block assumptions. A missing or stale record leaves the assumption visible. Edits to the block’s own contract, a different Z3 executable or a different solver timeout can invalidate evidence. **The proof covers the IR.** Go lowering, compilation and the runtime remain trusted. The report makes no claim about a previously built binary.
-
-To write the IR yourself, put it in a file and run `formosa implement program.fz clamp=clamp.ir --verified`.
 
 ## Language at a glance
 
@@ -520,7 +389,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 
 | To do this | Use | Example |
 | --- | --- | --- |
-| Describe a pure function | `block` with a signature, instructions and tests | [Calculator](examples/calculator.fz) |
+| Write a pure function | `flow` with a typed body and tests | [Calculator](examples/calculator.fz) |
 | Compute and connect functions | `flow` with operators, calls and local bindings | [Calorie goal](examples/calorie-goal.fz) |
 | Build text from values | `f"{won} won of {played}"` or `+` | [Console pong results](examples/console-pong/record.fz) |
 | Name a fixed value | `const Limit = 28000` | [Console pong rules](examples/console-pong/rules.fz) |
@@ -529,11 +398,11 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | Count through numbers | `for x in 0..10:` | [Console pong court](examples/console-pong/view.fz) |
 | Keep any number of values | `list<int>` with `map`, `filter`, `fold` and `for x in xs:` | [Leaderboard](examples/leaderboard.fz) |
 | Read input or print text | Import terminal functions | [Focus timer](examples/focus-timer/main.fz) |
-| Describe a side effect | `effect` with an `@effects` declaration | [Console snake](examples/console-snake.fz) |
+| Describe a side effect | `flow` with inferred or declared `@effects` | [Console snake](examples/console-snake.fz) |
 | Split a program into files | `@import` with a relative path | [Grade calculator](examples/grades.fz) |
-| Serve HTML, CSS and JavaScript | `asset` for generated content or `static asset` for literal text | [Flight control UI](examples/flight-control-system/ui.fz) |
+| Serve HTML, CSS and JavaScript | `@asset` for files or `static asset` for literal text | [Flight control UI](examples/flight-control-system/ui.fz) |
 
-**Comments.** Use standalone `//` lines in code. Inside a block description or literal asset, those lines become part of the content.
+**Comments.** Use standalone `//` lines in code. Inside a literal asset, those lines become part of the content.
 
 **Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers, `list<int>` for a list of any length and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
 
@@ -596,7 +465,7 @@ flow sample() -> out: Data
     expect sample().items[0] == 10
 ```
 
-**Tests.** The `test` command runs tests on pure flows. Their dependencies need bundled or previously built implementations. Formosa checks a block’s own tests when it generates that block.
+**Tests.** The `test` command runs named tests on pure flows, including project imports. The compiler suite checks standard library examples separately.
 
 [Browse examples](examples/) · [Standard library](modules/core/src/main/resources/stdlib/) · [Language and compiler details](CAPABILITIES.md)
 
@@ -606,9 +475,8 @@ flow sample() -> out: Data
 | --- | --- |
 | `go` or `gofmt` is missing | Check that the package still has `toolchains/go` beside `bin`. Source builds need Go on `PATH`. |
 | Z3 fails to start | Check `FORMOSA_Z3_PATH` first. If the installer’s copy of `toolchains/z3/bin/z3` is missing or lacks execute permission, rerun the installer. Source builds need `z3` on `PATH` or an explicit override. |
-| The model connection fails | Check `OPENAI_BASE_URL` and `OPENAI_MODEL`. For a local provider, make sure the server is running. |
 | `no pure flow tests found` | Put a named test inside a pure `flow`, as in `first.fz`. |
-| The output reflects an older edit | Run `build` or `crystallize` on the file you want to run. Programs share the executable at `.formosa/build/go/main`. |
+| The output reflects an older edit | Run `build` on the file you want to run. Programs share the executable at `.formosa/build/go/main`. |
 
 ## Working on Formosa
 

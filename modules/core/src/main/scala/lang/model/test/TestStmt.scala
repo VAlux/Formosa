@@ -2,7 +2,7 @@ package lang.model.test
 
 import lang.model.flow.FlowStmt
 
-/** Ordered test statement attached to a block or flow.
+/** Ordered test statement attached to a flow.
   *
   * Tests intentionally allow Flow-style setup statements interleaved with top-level expectations.
   */

@@ -6,8 +6,7 @@ import lang.model.flow.{FlowExpr, FlowStmt}
 
 /** Computes the union of [[EffectSet]]s reachable from a flow expression or statement.
   *
-  * Effects originate from three sources:
-  *   - The `inferredEffects` of a referenced block.
+  * Effects originate from two sources:
   *   - The declared `@effects` of a referenced builtin.
   *   - The previously-inferred effects of a flow that comes earlier in call order
   *     (passed in via `visibleFlowEffects`).
@@ -15,7 +14,6 @@ import lang.model.flow.{FlowExpr, FlowStmt}
   * Unknown callees contribute the empty set — they will be reported by [[lang.types.TypeChecker]].
   */
 private[parser] final class EffectInferencer(
-    blockEffects: Map[String, EffectSet],
     builtinEffects: Map[String, EffectSet],
     visibleFlowEffects: Map[String, EffectSet]
 ):
@@ -38,9 +36,8 @@ private[parser] final class EffectInferencer(
     case FlowExpr.Format(parts, _, _) =>
       parts.foldLeft(EffectSet.empty)((acc, part) => acc ++ inferExpr(part))
     case FlowExpr.Call(_, calleeName, args) =>
-      val calleeEffects = blockEffects
+      val calleeEffects = builtinEffects
         .get(calleeName)
-        .orElse(builtinEffects.get(calleeName))
         .orElse(visibleFlowEffects.get(calleeName))
         .getOrElse(EffectSet.empty)
       args.foldLeft(calleeEffects)((acc, arg) => acc ++ inferExpr(arg))

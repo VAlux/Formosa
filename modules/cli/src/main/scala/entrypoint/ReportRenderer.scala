@@ -36,20 +36,15 @@ object ReportRenderer:
         val explicit = p.explicitProof.fold("")(name => s" (@proof $name)")
         detail(s"$prefix ${p.description}$explicit")
       c.proof.foreach { proof =>
-        proof.replay match
-          case Some(PropertyOutcome.Proven) => detail("Implementation proof replayed successfully")
-          case Some(outcome)                => detail(s"Implementation proof replay ${id(outcome)}")
-          case None =>
-            proof.state.foreach { state =>
-              val reason = proof.explanation.fold("")(s => s" ($s)")
-              detail(s"No matching implementation proof: ${id(state)}$reason")
-            }
+        proof.state.foreach { state =>
+          val reason = proof.explanation.fold("")(s => s" ($s)")
+          detail(s"No matching implementation proof: ${id(state)}$reason")
+        }
       }
       if c.tests.names.nonEmpty then
         val result =
           if !c.tests.confirmed then "declared, execution unconfirmed"
-          else if report.exported.nonEmpty then "passed during export"
-          else "passed during generation"
+          else "passed during export"
         val count = c.tests.names.size
         val noun = if count == 1 then "test" else "tests"
         detail(s"$count $noun $result: ${c.tests.names.mkString(", ")}")
@@ -105,8 +100,7 @@ object ReportRenderer:
       Obj(
         "method" -> p.method,
         "state" -> string(p.state.map(id)),
-        "explanation" -> string(p.explanation),
-        "replay" -> string(p.replay.map(id))
+        "explanation" -> string(p.explanation)
       )
     ),
     "tests" -> Obj(

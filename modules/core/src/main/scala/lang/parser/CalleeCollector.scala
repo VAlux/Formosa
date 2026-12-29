@@ -6,7 +6,7 @@ import lang.model.test.{TestAssertion, TestStmt}
 
 /** Collects the set of callee names referenced from flow expressions, statements, and tests.
   *
-  * Used by the import resolver and the test-runner to determine which blocks/builtins a flow transitively depends on
+  * Used by the import resolver and the test-runner to determine which assets/builtins a flow transitively depends on
   * so that only the required compilation/test artifacts are produced.
   */
 private[lang] object CalleeCollector:

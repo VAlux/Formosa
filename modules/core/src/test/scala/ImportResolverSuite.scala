@@ -31,20 +31,18 @@ class ImportResolverSuite extends munit.FunSuite:
 
   tmp.test("single file without imports loads identically to parseProgramDef") { dir =>
     val f = write(dir, "prog.fz",
-      """|block add(a: int, b: int) -> int
-         |  Returns sum.
-         |  - add(a=1, b=2) == 3
+      """|flow add(a: int, b: int) -> int
+         |  add = a + b
          |""".stripMargin)
     val pd = load(f)
-    assertEquals(pd.blocks.length, 1)
-    assertEquals(pd.blocks.head.name, "add")
+    assertEquals(pd.flows.length, 1)
+    assertEquals(pd.flows.head.name, "add")
   }
 
-  tmp.test("imported block is visible to the importer's flow") { dir =>
+  tmp.test("imported flow is visible to the importer's flow") { dir =>
     write(dir, "lib.fz",
-      """|block double(x: int) -> int
-         |  Returns x * 2.
-         |  - double(x=3) == 6
+      """|flow double(x: int) -> int
+         |  double = x * 2
          |""".stripMargin)
     val main = write(dir, "main.fz",
       """|@import lib.fz
@@ -52,12 +50,10 @@ class ImportResolverSuite extends munit.FunSuite:
          |  r = double(n)
          |""".stripMargin)
     val pd = load(main)
-    assertEquals(pd.blocks.map(_.name), List("double"))
-    assertEquals(pd.flows.length, 1)
-    assertEquals(pd.flows.head.name, "Main")
+    assertEquals(pd.flows.map(_.name), List("double", "Main"))
   }
 
-  tmp.test("imported struct is usable as a port type in importer's block") { dir =>
+  tmp.test("imported struct is usable as a port type in importer's flow") { dir =>
     write(dir, "types.fz",
       """|struct Vec2
          |  x: double
@@ -65,26 +61,23 @@ class ImportResolverSuite extends munit.FunSuite:
          |""".stripMargin)
     val main = write(dir, "main.fz",
       """|@import types.fz
-         |block norm(v: Vec2) -> double
-         |  Returns the length of v.
-         |  - norm(v={"x": 3.0, "y": 4.0}) == 5.0
+         |flow norm(v: Vec2) -> double
+         |  norm = v.x
          |""".stripMargin)
     val pd = load(main)
     assertEquals(pd.structs.map(_.name), List("Vec2"))
-    assertEquals(pd.blocks.head.inputs.head.tpe, FormosaType.Named("Vec2"))
+    assertEquals(pd.flows.head.inputs.head.tpe, FormosaType.Named("Vec2"))
   }
 
-  tmp.test("transitive import: A imports B imports C; C's block visible in A's flow") { dir =>
+  tmp.test("transitive import: A imports B imports C; C's flow visible in A's flow") { dir =>
     write(dir, "c.fz",
-      """|block triple(x: int) -> int
-         |  Returns x * 3.
-         |  - triple(x=2) == 6
+      """|flow triple(x: int) -> int
+         |  triple = x * 3
          |""".stripMargin)
     write(dir, "b.fz",
       """|@import c.fz
-         |block double(x: int) -> int
-         |  Returns x * 2.
-         |  - double(x=3) == 6
+         |flow double(x: int) -> int
+         |  double = x * 2
          |""".stripMargin)
     val main = write(dir, "a.fz",
       """|@import b.fz
@@ -92,28 +85,25 @@ class ImportResolverSuite extends munit.FunSuite:
          |  t = triple(n)
          |""".stripMargin)
     val pd = load(main)
-    val blockNames = pd.blocks.map(_.name).toSet
-    assert(blockNames.contains("triple"), s"Expected 'triple' in $blockNames")
-    assert(blockNames.contains("double"), s"Expected 'double' in $blockNames")
+    val flowNames = pd.flows.map(_.name).toSet
+    assert(flowNames.contains("triple"), s"Expected 'triple' in $flowNames")
+    assert(flowNames.contains("double"), s"Expected 'double' in $flowNames")
   }
 
   tmp.test("diamond import: shared dependency is included exactly once") { dir =>
     write(dir, "d.fz",
-      """|block base(x: int) -> int
-         |  Returns x.
-         |  - base(x=1) == 1
+      """|flow base(x: int) -> int
+         |  base = x
          |""".stripMargin)
     write(dir, "b.fz",
       """|@import d.fz
-         |block bfn(x: int) -> int
-         |  Returns x + 1.
-         |  - bfn(x=1) == 2
+         |flow bfn(x: int) -> int
+         |  bfn = x
          |""".stripMargin)
     write(dir, "c.fz",
       """|@import d.fz
-         |block cfn(x: int) -> int
-         |  Returns x + 2.
-         |  - cfn(x=1) == 3
+         |flow cfn(x: int) -> int
+         |  cfn = x
          |""".stripMargin)
     val main = write(dir, "a.fz",
       """|@import b.fz
@@ -122,15 +112,14 @@ class ImportResolverSuite extends munit.FunSuite:
          |  r = base(n)
          |""".stripMargin)
     val pd = load(main)
-    val baseCount = pd.blocks.count(_.name == "base")
+    val baseCount = pd.flows.count(_.name == "base")
     assertEquals(baseCount, 1)
   }
 
   tmp.test("Main flow in imported file is excluded from the result") { dir =>
     write(dir, "lib.fz",
-      """|block add(a: int, b: int) -> int
-         |  Returns sum.
-         |  - add(a=1, b=2) == 3
+      """|flow add(a: int, b: int) -> int
+         |  add = a + b
          |
          |flow Main(a: int, b: int) -> int
          |  r = add(a, b)
@@ -146,21 +135,19 @@ class ImportResolverSuite extends munit.FunSuite:
   }
 
   tmp.test("circular import raises an error") { dir =>
-    write(dir, "b.fz", "@import a.fz\nblock f(x: int) -> f: int\n  Desc.\n  - f(x=1) == 1\n")
-    val a = write(dir, "a.fz", "@import b.fz\nblock g(x: int) -> g: int\n  Desc.\n  - g(x=1) == 1\n")
+    write(dir, "b.fz", "@import a.fz\nflow f(x: int) -> f: int\n  f = x\n")
+    val a = write(dir, "a.fz", "@import b.fz\nflow g(x: int) -> g: int\n  g = x\n")
     assert(expectFailure(ImportResolver.load(a)).diagnostics.nonEmpty)
   }
 
   tmp.test("name conflict between two imported files raises an error") { dir =>
     write(dir, "lib1.fz",
-      """|block add(a: int, b: int) -> int
-         |  Returns sum.
-         |  - add(a=1, b=2) == 3
+      """|flow add(a: int, b: int) -> int
+         |  add = a + b
          |""".stripMargin)
     write(dir, "lib2.fz",
-      """|block add(a: int, b: int) -> int
-         |  Also returns sum.
-         |  - add(a=2, b=3) == 5
+      """|flow add(a: int, b: int) -> int
+         |  add = a + b
          |""".stripMargin)
     val main = write(dir, "main.fz",
       """|@import lib1.fz
@@ -171,15 +158,13 @@ class ImportResolverSuite extends munit.FunSuite:
 
   tmp.test("name conflict between local definition and import raises an error") { dir =>
     write(dir, "lib.fz",
-      """|block add(a: int, b: int) -> int
-         |  Returns sum.
-         |  - add(a=1, b=2) == 3
+      """|flow add(a: int, b: int) -> int
+         |  add = a + b
          |""".stripMargin)
     val main = write(dir, "main.fz",
       """|@import lib.fz
-         |block add(a: int, b: int) -> add: int
-         |  Also returns sum.
-         |  - add(a=2, b=3) == 5
+         |flow add(a: int, b: int) -> add: int
+         |  add = a + b
          |""".stripMargin)
     assert(expectFailure(ImportResolver.load(main)).diagnostics.nonEmpty)
   }
@@ -188,9 +173,8 @@ class ImportResolverSuite extends munit.FunSuite:
     val sub = dir.resolve("sub")
     Files.createDirectories(sub)
     write(sub, "lib.fz",
-      """|block inc(x: int) -> int
-         |  Returns x + 1.
-         |  - inc(x=1) == 2
+      """|flow inc(x: int) -> int
+         |  inc = x + 1
          |""".stripMargin)
     val main = write(dir, "main.fz",
       """|@import sub/lib.fz
@@ -198,7 +182,7 @@ class ImportResolverSuite extends munit.FunSuite:
          |  r = inc(n)
          |""".stripMargin)
     val pd = load(main)
-    assertEquals(pd.blocks.map(_.name), List("inc"))
+    assertEquals(pd.flows.map(_.name), List("inc", "Main"))
   }
 
   tmp.test("importing a non-existent file raises an error") { dir =>
@@ -215,10 +199,10 @@ class ImportResolverSuite extends munit.FunSuite:
          |  r = between(n, 0, 10)
          |""".stripMargin)
     val pd = load(main)
-    assert(pd.blocks.exists(_.name == "between"))
-    assert(pd.blocks.exists(_.name == "clampLong"))
-    assert(pd.blocks.exists(_.name == "concatString"))
-    assertEquals(pd.flows.map(_.name), List("Main"))
+    assert(pd.flows.exists(_.name == "between"))
+    assert(pd.flows.exists(_.name == "clampLong"))
+    assert(pd.flows.exists(_.name == "concatString"))
+    assertEquals(pd.flows.last.name, "Main")
   }
 
   tmp.test("bundled stdlib runtime import contributes builtins") { dir =>
@@ -236,7 +220,7 @@ class ImportResolverSuite extends munit.FunSuite:
     assert(pd.builtins.exists(_.name == "sleepMs"))
     assert(pd.builtins.exists(_.name == "randomInt"))
     assert(pd.builtins.exists(_.name == "printLine"))
-    assertEquals(pd.flows.map(_.name), List("Main"))
+    assertEquals(pd.flows.last.name, "Main")
   }
 
   tmp.test("bundled aggregate runtime import contributes runtime builtins and helper flows") { dir =>

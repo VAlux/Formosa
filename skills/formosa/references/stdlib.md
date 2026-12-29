@@ -24,6 +24,7 @@ compiler includes the sources. To inspect declarations, parse a small
 | | one string | `trimString`, `lineCount` | string, int |
 | | text, part | `containsString` | bool |
 | | text, zero-based index | `lineAt` | string |
+| | one string | `lowercase`, `characters`, `stringLength` | string, list<string>, int |
 
 Use operators for arithmetic and comparisons, including string equality. `between`, `clamp` and `clampLong` include
 the endpoints and normalize reversed bounds. `longToInt` returns the nearest int for values outside the range.

@@ -82,7 +82,7 @@ SHA and include the synchronized queries. CI checks regeneration, queries, parsi
 Neovim installation. The smoke test compares incremental edits with fresh CRLF parses without
 a final newline.
 
-For visual checks, switch between light and dark themes in each editor. Check prompts and tests
+For visual checks, switch between light and dark themes in each editor. Check flow signatures and tests
 in `examples/calculator.fz`, comments and operators in `calorie-goal.fz`, mutation in
 `focus-timer/main.fz`, control flow in `console-snake.fz`, contracts in `verified-clamp.fz`, and literal
 text versus references in `flight-control-system/ui.fz`. Temporarily leave a call unfinished and check the next declaration.

@@ -9,10 +9,6 @@
   }, {
     "pattern":"\\QMETA-INF/services/java.time.zone.ZoneRulesProvider\\E"
   }, {
-    "pattern":"\\Qformosa-backends/go/stdlib/bundled/blocks/add.go\\E"
-  }, {
-    "pattern":"\\Qformosa-backends/go/stdlib/bundled/manifest.json\\E"
-  }, {
     "pattern":"\\Qgo/templates/flow_with_return.go.tmpl\\E"
   }, {
     "pattern":"\\Qgo/templates/formosa_unit.go.tmpl\\E"

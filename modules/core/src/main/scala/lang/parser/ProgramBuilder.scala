@@ -2,11 +2,11 @@ package lang.parser
 
 import lang.*
 import lang.model.*
-import lang.model.flow.{Flow, FlowLiteral, OrderedFlow}
+import lang.model.flow.{Flow, OrderedFlow}
 import lang.model.flow.Flow.{CallableTest, StructDef}
 import lang.source.SourceTemplateEngine
 import lang.types.{Signature, TypeChecker, TypeTable}
-import lang.verification.{Contract, ContractTypeChecker, FlowContracts}
+import lang.verification.{ContractTypeChecker, FlowContracts}
 
 import scala.collection.mutable.ListBuffer
 import scala.util.control.NonFatal
@@ -18,12 +18,12 @@ import scala.util.control.NonFatal
   * `Result.fromDiagnostics` decides whether the build succeeds.
   *
   * Phases (each method below maps to one phase):
-  *   - constant names, block contracts and constants in block tests
+  *   - constant names
   *   - struct type checks
   *   - derive validation and generated struct synthesis
   *   - generated callable expansion (assets, derive encoders/decoders)
   *   - name-conflict and duplicate-name checks
-  *   - block / builtin / effect validation
+  *   - builtin validation
   *   - flow lowering and per-flow validation
   *   - flow effect inference
   *   - test eligibility checks
@@ -48,28 +48,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
   private val constantValues = constants.map(c => c.name -> c.value).toMap
   private val inliner = ConstantInliner(constantValues)
-  private val blocks = raw.blocks.map { block =>
-    val definition = block.definition
-    definition.copy(tests = definition.tests.map(inliner.test), contract = blockContract(block))
-  }
+  private val staticAssets = raw.staticAssets
 
-  private def blockContract(block: RawBlock): Contract =
-    val (inputs, output) = (block.definition.inputs, block.definition.output)
-    val visible = constantValues -- inputs.map(_.name) -- block.outputLabel
-    try
-      val clauses = block.clauses.map { case RawClause(directive, text, source) =>
-        val result = Option.when(directive == "ensures")(output.tpe)
-        val label = block.outputLabel
-        directive -> ContractTypeChecker.check(text, source, inputs, result, outputLabel = label, constants = visible)
-      }
-      val (requires, ensures) = clauses.partition(_._1 == "requires")
-      Contract(requires.map(_._2), ensures.map(_._2))
-    catch
-      case error: ContractTypeChecker.Error =>
-        add(error.message, Some(error.source))
-        Contract()
-
-  private def blockSource(name: String): Option[SourceRef] = sources.blocks.get(name)
   private def builtinSource(name: String): Option[SourceRef] = sources.builtins.get(name)
   private def generatedSource(name: String): Option[SourceRef] = sources.generatedCallables.get(name)
   private def flowSource(name: String): Option[SourceRef] = sources.flows.get(name)
@@ -82,7 +62,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     validateConstants()
     validateStructFieldTypes()
     // Later phases follow struct fields, which has no end in a cycle.
-    if reportStructCycles() then return Result.fromDiagnostics(diagnostics.toList, ProgramDef(blocks = Nil))
+    if reportStructCycles() then return Result.fromDiagnostics(diagnostics.toList, ProgramDef(staticAssets = Nil))
 
     val supportedDerives = derives.flatMap(d => DeriveFormat.byToken(d.format).map(d -> _))
     reportUnsupportedDerives()
@@ -96,13 +76,10 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     validateDeriveConsistency(supportedDerives)
     validateNameConflicts(supportedDerives)
 
-    validateBlocks(allStructNames, allStructMap)
     validateBuiltins(allStructNames)
-    val blocksWithEffects = validateBlockEffects()
 
     validateAssetTemplates(generatedCallables, allStructs)
 
-    val blockMap = blocksWithEffects.map(b => b.name -> b).toMap
     val builtinMap = builtins.map(b => b.name -> b).toMap
 
     def containsEnum(t: FormosaType, seen: Set[String] = Set.empty): Boolean = resolve(t) match
@@ -116,11 +93,11 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       if declarations.size > 1 || allStructNames(name) then
         add(s"Duplicate type '$name'", sources.enums.get(name))
     }
-    val external = blocks.map(b => b.name -> (b.inputs, b.output)) ++
+    val external = staticAssets.map(b => b.name -> (b.inputs, b.output)) ++
       builtins.map(b => b.name -> (b.inputs, b.output)) ++ generatedCallables.map(g => g.name -> (g.inputs, g.output))
     external.foreach { case (name, (inputs, output)) =>
       if (output :: inputs).exists(p => containsEnum(p.tpe)) then
-        add(s"Enums are unsupported in block, builtin or generated signature '$name'", sources.callable(name))
+        add(s"Enums are unsupported in builtin or generated signature '$name'", sources.callable(name))
     }
     rawFlows.filter(_.name.equalsIgnoreCase("Main")).foreach { f =>
       if (f.output :: f.inputs).exists(p => containsEnum(p.tpe)) then
@@ -129,9 +106,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     val signatures = external ++ rawFlows.map(f => f.name -> (f.inputs, f.output))
     val table = TypeTable(domains, allStructMap, signatures.toMap.view.mapValues(Signature(_, _)).toMap)
     val flows = lowerRawFlows(table)
-    val flowsWithEffects = inferFlowEffects(flows, blockMap, builtinMap)
+    val flowsWithEffects = inferFlowEffects(flows, builtinMap)
 
-    val checkedBlocks = checkBlockTests(blocksWithEffects, table)
     validateFlowTests(flowsWithEffects)
 
     val orderedFlows = normalizeFlows(flowsWithEffects)
@@ -140,7 +116,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     Result.fromDiagnostics(
       diagnostics.toList,
       ProgramDef(
-        allStructs, checkedBlocks, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources, raw.enums,
+        allStructs, staticAssets, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources, raw.enums,
         constants
       )
     )
@@ -152,7 +128,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
         add(s"Constant '${c.name}' is already defined at ${first.path}:${first.line}", Some(c.source))
       }
     }
-    val declared = raw.enums.map(_.id) ++ structs.map(_.name) ++ blocks.map(_.name) ++ builtins.map(_.name) ++
+    val declared = raw.enums.map(_.id) ++ structs.map(_.name) ++ staticAssets.map(_.name) ++ builtins.map(_.name) ++
       rawFlows.map(_.name) ++ assets.map(_.name) ++ derives.flatMap(_.generatedNames)
     constants.filter(c => declared.contains(c.name)).foreach { c =>
       add(s"Constant '${c.name}' has the same name as another declaration", Some(c.source))
@@ -264,7 +240,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
   private def validateNameConflicts(supportedDerives: List[(RawDeriveDef, DeriveFormat)]): Unit =
     val generatedNames = assets.map(_.name) ++ derives.flatMap(_.generatedNames)
-    val userCallableNames = blocks.map(_.name).toSet ++ builtins.map(_.name).toSet ++ rawFlows.map(_.name).toSet
+    val userCallableNames = staticAssets.map(_.name).toSet ++ builtins.map(_.name).toSet ++ rawFlows.map(_.name).toSet
     val structMap = structs.map(s => s.name -> s).toMap
 
     generatedNames.groupBy(identity).foreach { case (name, occurrences) =>
@@ -274,7 +250,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     generatedNames.foreach { name =>
       if userCallableNames.contains(name) then
         add(
-          s"Generated callable '$name' conflicts with an existing block, builtin, or flow",
+          s"Generated callable '$name' conflicts with an existing static asset, builtin, or flow",
           generatedSource(name)
         )
       if structMap.contains(name) then
@@ -292,31 +268,6 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
         add(s"Derived result struct '$name' conflicts with an existing callable or generated name")
     }
 
-  private def validateBlocks(allStructNames: Set[String], allStructMap: Map[String, StructDef]): Unit =
-    blocks.foreach { block =>
-      rejectBytesInBlockSignature(block, allStructMap)
-      block.inputs.foreach { port =>
-        if port.tpe == FormosaType.Unit then
-          add(s"'unit' is not a valid input type in block '${block.name}.${port.name}'", blockSource(block.name))
-        if !FormosaType.isKnownType(port.tpe, allStructNames) then
-          add(s"Unknown type '${port.tpe}' in block '${block.name}'", blockSource(block.name))
-      }
-      if !FormosaType.isKnownType(block.output.tpe, allStructNames) then
-        add(s"Unknown type '${block.output.tpe}' in block '${block.name}'", blockSource(block.name))
-      try PromptInterpolation.validateBlock(block, structs)
-      catch
-        case NonFatal(error) =>
-          add(Option(error.getMessage).getOrElse("Invalid prompt interpolation"), blockSource(block.name))
-    }
-
-  private def rejectBytesInBlockSignature(block: BlockDef, allStructMap: Map[String, StructDef]): Unit =
-    block.inputs.foreach { port =>
-      if FormosaType.containsBytes(port.tpe, allStructMap) then
-        add(s"Block '${block.name}' cannot use 'bytes' in input '${port.name}' in V1", blockSource(block.name))
-    }
-    if FormosaType.containsBytes(block.output.tpe, allStructMap) then
-      add(s"Block '${block.name}' cannot use 'bytes' in output '${block.output.name}' in V1", blockSource(block.name))
-
   private def validateBuiltins(allStructNames: Set[String]): Unit =
     builtins.foreach { builtin =>
       builtin.inputs.foreach { port =>
@@ -327,29 +278,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       }
       if !FormosaType.isKnownType(builtin.output.tpe, allStructNames) then
         add(s"Unknown type '${builtin.output.tpe}' in builtin '${builtin.name}'", builtinSource(builtin.name))
-      if builtin.declaredEffects.isEmpty then
+      if builtin.declaredEffects.isEmpty && !BuiltinParser.purePrimitive(builtin.name) then
         add(s"Builtin '${builtin.name}' must declare non-empty @effects", builtinSource(builtin.name))
-    }
-
-  /** Verifies effect-block / pure-block consistency and returns blocks enriched with their inferred effect set. */
-  private def validateBlockEffects(): List[BlockDef] =
-    blocks.map { block =>
-      if block.isEffect && block.declaredEffects.forall(_.isEmpty) then
-        add(s"Effect block '${block.name}' must declare @effects", blockSource(block.name))
-      if !block.isEffect && block.declaredEffects.exists(_.nonEmpty) then
-        add(
-          s"Pure block '${block.name}' cannot declare @effects; use 'effect' instead",
-          blockSource(block.name)
-        )
-      val inferredEffects =
-        if block.isEffect then block.declaredEffects.getOrElse(EffectSet.empty) else EffectSet.empty
-      if block.declaredEffects.exists(_ != inferredEffects) then
-        add(
-          s"Block '${block.name}' declared @effects {${block.declaredEffects.map(EffectSet.render).getOrElse("")}} " +
-            s"do not match inferred effects {${EffectSet.render(inferredEffects)}}",
-          blockSource(block.name)
-        )
-      block.copy(inferredEffects = inferredEffects)
     }
 
   private def validateAssetTemplates(
@@ -414,10 +344,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     */
   private def inferFlowEffects(
       flows: List[Flow],
-      blockMap: Map[String, BlockDef],
       builtinMap: Map[String, BuiltinDef]
   ): List[Flow] =
-    val blockEffects = blockMap.view.mapValues(_.effectiveEffects).toMap
     val builtinEffects = builtinMap.view.mapValues(_.effectiveEffects).toMap
 
     val byName = flows.map(f => f.name -> f).toMap
@@ -430,7 +358,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     }
     val enriched = order.names.map(byName)
       .foldLeft((List.empty[Flow], Map.empty[String, EffectSet])) { case ((acc, visible), flow) =>
-        val inferencer = EffectInferencer(blockEffects, builtinEffects, visible)
+        val inferencer = EffectInferencer(builtinEffects, visible)
         val inferred = flow.statements.foldLeft(EffectSet.empty)((es, st) => es ++ inferencer.inferStmt(st))
         flow.declaredEffects.foreach { declared =>
           if inferred != declared then
@@ -451,41 +379,6 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       .map(f => f.name -> f)
       .toMap
     flows.map(f => enriched(f.name))
-
-  /** Validates block tests and checks their types. Literals stay as written, so block digests don't change. */
-  private def checkBlockTests(blocksWithEffects: List[BlockDef], table: TypeTable): List[BlockDef] =
-    blocksWithEffects.map { block =>
-      if block.tests.nonEmpty && block.effectiveEffects.nonEmpty then
-        add(s"Block '${block.name}' is effectful and cannot define tests", blockSource(block.name))
-      if block.tests.nonEmpty && hasBytesInSignature(block, table.structs) then
-        add(s"Block '${block.name}' tests do not support 'bytes' in V1", blockSource(block.name))
-      val tests = block.tests.map { test =>
-        val source = testSource(block.name, test, blockSource(block.name))
-        val invalid = CalleeCollector.collectTestCallees(test).filter(_ != block.name)
-        if invalid.nonEmpty then
-          add(
-            s"Block test '${test.name}' may only call the enclosing block '${block.name}', " +
-              s"found: ${invalid.toList.sorted.mkString(", ")}",
-            source
-          )
-          test
-        else
-          val (checked, errors) = TypeChecker(table, block.name, inTest = true, widenLiterals = false).test(test)
-          errors.foreach(e => add(e.message, e.source.orElse(source)))
-          if errors.isEmpty && usesEnum(checked) then add("Enums are unsupported in generated block tests", source)
-          checked
-      }
-      block.copy(tests = tests)
-    }
-
-  private def usesEnum(test: CallableTest): Boolean =
-    var found = false
-    TypeDependencies.visit(test) { case _: FlowLiteral.Variant => found = true }
-    found
-
-  private def hasBytesInSignature(block: BlockDef, allStructMap: Map[String, StructDef]): Boolean =
-    block.inputs.exists(p => FormosaType.containsBytes(p.tpe, allStructMap)) ||
-      FormosaType.containsBytes(block.output.tpe, allStructMap)
 
   private def validateFlowTests(flowsWithEffects: List[Flow]): Unit =
     flowsWithEffects.foreach { flow =>

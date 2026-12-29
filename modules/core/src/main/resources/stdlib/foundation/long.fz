@@ -1,22 +1,27 @@
 // Essential 64-bit integer functionality
 
-block minLong(left: long, right: long) -> result: long
-  Returns the smaller value.
+builtin widenInt(value: int) -> result: long
+  Extends a signed integer to 64 bits.
+
+builtin narrowLong(value: long) -> result: int
+  Saturates at the nearest signed 32-bit boundary.
+
+flow minLong(left: long, right: long) -> result: long
+  result = if left < right then left else right
 
   test order
     expect minLong(5, -2) == -2
     expect minLong(-2, 5) == -2
 
-block maxLong(left: long, right: long) -> result: long
-  Returns the larger value.
+flow maxLong(left: long, right: long) -> result: long
+  result = if left > right then left else right
 
   test order
     expect maxLong(5, -2) == 5
     expect maxLong(-2, 5) == 5
 
-block clampLong(value: long, lower: long, upper: long) -> result: long
-  Limits `value` to the inclusive range between `lower` and `upper`.
-  If the bounds are reversed, swaps them first.
+flow clampLong(value: long, lower: long, upper: long) -> result: long
+  result = maxLong(minLong(lower, upper), minLong(value, maxLong(lower, upper)))
 
   test inside and outside
     expect clampLong(5, 0, 10) == 5
@@ -26,15 +31,15 @@ block clampLong(value: long, lower: long, upper: long) -> result: long
   test reversed bounds
     expect clampLong(50, 10, 0) == 10
 
-block intToLong(value: int) -> result: long
-  Converts an int to the same value as a long.
+flow intToLong(value: int) -> result: long
+  result = widenInt(value)
 
   test extremes
     expect intToLong(2147483647) == 2147483647
     expect intToLong(-2147483648) == -2147483648
 
-block longToInt(value: long) -> result: int
-  Converts a long to an int. Values outside the int range become the nearest int.
+flow longToInt(value: long) -> result: int
+  result = narrowLong(value)
 
   test in range
     expect longToInt(-42) == -42

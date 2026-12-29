@@ -2,8 +2,37 @@
 
 // Essential pure string predicate helpers.
 
-block concatString(left: string, right: string) -> result: string
-  Concatenates `left` and `right` strings.
+builtin stringLength(text: string) -> result: int
+  Counts Unicode code points.
+
+builtin stringRepeat(text: string, count: int) -> result: string
+  Returns an empty string for nonpositive counts.
+
+builtin stringTrim(text: string) -> result: string
+  Removes leading and trailing Unicode whitespace.
+
+builtin stringContains(text: string, part: string) -> result: bool
+  Checks for a case-sensitive substring.
+
+builtin stringLines(text: string) -> result: list<string>
+  Splits LF and CRLF lines without a phantom final line.
+
+builtin lowercase(text: string) -> result: string
+  Converts Unicode letters to lowercase.
+
+builtin characters(text: string) -> result: list<string>
+  Returns one string per Unicode code point.
+
+flow padding(text: string, width: int) -> count: int
+  size = stringLength(text)
+  count = if width > size then width - size else 0
+
+  test counts Unicode code points
+    expect padding("é", 3) == 2
+    expect padding("kitten", 2) == 0
+
+flow concatString(left: string, right: string) -> result: string
+  result = f"{left}{right}"
 
   test concat
     expect concatString("formosa", "foundation") == "formosafoundation"
@@ -17,22 +46,22 @@ block concatString(left: string, right: string) -> result: string
   test concat whitespace
     expect concatString(" ", "foundation") == " foundation"
 
-block intToString(value: int) -> result: string
-  Returns the decimal digits of `value`, with a leading minus sign when negative.
+flow intToString(value: int) -> result: string
+  result = f"{value}"
 
   test values
     expect intToString(0) == "0"
     expect intToString(-2147483648) == "-2147483648"
 
-block longToString(value: long) -> result: string
-  Returns the decimal digits of `value`, with a leading minus sign when negative.
+flow longToString(value: long) -> result: string
+  result = f"{value}"
 
   test values
     expect longToString(7) == "7"
     expect longToString(-9223372036854775808) == "-9223372036854775808"
 
-block repeatString(text: string, count: int) -> result: string
-  Returns `text` repeated `count` times. Returns the empty string when `count` is zero or negative.
+flow repeatString(text: string, count: int) -> result: string
+  result = stringRepeat(text, count)
 
   test repeats
     expect repeatString("ab", 3) == "ababab"
@@ -40,9 +69,8 @@ block repeatString(text: string, count: int) -> result: string
   test none
     expect repeatString("ab", -1) == ""
 
-block padLeft(text: string, width: int) -> result: string
-  Adds spaces at the start of `text` until it has `width` Unicode code points.
-  Returns longer text unchanged. Display width can differ for wide characters.
+flow padLeft(text: string, width: int) -> result: string
+  result = concatString(repeatString(" ", padding(text, width)), text)
 
   test counts characters
     expect padLeft("é", 3) == "  é"
@@ -50,9 +78,8 @@ block padLeft(text: string, width: int) -> result: string
   test already long
     expect padLeft("abcd", 3) == "abcd"
 
-block padRight(text: string, width: int) -> result: string
-  Adds spaces at the end of `text` until it has `width` Unicode code points.
-  Returns longer text unchanged. Display width can differ for wide characters.
+flow padRight(text: string, width: int) -> result: string
+  result = concatString(text, repeatString(" ", padding(text, width)))
 
   test counts characters
     expect padRight("é", 3) == "é  "
@@ -60,20 +87,20 @@ block padRight(text: string, width: int) -> result: string
   test already long
     expect padRight("abcd", 3) == "abcd"
 
-block joinThree(first: string, second: string, third: string) -> result: string
-  Joins three strings in order.
+flow joinThree(first: string, second: string, third: string) -> result: string
+  result = f"{first}{second}{third}"
 
   test order
     expect joinThree("a", "-", "b") == "a-b"
 
-block trimString(text: string) -> result: string
-  Removes whitespace from both ends of `text`.
+flow trimString(text: string) -> result: string
+  result = stringTrim(text)
 
   test ends only
     expect trimString(" \ta b\n") == "a b"
 
-block containsString(text: string, part: string) -> result: bool
-  Returns `true` when `part` occurs in `text`. Case matters. The empty string occurs in every text.
+flow containsString(text: string, part: string) -> result: bool
+  result = stringContains(text, part)
 
   test case
     expect containsString("Formosa", "mos")
@@ -82,9 +109,8 @@ block containsString(text: string, part: string) -> result: bool
   test empty part
     expect containsString("", "")
 
-block lineCount(text: string) -> result: int
-  Returns the number of lines, including blank ones. A final newline does not start another line.
-  Empty text has no lines. Lines end with LF or CRLF.
+flow lineCount(text: string) -> result: int
+  result = stringLines(text).length
 
   test final newline
     expect lineCount("a\n\nb\n") == 3
@@ -94,9 +120,9 @@ block lineCount(text: string) -> result: int
     expect lineCount("") == 0
     expect lineCount("\n") == 1
 
-block lineAt(text: string, index: int) -> result: string
-  Returns the line at the zero-based `index` without its line ending. Uses the same lines as `lineCount`.
-  Returns the empty string when `index` is out of range.
+flow lineAt(text: string, index: int) -> result: string
+  lines = stringLines(text)
+  result = if index >= 0 and index < lines.length then lines[index] else ""
 
   test lines
     expect lineAt("a\r\n\nb\n", 0) == "a"

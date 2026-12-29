@@ -1,15 +1,15 @@
 // Flight Control UI Assets
 
 // Static, inline assets for the flight control system, decomposed into
-// composable `StaticAsset` blocks. Each block is an indented literal snippet; the
+// composable static assets. Each asset is an indented literal snippet; the
 // linker writes each one to `<binary>/web/` and the api flow inlines the
 // top-level composers (`renderIndexBody`, `renderDetailBody`, `renderStylesCss`,
 // `renderAppJs`) into the served HTML response. Composers use `${name()}`
-// references to assemble their content from the smaller building blocks at link
+// references to assemble their content from the smaller fragments at link
 // time — there is no runtime template engine; the on-disk files are fully baked.
 
 // The HTML composers are decomposed into header, toolbar, table, and editor-modal
-// fragments. The CSS lives as one block because its rules are interleaved by
+// fragments. The CSS lives as one asset because its rules are interleaved by
 // design. The client script is decomposed into a baked-in seed, top-level
 // constants and state, DOM/data helpers, API wrappers, table renderer, editor,
 // detail panel, and the DOMContentLoaded boot wiring; `renderAppJs` composes the

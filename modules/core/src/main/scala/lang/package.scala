@@ -2,17 +2,13 @@ package object lang:
   type Port = lang.model.Port
   val Port = lang.model.Port
 
-  type BlockDef = lang.model.BlockDef
-  val BlockDef = lang.model.BlockDef
+  type StaticAssetDef = lang.model.StaticAssetDef
+  val StaticAssetDef = lang.model.StaticAssetDef
 
   type BuiltinDef = lang.model.BuiltinDef
   val BuiltinDef = lang.model.BuiltinDef
 
-  type Block = lang.model.Block
-  val Block = lang.model.Block
 
-  type BlockState = lang.model.BlockState
-  val BlockState = lang.model.BlockState
 
   type OrderedBinding = lang.model.flow.Flow.OrderedBinding
   val OrderedBinding = lang.model.flow.Flow.OrderedBinding

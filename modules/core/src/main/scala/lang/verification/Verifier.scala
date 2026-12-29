@@ -33,7 +33,5 @@ trait ConfiguredVerifier extends Verifier:
 
 final case class FlowProof(name: String, obligations: List[String])
 final case class VerificationReport(
-    flows: List[FlowProof],
-    assumedBlocks: List[String],
-    verifiedBlocks: List[String] = Nil
+    flows: List[FlowProof]
 )

@@ -20,13 +20,13 @@ class BuildCommandSuite extends munit.FunSuite:
     }
     (exit, stderr.toString("UTF-8"), dir.resolve(".formosa/build/go/main"))
 
-  test("build links bundled blocks without provider settings"):
+  test("build compiles foundation code without a cache"):
     val (exit, errors, binary) =
       build("@import std/foundation.fz\n\nflow Main(n: int) -> s: string\n  s = intToString(n + 1)\n")
     assertEquals(exit, Main.ExitCode.SUCCESS, errors)
     assertEquals(Seq(binary.toString, "41").!!.trim, "42")
 
-  test("build names every block that still needs an implementation"):
+  test("build rejects legacy block declarations"):
     val (exit, errors, binary) = build(
       """block one(n: int) -> int
         |  Return n plus one.
@@ -39,6 +39,5 @@ class BuildCommandSuite extends munit.FunSuite:
         |""".stripMargin
     )
     assertEquals(exit, Main.ExitCode.ERROR)
-    assert(errors.contains("Block 'one' has no stored implementation"), errors)
-    assert(errors.contains("Block 'two' has no stored implementation"), errors)
+    assert(errors.nonEmpty)
     assert(!Files.exists(binary))

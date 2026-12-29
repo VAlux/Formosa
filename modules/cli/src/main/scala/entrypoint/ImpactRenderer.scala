@@ -33,20 +33,6 @@ object ImpactRenderer:
       }),
       "review" -> Arr.from(r.review.map(finding)),
       "tests" -> Arr.from(r.tests.map(finding)),
-      "artifacts" -> Arr.from(
-        r.artifacts.map(a =>
-          Obj(
-            "name" -> a.name,
-            "definitionChanged" -> a.changed,
-            "action" -> a.action,
-            "state" -> a.state,
-            "reason" -> a.reason,
-            "verifiedAction" -> optional(a.verifiedAction),
-            "evidence" -> optional(a.evidence),
-            "evidenceReason" -> optional(a.evidenceReason)
-          )
-        )
-      ),
       "proofs" -> Arr.from(r.proofs.map(finding)),
       "relink" -> r.relink.fold[Value](ujson.Null)(ujson.Bool(_)),
       "verification" -> r.verification.fold[Value](ujson.Null)(ReportRenderer.value),
@@ -59,9 +45,7 @@ object ImpactRenderer:
         "changes" -> r.changes.size,
         "review" -> r.review.size,
         "tests" -> r.tests.size,
-        "proofs" -> r.proofs.size,
-        "regenerate" -> r.artifacts.count(_.action == "regenerate"),
-        "reuse" -> r.artifacts.count(_.action == "reuse")
+        "proofs" -> r.proofs.size
       )
     ).render()
 
@@ -88,16 +72,6 @@ object ImpactRenderer:
     section("REVIEW", r.review.map(f => path(f) + location(f.node)))
     section("TESTS TO REVIEW (not executed)", r.tests.map(f => path(f) + location(f.node)))
     section("PROOFS TO RECHECK", r.proofs.map(f => s"${path(f)}  (${f.reason})${location(f.node)}"))
-    section(
-      "ARTIFACTS",
-      r.artifacts.map { a =>
-        val definition = if a.changed then "definition changed" else "definition unchanged"
-        val verified = a.verifiedAction.fold("") { action =>
-          s" | verified build $action (${a.evidenceReason.orElse(a.evidence).getOrElse("")})"
-        }
-        s"${a.name} — $definition, ${a.action} (${a.reason})$verified"
-      }
-    )
     r.relink.foreach(value => lines += (if value then "\nRelink required by changes." else "\nNo relink from changes."))
     r.verification.foreach(v => lines += "\n" + ReportRenderer.text(v))
     lines.result().mkString("\n")

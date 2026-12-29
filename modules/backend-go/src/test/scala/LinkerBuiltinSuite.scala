@@ -13,9 +13,8 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val result = unwrap(Linker().link(
       LinkerContext(
         flow = program.orderedFlows.find(_.name == "Main").get,
-        blockDefs = Map.empty,
+        assets = Map.empty,
         builtinDefs = program.builtins.map(b => b.name -> b).toMap,
-        blockArtifacts = Map.empty,
         allFlows = Map.empty,
         structs = program.structs,
         enums = program.enums,
@@ -34,9 +33,8 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val result = unwrap(Linker().link(
       LinkerContext(
         flow = program.orderedFlows.find(_.name == "Main").get,
-        blockDefs = program.blocks.map(block => block.name -> block).toMap,
+        assets = program.staticAssets.map(asset => asset.name -> asset).toMap,
         builtinDefs = program.builtins.map(b => b.name -> b).toMap,
-        blockArtifacts = Map.empty,
         allFlows = program.orderedFlows.filterNot(_.name == "Main").map(flow => flow.name -> flow).toMap,
         structs = program.structs,
         enums = program.enums,
@@ -62,9 +60,8 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val result = unwrap(Linker().link(
       LinkerContext(
         flow = program.orderedFlows.find(_.name == "Main").get,
-        blockDefs = Map.empty,
+        assets = Map.empty,
         builtinDefs = Map.empty,
-        blockArtifacts = Map.empty,
         allFlows = Map.empty,
         structs = program.structs,
         outputDir = outputDir,
@@ -89,9 +86,8 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val result = unwrap(Linker().link(
       LinkerContext(
         flow = program.orderedFlows.find(_.name == "Main").get,
-        blockDefs = Map.empty,
+        assets = Map.empty,
         builtinDefs = Map.empty,
-        blockArtifacts = Map.empty,
         allFlows = Map.empty,
         structs = program.structs,
         outputDir = outputDir,
@@ -110,10 +106,9 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     val result = unwrap(Linker().link(
       LinkerContext(
         flow = program.orderedFlows.find(_.name == "Main").get,
-        blockDefs = Map.empty,
+        assets = Map.empty,
         builtinDefs = program.builtins.map(b => b.name -> b).toMap,
         generatedDefs = program.generatedCallables.map(g => g.name -> g).toMap,
-        blockArtifacts = Map.empty,
         allFlows = program.orderedFlows.filterNot(_.name == "Main").map(flow => flow.name -> flow).toMap,
         structs = program.structs,
         outputDir = outputDir,
@@ -255,7 +250,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
       )
     )
 
-    assert(report.diagnostics.exists(_.message.contains("Unknown block, builtin, generated callable, or flow 'toJson'")))
+    assert(report.diagnostics.exists(_.message.contains("Unknown static asset, builtin, generated callable, or flow 'toJson'")))
 
   test("effect-driven unit Main runs without synthetic output"):
     val (outputDir, result) = linkProgram(
@@ -584,3 +579,34 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     assert(result.success, clues(result.stderr, result.stdout))
     val out = Process(Seq(dir.resolve("main").toString), None, "TZ" -> "UTC").!!
     assertEquals(out, "1970-01-01T00:00:00Z\n1970-01-02\n\n\u001b[0m\n")
+
+  test("builds reachable static assets and nested references without a storage directory"):
+    val program = unwrap(Parser.parseProgramDef(
+      """static asset omitted() -> body: string
+        |  @content-type text/html
+        |
+        |  unused
+        |
+        |static asset title() -> body: string
+        |  @content-type text/html
+        |
+        |  Formosa
+        |
+        |static asset page() -> body: string
+        |  @content-type text/html
+        |  @path web
+        |
+        |  <h1>${title()}</h1>
+        |
+        |flow Main() -> body: string
+        |  body = page()
+        |""".stripMargin
+    ))
+    val base = Files.createTempDirectory("formosa-static-build-")
+    val core = entrypoint.Core(backend.go.GoBackend, base)
+    unwrap(lang.compiler.Builder.build(core)(program))
+    val output = base.resolve("build/go")
+    assertEquals(runBinary(output), "<h1>Formosa\n</h1>")
+    assert(Files.isRegularFile(output.resolve("web/page.html")))
+    assert(Files.notExists(output.resolve("omitted.html")))
+    assert(Files.notExists(base.resolve("cas")))

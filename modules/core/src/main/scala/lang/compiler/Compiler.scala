@@ -1,21 +1,17 @@
 package lang.compiler
 
-import lang.backend.BlockCompiler
 import lang.model.flow.OrderedFlow
 import lang.model.flow.Flow.StructDef
-import lang.model.{BlockDef, BuiltinDef, GeneratedCallableDef, Port, FormosaType}
+import lang.model.{StaticAssetDef, BuiltinDef, GeneratedCallableDef, Port, FormosaType}
 
 import java.nio.file.Path
-
-trait Compiler extends BlockCompiler
 
 /** Backend-neutral inputs required to build one Formosa program artifact. */
 case class LinkerContext(
     flow: OrderedFlow,
-    blockDefs: Map[String, BlockDef],
+    assets: Map[String, StaticAssetDef],
     builtinDefs: Map[String, BuiltinDef],
     generatedDefs: Map[String, GeneratedCallableDef] = Map.empty,
-    blockArtifacts: Map[String, lang.backend.GeneratedArtifact],
     allFlows: Map[String, OrderedFlow],
     structs: List[StructDef] = Nil,
     outputDir: Path,

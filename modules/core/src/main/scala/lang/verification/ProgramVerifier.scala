@@ -13,20 +13,15 @@ import scala.util.boundary.break
 object ProgramVerifier:
   final case class ProofFailure(report: DiagnosticReport, counterexample: Option[Map[String, String]] = None)
 
-  def verifyBlock(implementation: BlockImplementation, verifier: Verifier): Either[ProofFailure, Unit] =
-    val session = new Session(ProgramDef(blocks = Nil), verifier)
-    session.check(_.verifyBlock(implementation)).result
-
   def verify(
       program: ProgramDef,
       verifier: Verifier,
-      flow: Option[String] = None,
-      evidence: BlockDef => Option[BlockImplementation] = _ => None
+      flow: Option[String] = None
   ): Result[VerificationReport] =
     val targets = flow match
       case None       => program.flows.filter(_.contract.ensures.nonEmpty)
       case Some(name) => program.flows.filter(_.name == name)
-    val names = program.flows.map(_.name) ++ program.blocks.map(_.name) ++ program.builtins.map(_.name)
+    val names = program.flows.map(_.name) ++ program.staticAssets.map(_.name) ++ program.builtins.map(_.name)
     if targets.isEmpty then
       Result.failure(
         DiagnosticDomain.verification,
@@ -39,23 +34,7 @@ object ProgramVerifier:
     else
       val session = new Session(program, verifier)
       val failures = targets.flatMap(t => session.flow(t).diagnostics)
-      val assumed = session.flows.values.flatMap(_.assumptions).toSet
-      // A cache record alone cannot discharge an assumption. Replay its typed implementation with this solver.
-      val checked = program.blocks.filter(b => assumed(b.name)).flatMap { block =>
-        evidence(block).filter(_.block == block).map(ir => block.name -> verifyBlock(ir, verifier))
-      }
-      val verified = checked.collect { case (name, Right(_)) => name }.sorted
-      val assumptions = assumed.toList.sorted.diff(verified)
-      val replayFailures = checked.flatMap(_._2.left.toOption.toList.flatMap(_.report.diagnostics))
-      val diagnostics = (failures ++ replayFailures).distinct.map { diagnostic =>
-        if assumptions.isEmpty then diagnostic
-        else
-          diagnostic.copy(detailBlocks =
-            diagnostic.detailBlocks :+
-              DiagnosticDetail("Assumed block contracts", assumptions.mkString(", "))
-          )
-      }
-      Result.fromDiagnostics(diagnostics, VerificationReport(session.proofs, assumptions, verified))
+      Result.fromDiagnostics(failures.distinct, VerificationReport(session.proofs))
 
   private[verification] final case class Attempt(
       result: Either[ProofFailure, Unit],
@@ -118,10 +97,6 @@ object ProgramVerifier:
               depend(target.name, contract(target.name, target.contract))
               assumptions += target.name
             else depend(target.name, flow(target, ancestors))
-
-          def assume(block: BlockDef): Unit =
-            depend(block.name, contract(block.name, block.contract))
-            assumptions += block.name
 
           private def property(vc: VerificationCondition, kind: PropertyKind, outcome: PropertyOutcome) =
             PropertyReport(kind, vc.description, outcome, vc.source, vc.proof.map(_.name))

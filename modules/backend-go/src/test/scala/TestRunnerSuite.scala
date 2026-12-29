@@ -1,6 +1,5 @@
 import entrypoint.Core
 import _root_.backend.go.GoBackend
-import http.{ChatMessage, CompletionClient, CompletionResult, TokenUsage}
 import lang.compiler.TestRunner
 import lang.parser.Parser
 
@@ -9,17 +8,7 @@ import testsupport.TestSupport.*
 
 class TestRunnerSuite extends munit.FunSuite:
 
-  private val stubClient = new CompletionClient:
-    override def complete(messages: Seq[ChatMessage], temperature: Double): CompletionResult =
-      sys.error("Completion client should not be used by flow tests")
-
-  private def core: Core =
-    Core(
-      client = stubClient,
-      timeoutSeconds = 10,
-      buildArtifacts = false,
-      backend = GoBackend
-    )
+  private def core = Core(GoBackend)
 
   private def writeTempProgram(contents: String) =
     val file = Files.createTempFile("formosa-test-runner-", ".fz")
@@ -288,26 +277,7 @@ class TestRunnerSuite extends munit.FunSuite:
     )
     unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
 
-  test("fails when a flow test reaches a fluid block dependency"):
-    val program = unwrap(Parser.parseProgramDef(
-      """block add1(x: int) -> result: int
-        |  Returns x plus one.
-        |
-        |  test self check
-        |    expect add1(1) == 2
-        |
-        |flow helper(n: int) -> result: int
-        |  result = add1(n)
-        |
-        |  test depends on fluid block
-        |    expect helper(1) == 2
-        |""".stripMargin
-    ))
-
-    val report = expectFailure(TestRunner.run(core)(program))
-    assert(render(report).contains("fluid block 'add1'"), render(report))
-
-  test("runs tests for bundled concatString when each call reuses the previous result"):
+  test("runs tests for concatString when each call reuses the previous result"):
     val file = writeTempProgram(
       """@import std/foundation.fz
         |
@@ -326,8 +296,8 @@ class TestRunnerSuite extends munit.FunSuite:
 
   test("aggregates failures across multiple tested flows"):
     val program = unwrap(Parser.parseProgramDef(
-      """block add1(x: int) -> result: int
-        |  Returns x plus one.
+      """flow add1(x: int) -> result: int
+        |  result = x
         |
         |flow helperA(n: int) -> result: int
         |  result = add1(n)
@@ -345,11 +315,12 @@ class TestRunnerSuite extends munit.FunSuite:
 
     val report = expectFailure(TestRunner.run(core)(program))
     assertEquals(report.diagnostics.size, 2)
-    assert(report.diagnostics.forall(_.message.contains("fluid block 'add1'")), render(report))
+    assert(report.diagnostics.forall(_.message.contains("Flow tests failed")), render(report))
 
   test("the compiled flight policy agrees with all 36 decisions, including pairs outside the proof"):
     val text = Files.readString(java.nio.file.Path.of("examples/flight-control-system/domain.fz"))
-    val policy = text.substring(text.indexOf("enum FlightStatus"), text.indexOf("block filterFlightsJson"))
+    val policy = text.substring(text.indexOf("enum FlightStatus")).linesIterator
+      .drop(1).takeWhile(line => !line.matches("^(struct|flow (?!canTransition)|enum|const).*")).mkString("enum FlightStatus\n", "\n", "\n")
     val states = List("Scheduled", "Delayed", "Departed", "InAir", "Landed", "Cancelled")
     val expected = List("011001", "001001", "000100", "000010", "000000", "000000")
     val matrix = for

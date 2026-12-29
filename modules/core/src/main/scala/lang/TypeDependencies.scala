@@ -4,7 +4,7 @@ import lang.model.FormosaType
 import lang.model.flow.{FlowExpr, FlowLiteral}
 import scala.collection.mutable
 
-/** A block can use its ports (including interpolated fields) and literals in its own tests. Literal inference considers
+/** Literal inference considers
   * every struct with the same field names, even without an expected type.
   */
 object TypeDependencies:
@@ -36,16 +36,3 @@ object TypeDependencies:
         result ++= (if candidates.isEmpty then structs else candidates).map(_.name)
     }
     result.toSet
-
-  def forBlock(block: BlockDef, structs: List[StructDef]): List[StructDef] =
-    val byName = structs.map(s => s.name -> s).toMap
-    val roots = (block.output :: block.inputs).flatMap(p => names(p.tpe)) ++ literals(block.tests, structs)
-    val needed = mutable.Set.empty[String]
-    val pending = mutable.Queue.from(roots)
-    while pending.nonEmpty do
-      val id = pending.dequeue()
-      if needed.add(id) then
-        byName.get(id) match
-          case None    => return structs
-          case Some(s) => pending ++= s.fields.flatMap(f => names(f.tpe))
-    structs.filter(s => needed(s.name))

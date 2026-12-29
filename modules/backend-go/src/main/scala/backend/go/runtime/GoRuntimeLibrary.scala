@@ -19,6 +19,7 @@ object GoRuntimeLibrary:
   val failures: String = GoSourceTemplateEngine.renderGoFile(Set("fmt", "os"), source("failure.go"))
 
   private def importsFor(family: String): Set[String] = family match
+    case "foundation" => Set("strings", "strconv", "unicode/utf8")
     case "env"      => Set("os")
     case "fs"       => Set("io", "os", "unicode/utf8")
     case "http"     => Set("bufio", "fmt", "io", "net", "net/http", "strings", "sync")
@@ -30,6 +31,7 @@ object GoRuntimeLibrary:
     case _           => Set.empty
 
   private def sourceFor(family: String): List[String] = family match
+    case "foundation" => List(source("foundation.go"))
     case "env"      => List(source("env.go"))
     case "fs"       => List(source("error_code.go"), source("fs.go"))
     case "http"     => List(source("http.go"))

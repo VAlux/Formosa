@@ -63,28 +63,45 @@ flow canTransition(fromStatus: FlightStatus, toStatus: FlightStatus) -> allowed:
   test cancelled flights cannot depart
     expect canTransition(FlightStatus.Cancelled, FlightStatus.Departed) == false
 
-block filterFlightsJson(requestBody: string) -> body: string
-  Parses `requestBody` as JSON with this shape:
+struct FlightQuery
+  @derives json as queryToJson, queryFromJson
+  flights: list<Flight>
+  search: string
+  status: string
+  page: int
+  pageSize: int
 
-  `{"flights":[{"id":1,"flightNumber":"FM101","origin":"KBP","destination":"WAW","departureTime":"2031-05-10T08:30","arrivalTime":"2031-05-10T10:15","status":"SCHEDULED"}],"search":"","status":"","page":1,"pageSize":5}`
+struct FlightPage
+  @derives json as pageToJson, pageFromJson
+  flights: list<Flight>
+  total: int
+  page: int
+  pageSize: int
+  maxPage: int
+  error: string
 
-  Return minified JSON with fields in this exact order:
+flow matchesFlight(item: Flight, term: string, status: string) -> ok: bool
+  route = containsString(lowercase(item.origin), term) or containsString(lowercase(item.destination), term)
+  name = containsString(lowercase(item.flightNumber), term)
+  ok = (status == "" or item.status == status) and (name or route)
 
-  `{"flights":[...],"total":0,"page":1,"pageSize":5,"maxPage":1,"error":""}`
-
-  Filtering rules:
-
-  - Match `search` case-insensitively against `flightNumber`, `origin`, and `destination`.
-  - Use simple substring matching only; do not infer city names from airport codes.
-  - Empty `search` matches all flights.
-  - Empty `status` matches all statuses.
-  - Non-empty `status` matches flights whose `status` exactly equals it.
-  - Apply pagination after filtering.
-  - Clamp `page` into the valid page range.
-  - Use `pageSize` as a positive integer; if it is less than 1, use `5`.
-  - `maxPage` is at least `1`.
-  - Preserve matching flights in their original order and preserve all flight fields in the same field order shown above.
-  - For malformed JSON or a missing `flights` array, return `{"flights":[],"total":0,"page":1,"pageSize":5,"maxPage":1,"error":"invalid request"}`.
+flow filterFlightsJson(requestBody: string) -> body: string
+  decoded = queryFromJson(requestBody)
+  query = decoded.value
+  term = lowercase(query.search)
+  matches = query.flights.filter(item => matchesFlight(item, term, query.status))
+  size = if query.pageSize > 0 then query.pageSize else 5
+  pages = 1 + max(0, matches.length - 1) / size
+  page = clamp(query.page, 1, pages)
+  items = matches.drop((page - 1) * size).take(size)
+  body = pageToJson({
+    flights: items,
+    total: matches.length,
+    page: page,
+    pageSize: size,
+    maxPage: pages,
+    error: if decoded.ok then "" else "invalid request"
+  })
 
   test filters by search
 

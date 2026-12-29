@@ -56,7 +56,7 @@ class TypeCheckerSuite extends munit.FunSuite:
     )
     rejects(
       "  out = missing(n)",
-      "Unknown block, builtin, generated callable, or flow 'missing' referenced in flow 'run'"
+      "Unknown static asset, builtin, generated callable, or flow 'missing' referenced in flow 'run'"
     )
     rejects("  out = run(n, big, text, flag, p, xs, c)", "Recursive calls to flow 'run' are unsupported")
     rejects("  x = log(text)\n  out = 1", "'x' needs a value, but this gives none")
@@ -234,14 +234,14 @@ class TypeCheckerSuite extends munit.FunSuite:
       List("Test 't': Both sides of '==' must have the same type, found int and string" -> Some(6))
     )
 
-  test("block tests"):
-    def block(line: String) = errors(s"block half(n: int) -> int\n  Halve $${n}.\n\n  test t\n    $line")
-    assertEquals(block("expect half(1, 2) == 1"), List("Test 't': 'half' needs 1 argument, found 2" -> Some(5)))
+  test("flow test arguments"):
+    def checkTest(line: String) = errors(s"flow half(n: int) -> int\n  half = n / 2\n\n  test t\n    $line")
+    assertEquals(checkTest("expect half(1, 2) == 1"), List("Test 't': 'half' needs 1 argument, found 2" -> Some(5)))
     assertEquals(
-      block("expect half(\"a\") == 1"),
+      checkTest("expect half(\"a\") == 1"),
       List("Test 't': Expected int for 'n' of 'half', found string" -> Some(5))
     )
-    assertEquals(block("expect half(4) == 2"), Nil)
+    assertEquals(checkTest("expect half(4) == 2"), Nil)
 
   test("a flow can call a later flow, but not in a cycle"):
     assertEquals(errors("flow run(n: int) -> out: int\n  out = after(n)\n\nflow after(n: int) -> r: int\n  r = n"), Nil)

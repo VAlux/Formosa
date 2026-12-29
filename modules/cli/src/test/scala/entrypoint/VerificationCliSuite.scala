@@ -33,13 +33,11 @@ class VerificationCliSuite extends munit.FunSuite:
       assert(text.contains("[verification]"), text)
     }
 
-  test("focused verification reports transitive assumptions without loading configuration"):
+  test("focused verification checks transitive flow contracts without loading configuration"):
     requireSolver()
     val (exit, text) = verify("examples/verified-composition.fz", "--flow", "Main", "--timeout", "30")
     assertEquals(exit, 0, text)
-    assert(text.contains("Verified 2 flows under 1 block assumption."), text)
-    assert(text.contains("Assumed block contracts:\n  clamp"), text)
-    assert(text.contains("Generated block implementations were not checked."), text)
+    assert(text.contains("Verified 3 flows."), text)
 
   test("a named proof requires an explicit artifact even when Z3 can prove the formula"):
     val (exit, text) = verify("examples/verified-explicit.fz")
@@ -52,7 +50,7 @@ class VerificationCliSuite extends munit.FunSuite:
     val src = "examples/verified-explicit.fz"
     val (exit, text) = verify(src, "--proofs", "examples/verified-explicit.proof", "--timeout", "30")
     assertEquals(exit, 0, text)
-    assert(text.contains("Verified 2 flows under 0 block assumptions."), text)
+    assert(text.contains("Verified 2 flows."), text)
     assert(text.contains("experimental AnTT"), text)
     val wrong = Files.createTempFile("wrong", ".proof")
     try

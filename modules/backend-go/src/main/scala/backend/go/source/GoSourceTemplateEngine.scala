@@ -57,7 +57,7 @@ object GoSourceTemplateEngine:
     ResourceLoader.renderTemplate("go_file.go.tmpl",
       Map("packageName" -> packageName, "imports" -> importBlock, "body" -> body.strip))
 
-  /** Renders the Go loader source for an asset block: a zero-argument function that reads the asset content from the
+  /** Renders the Go loader source for a static asset: a zero-argument function that reads the asset content from the
     * file the linker placed alongside the binary and returns it as a string. On read failure the process exits with
     * a fatal message naming the asset.
     */
@@ -215,9 +215,6 @@ object GoSourceTemplateEngine:
   @targetName("callableSignatureParams")
   def getFlowParams(structNames: Set[String], flow: OrderedFlow): String =
     flow.inputs.map(port => s"in_${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
-
-  def getBlockParams(block: BlockDef, structNames: Set[String] = Set.empty): String =
-    block.inputs.map(port => s"${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
 
   def getBuiltinParams(builtin: BuiltinDef, structNames: Set[String] = Set.empty): String =
     builtin.inputs.map(port => s"${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")

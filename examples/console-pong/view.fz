@@ -11,15 +11,20 @@ enum Paint
   Computer
   White
 
-block rallyCall(rally: int, lead: int, matchPoint: bool) -> string
-  Return one short commentary line for a pong rally. Use the first rule that applies.
-  - When matchPoint is true and rally is below 4, return "Match point!"
-  - When rally is 20 or more, return "Unbelievable! N hits" with N replaced by rally.
-  - When rally is 10 or more, return "What a rally! N hits" with N replaced by rally.
-  - When rally is 4 or more, return "N hits" with N replaced by rally.
-  - When lead is 3 or more, return "You are running away with it"
-  - When lead is -3 or less, return "The computer is pulling ahead"
-  - Otherwise return the empty string.
+flow rallyCall(rally: int, lead: int, matchPoint: bool) -> line: string
+  var line = ""
+  if rally >= 20:
+    line := f"Unbelievable! {rally} hits"
+  else if rally >= 10:
+    line := f"What a rally! {rally} hits"
+  else if rally >= 4:
+    line := f"{rally} hits"
+  else if matchPoint:
+    line := "Match point!"
+  else if lead >= 3:
+    line := "You are running away with it"
+  else if lead <= -3:
+    line := "The computer is pulling ahead"
 
   test long rallies
     expect rallyCall(20, 0, false) == "Unbelievable! 20 hits"

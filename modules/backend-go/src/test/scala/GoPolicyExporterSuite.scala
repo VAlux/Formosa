@@ -20,7 +20,7 @@ class GoPolicyExporterSuite extends munit.FunSuite:
     finally Using.resource(Files.walk(root))(_.iterator.asScala.toList).reverse.foreach(Files.deleteIfExists(_))
 
   private def prepare(base: Path, text: String, name: String = "policy") =
-    PolicyExports.prepare(program, GoBackend, base, "canTransition", name,
+    PolicyExports.prepare(program, GoBackend, "canTransition", name,
       Some("canTransition" -> GeneratedFile("manual.go", text)))
 
   test("Go rejects invalid bindings before publishing a package"):
@@ -42,7 +42,7 @@ class GoPolicyExporterSuite extends munit.FunSuite:
     temporary { base =>
       def select(text: String, root: String) =
         val p = unwrap(Parser.parseProgramDef(text.stripMargin))
-        PolicyExports.prepare(p, GoBackend, base, root, "policy", None)
+        PolicyExports.prepare(p, GoBackend, root, "policy", None)
       val conflict = expectFailure(select(
         """enum RiskLevel
           |  Low
@@ -111,7 +111,7 @@ class GoPolicyExporterSuite extends munit.FunSuite:
           |  test select first
           |    expect Pick(helper(First.A), Second.A) == First.A
           |""".stripMargin))
-      val bundle = unwrap(PolicyExports.prepare(p, GoBackend, base, "Pick", "policy", None))
+      val bundle = unwrap(PolicyExports.prepare(p, GoBackend, "Pick", "policy", None))
       unwrap(PolicyExports.publish(bundle, out))
       val source = Using.resource(Files.list(out)) { files =>
         files.iterator.asScala.filter(_.toString.endsWith(".go")).map(Files.readString(_)).mkString

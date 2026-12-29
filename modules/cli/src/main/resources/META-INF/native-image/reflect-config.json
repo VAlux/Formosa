@@ -10,10 +10,6 @@
   "methods":[{"name":"<init>","parameterTypes":[] }]
 },
 {
-  "name":"backend.go.GoStdlibBundle$",
-  "fields":[{"name":"bundledBlocks$lzy1"}]
-},
-{
   "name":"com.monovore.decline.Help",
   "fields":[{"name":"plainRendered$lzy1"}, {"name":"renderedUsages$lzy1"}]
 },
@@ -50,16 +46,8 @@
   "methods":[{"name":"<init>","parameterTypes":[] }]
 },
 {
-  "name":"config.FormosaConfig$AzureOpenAiClientSection$",
-  "fields":[{"name":"derived$YamlDecoder$lzy2"}]
-},
-{
   "name":"config.FormosaConfig$BackendSection$",
   "fields":[{"name":"derived$YamlDecoder$lzy5"}]
-},
-{
-  "name":"config.FormosaConfig$DebugSection$",
-  "fields":[{"name":"derived$YamlDecoder$lzy3"}]
 },
 {
   "name":"config.FormosaConfig$FormosaConfigYaml$",
@@ -68,10 +56,6 @@
 {
   "name":"config.FormosaConfig$LoggingSection$",
   "fields":[{"name":"derived$YamlDecoder$lzy4"}]
-},
-{
-  "name":"config.FormosaConfig$OpenAiClientSection$",
-  "fields":[{"name":"derived$YamlDecoder$lzy1"}]
 },
 {
   "name":"fastparse.Implicits$Optioner$",
@@ -130,23 +114,7 @@
   "fields":[{"name":"derived$CanEqual$lzy1"}]
 },
 {
-  "name":"lang.PromptPart$",
-  "fields":[{"name":"derived$CanEqual$lzy2"}]
-},
-{
-  "name":"lang.model.BlockKind$",
-  "fields":[{"name":"derived$CanEqual$lzy1"}]
-},
-{
-  "name":"lang.model.BlockState$",
-  "fields":[{"name":"derived$CanEqual$lzy1"}]
-},
-{
   "name":"lang.model.FormosaType$",
-  "fields":[{"name":"derived$CanEqual$lzy1"}]
-},
-{
-  "name":"lang.model.PromptTemplate$",
   "fields":[{"name":"derived$CanEqual$lzy1"}]
 },
 {

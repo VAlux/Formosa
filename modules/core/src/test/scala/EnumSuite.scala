@@ -80,7 +80,7 @@ class EnumSuite extends munit.FunSuite:
 
   test("rejects unsupported enum boundaries"):
     rejects(policy + "flow Main(s: Status) -> ok: bool\n  ok = ready(s)", "Main cannot use enum")
-    rejects(policy + "block f(s: Status) -> bool\n  Check status.", "Enums are unsupported")
+    rejects(policy + "builtin f(s: Status) -> bool\n  @effects status.check", "Enums are unsupported")
     rejects(policy + "struct Box\n  @derives json as encode\n  state: Status", "Enums are unsupported")
     rejects(policy.replace("  ok =", "  @proof check\n  ok ="), "AnTT")
 
@@ -97,9 +97,3 @@ class EnumSuite extends munit.FunSuite:
     assert(error.message.contains("Boarding"))
     assertEquals(error.source.map(_.line), Some(5))
     assertEquals(error.source.flatMap(_.snippet).map(_.trim), Some("s match"))
-
-  test("keeps enum expressions out of generated block harnesses"):
-    rejects(
-      policy + "block f() -> int\n  Return zero.\n  test example\n    expect Status.Done == Status.Done",
-      "Enums are unsupported"
-    )

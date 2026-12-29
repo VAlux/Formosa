@@ -151,7 +151,7 @@ private[lang] object ParserKit:
     )
 
   /** Parses the return type after `->`. Accepts either an explicit `name: type` form or a bare `type`, returning
-    * `(Some(name), tpe)` or `(None, tpe)` respectively. When the name is absent the block name is used as the
+    * `(Some(name), tpe)` or `(None, tpe)` respectively. When the name is absent the callable name is used as the
     * output port name.
     */
   def outputSpec[$: P]: P[(Option[String], FormosaType)] =

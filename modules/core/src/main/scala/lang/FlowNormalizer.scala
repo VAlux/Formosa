@@ -194,7 +194,7 @@ object FlowNormalizer:
       case unsupported =>
         sys.error(s"Normalization for expression '$unsupported' is not implemented yet")
 
-    /** Block tests keep number literals as written, so convert them where their type is known. */
+    /** Widen numeric literals to the target type where needed. */
     def widened(atom: OrderedAtom, tpe: Option[FormosaType]): OrderedAtom = atom match
       case OrderedAtom.Literal(v) => OrderedAtom.Literal(tpe.flatMap(FlowOperator.widen(v, _)).getOrElse(v))
       case other                  => other

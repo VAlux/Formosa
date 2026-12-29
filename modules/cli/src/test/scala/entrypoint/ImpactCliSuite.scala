@@ -40,11 +40,6 @@ class ImpactCliSuite extends munit.FunSuite:
     for file <- List("domain.fz", "main.fz", "api.fz", "config.fz", "ui.fz") do
       Files.copy(dir.resolve(file), root.resolve(file))
     val entry = root.resolve("main.fz")
-    val p = unwrap(Parser.parseProgramDef(entry))
-    val cache = storage(root.resolve(".formosa"))
-    p.blocks.filter(b => Set("filterFlightsJson", "printBanner")(b.name)).foreach { b =>
-      cache.storeBlock(fixture(b, "fixture for " + b.name), p.structs)
-    }
     invoke(root, 0, "snapshot", entry.toString)
     entry
 
@@ -90,7 +85,7 @@ class ImpactCliSuite extends munit.FunSuite:
       Files.writeString(file, "bad program")
       invoke(root, 1, "snapshot", file.toString, "--output", target.toString)
       assertEquals(Files.readString(target), saved)
-      Files.writeString(target, saved.replace("\"schemaVersion\": 1", "\"schemaVersion\": 99"))
+      Files.writeString(target, saved.replace("\"schemaVersion\": 2", "\"schemaVersion\": 99"))
       assert(impact(root, file, 1, flags)("diagnostics")(0)("message").str.contains("Incompatible"))
       Files.writeString(target, "{")
       assert(!impact(root, file, 1, flags)("complete").bool)
@@ -126,7 +121,7 @@ class ImpactCliSuite extends munit.FunSuite:
       val domain = root.resolve("domain.fz")
       edit(domain, "  Delayed\n", "  Delayed\n  Boarding\n")
       val r = impact(root, main, 1, List("--recheck"))
-      assert(!r("complete").bool && r("verification").isNull && r("artifacts").arr.isEmpty)
+      assert(!r("complete").bool && r("verification").isNull)
       assert(r("diagnostics").render().contains("Missing cases: Boarding"))
       assertEquals(names(r, "changes"), Set("FlightStatus"))
       assert(
@@ -149,7 +144,6 @@ class ImpactCliSuite extends munit.FunSuite:
       assertEquals(names(r, "review"), Set("renderIndexBody", "responseBody", "responseForRequest", "Main"))
       assert(r("relink").bool && r("verification").isNull)
       assert(r("tests").arr.isEmpty && r("proofs").arr.isEmpty)
-      assert(r("artifacts").arr.forall(a => !a("definitionChanged").bool && a("action").str == "reuse"))
       assertEquals(impact(root, main).render(), r.render())
     }
 
@@ -161,7 +155,7 @@ class ImpactCliSuite extends munit.FunSuite:
       invoke(root, 0, "snapshot", file.toString)
       edit(file, "case Cancelled: false", "case Cancelled: toStatus in {Departed}")
       val r = impact(root, file, 1, List("--recheck"))
-      assert(r("library").bool && r("artifacts").arr.isEmpty && r("relink").isNull)
+      assert(r("library").bool && r("relink").isNull)
       val policy = r("verification")("callables").arr.find(_("name").str == "canTransition").get
       assertEquals(policy("status").str, "failed")
       val witness = policy("properties").arr.find(_("outcome").str == "failed").get("counterexample")
@@ -210,7 +204,6 @@ class ImpactCliSuite extends munit.FunSuite:
       edit(ui, "\"DELAYED\", \"DEPARTED\"", "\"DELAYED\", \"BOARDING\", \"DEPARTED\"")
       val preview = impact(root, main)
       assertEquals(names(preview, "proofs"), Set("canTransition"))
-      assert(preview("artifacts").arr.forall(a => !a("definitionChanged").bool && a("action").str == "reuse"))
       val checked = impact(root, main, flags = List("--recheck"))
       val policy = checked("verification")("callables").arr.find(_("name").str == "canTransition").get
       assertEquals(policy("status").str, "proven")
@@ -223,11 +216,11 @@ class ImpactCliSuite extends munit.FunSuite:
       yield s"    expect canTransition(FlightStatus.$source, FlightStatus.$target) == ${bit == '1'}"
       edit(
         domain,
-        "block filterFlightsJson",
-        "  test all pairs\n" + matrix.mkString("\n") + "\n\nblock filterFlightsJson"
+        "struct FlightQuery",
+        "  test all pairs\n" + matrix.mkString("\n") + "\n\nstruct FlightQuery"
       )
       val core =
-        Core((_, _) => fail("Unexpected generation"), 30, false, GoBackend, formosaBaseDir = root.resolve(".formosa"))
+        Core(GoBackend, formosaBaseDir = root.resolve(".formosa"))
       unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(api))))
     }
 
@@ -235,8 +228,8 @@ class ImpactCliSuite extends munit.FunSuite:
     withCache { root =>
       val file = Files.writeString(
         root.resolve("main.fz"),
-        """block helper(x: bool) -> bool
-        |  Copy x.
+        """flow helper(x: bool) -> y: bool
+        |  y = x
         |flow Main(x: bool) -> answer: bool
         |  @ensures answer == x
         |  answer = x
@@ -244,36 +237,14 @@ class ImpactCliSuite extends munit.FunSuite:
         |    expect helper(true)""".stripMargin
       )
       invoke(root, 0, "snapshot", file.toString)
-      edit(file, "Copy x.", "Negate x.")
+      edit(file, "y = x", "y = not x")
       val r = impact(root, file)
       assertEquals(names(r, "tests"), Set("Main / helper works"))
-      assert(r("proofs").arr.isEmpty && r("artifacts").arr.isEmpty && !r("relink").bool)
+      assert(r("proofs").arr.isEmpty && !r("relink").bool)
       edit(file, "helper(", "renamed(")
       val changes = impact(root, file)("changes").arr.map(c => c("name").str -> c("action").str).toMap
       assertEquals(changes("helper"), "removed")
       assertEquals(changes("renamed"), "added")
-    }
-
-  test("verified builds distinguish an implementation hit from stale proof and corrupted artifacts"):
-    withCache { root =>
-      val file = Files.copy(Path.of(clamp), root.resolve("clamp.fz"))
-      val proof = storeClamp(root.resolve(".formosa"), unwrap(Parser.parseProgramDef(file)))
-      invoke(root, 0, "snapshot", file.toString)
-      val unchanged = impact(root, file)
-      assertEquals(unchanged("artifacts")(0)("verifiedAction").str, "reuse")
-      edit(file, "result >= low", "result > low")
-      val changed = impact(root, file)
-      assertEquals(names(changed, "proofs"), Set("clamp", "Main"))
-      val artifact = changed("artifacts")(0)
-      assertEquals(artifact("action").str, "reuse")
-      assert(!artifact("definitionChanged").bool && !changed("relink").bool)
-      assertEquals(artifact("verifiedAction").str, "regenerate")
-      assertEquals(artifact("evidence").str, "stale")
-      Files.writeString(proof.getParent.getParent.resolve("files/clamp.go"), "broken")
-      val corrupt = impact(root, file)("artifacts")(0)
-      assertEquals(corrupt("state").str, "corrupt")
-      assertEquals(corrupt("action").str, "regenerate")
-      assert(Files.exists(proof))
     }
 
   test("a changed imported flow propagates across diamonds, named tests and recursive calls"):
@@ -324,10 +295,9 @@ class ImpactCliSuite extends munit.FunSuite:
       )
       Files.writeString(root.resolve("page.html"), "unused")
       Files.writeString(root.resolve("page2.html"), "content that must not be serialized")
-      val cache = storage(root.resolve(".formosa"))
       val verifier = new _root_.verification.smt.Z3Verifier()
       def snapshot(dir: Path) =
-        val data = unwrap(lang.impact.ProgramDependencies.read(dir.resolve("main.fz"), dir, GoBackend, cache, verifier))
+        val data = unwrap(lang.impact.ProgramDependencies.read(dir.resolve("main.fz"), dir, GoBackend, verifier))
         unwrap(data.program)
         data.snapshot
       val original = snapshot(root)

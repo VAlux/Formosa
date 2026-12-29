@@ -27,7 +27,7 @@ object FlowGoSourceGenerator:
       types: Map[String, FormosaType],
       usedNames: Set[String],
       structMap: Map[String, StructDef],
-      blockDefs: Map[String, BlockDef],
+      assets: Map[String, StaticAssetDef],
       builtinDefs: Map[String, BuiltinDef],
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
@@ -42,7 +42,7 @@ object FlowGoSourceGenerator:
   def initialEnv(
       inputs: List[Port],
       structMap: Map[String, StructDef],
-      blockDefs: Map[String, BlockDef],
+      assets: Map[String, StaticAssetDef],
       builtinDefs: Map[String, BuiltinDef],
       allFlows: Map[String, OrderedFlow],
       generatedDefs: Map[String, GeneratedCallableDef] = Map.empty
@@ -52,7 +52,7 @@ object FlowGoSourceGenerator:
       types = inputs.map(port => port.name -> port.tpe).toMap,
       usedNames = inputs.map(port => s"in_${sanitizeName(port.name)}").toSet ++ packageNames,
       structMap = structMap,
-      blockDefs = blockDefs,
+      assets = assets,
       builtinDefs = builtinDefs,
       generatedDefs = generatedDefs,
       allFlows = allFlows,
@@ -127,7 +127,7 @@ object FlowGoSourceGenerator:
   private def internal(message: String): Nothing = sys.error(s"Internal error in Go generation: $message")
 
   private def callableOutputType(name: String, env: Env): FormosaType =
-    env.blockDefs
+    env.assets
       .get(name)
       .map(_.output.tpe)
       .orElse(env.builtinDefs.get(name).map(_.output.tpe))
@@ -136,7 +136,7 @@ object FlowGoSourceGenerator:
       .getOrElse(internal(s"unknown callable '$name'"))
 
   private def callableInputPorts(name: String, env: Env): List[Port] =
-    env.blockDefs
+    env.assets
       .get(name)
       .map(_.inputs)
       .orElse(env.builtinDefs.get(name).map(_.inputs))
@@ -287,11 +287,7 @@ object FlowGoSourceGenerator:
   private def renderArguments(callee: String, args: List[OrderedAtom], env: Env): String =
     callableInputPorts(callee, env)
       .zip(args)
-      .map { (port, arg) =>
-        val value = renderAtom(arg, Some(port.tpe), env)
-        // Block code isn't generated here, and it can change its arguments.
-        if env.blockDefs.contains(callee) then copyLists(value, port.tpe, env.structMap) else value
-      }
+      .map((port, arg) => renderAtom(arg, Some(port.tpe), env))
       .mkString(", ")
 
   private def renderIndex(index: OrderedAtom, size: Int, source: Option[SourceRef], env: Env): String =

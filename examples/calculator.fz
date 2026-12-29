@@ -1,16 +1,60 @@
-// Calculator
+@import std/foundation/string.fz
 
-// A calculator that evaluates arithmetic expressions with `+`, `-`, `*`, `/`, and parentheses.
+// Calculator. Keep the most recent term separate so multiplication binds tighter than addition.
+// Parentheses save the pending sum, product and operator until the nested expression ends.
 
-// ```
-// expr ──► evalExpr ──► result
-// ```
+builtin decimalValue(text: string) -> value: float
+  Parses a decimal number, returning zero on invalid input.
 
-block evalExpr(expr: string) -> float
-  Evaluates an arithmetic expression string that may contain floating-point literals,
-  the operators +, -, *, /, and arbitrarily nested parentheses.
-  Uses a recursive-descent parser with standard precedence (* and / bind tighter than + and -).
-  Unary minus is supported (e.g. "-(3+2)" or "-4*2").
+struct Expression
+  sum: float
+  term: float
+  op: string
+  negative: bool
+
+flow emptyExpression() -> state: Expression
+  state = {sum: 0, term: 0, op: "+", negative: false}
+
+flow applyNumber(state: Expression, number: float) -> next: Expression
+  value = if state.negative then -number else number
+  var next = {state with negative: false}
+  if state.op == "*":
+    next := {next with term: state.term * value}
+  else if state.op == "/":
+    next := {next with term: state.term / value}
+  else:
+    next := {next with sum: state.sum + state.term, term: if state.op == "-" then -value else value}
+
+flow evalExpr(expr: string) -> result: float
+  var state = emptyExpression()
+  var stack = list<Expression>[]
+  var digits = ""
+  var pending = true
+  for ch in characters(expr + " "):
+    if containsString("0123456789.", ch):
+      digits := digits + ch
+      pending := false
+    else:
+      if digits != "":
+        state := applyNumber(state, decimalValue(digits))
+        digits := ""
+      if ch == "(":
+        stack := [state] + stack
+        state := emptyExpression()
+        pending := true
+      else if ch == ")" and stack.length > 0:
+        state := applyNumber(stack[0], state.sum + state.term)
+        stack := stack.drop(1)
+        pending := false
+      else if ch == "-" and pending:
+        state := {state with negative: not state.negative}
+      else if containsString("+-*/", ch):
+        state := {state with op: ch}
+        pending := true
+  result = state.sum + state.term
+
+  test unary minus
+    expect evalExpr("-(3 + 2) * -1.5") == 7.5
 
   test example 1
     expect evalExpr(expr="1+2") == 3.0

@@ -5,7 +5,7 @@ import _root_.backend.go.FormosaGoTypeMapping.quoteGoString
 import lang.model.flow.Flow.{CallableTest, FlowBinding, OrderedBinding, StructDef}
 import lang.model.flow.{FlowExpr, FlowLiteral, FlowOperator, FlowStmt, OrderedFlow}
 import lang.model.test.{TestAssertion, TestCompareOp, TestStmt}
-import lang.model.{BlockDef, BuiltinDef, FormosaType, GeneratedCallableDef, OrderedAtom, OrderedStmt}
+import lang.model.{StaticAssetDef, BuiltinDef, FormosaType, GeneratedCallableDef, OrderedAtom, OrderedStmt}
 import _root_.backend.go.source.GoSourceTemplateEngine
 
 import scala.collection.mutable.ListBuffer
@@ -15,13 +15,13 @@ object TestHarnessGenerator:
   def renderPackageTests(
       packageName: String,
       examples: List[(String, CallableTest)],
-      blocks: Map[String, BlockDef],
+      staticAssets: Map[String, StaticAssetDef],
       flows: Map[String, OrderedFlow],
       callableName: String => String
   ): String =
     val rendered = examples.zipWithIndex.map { case ((owner, test), index) =>
       // Exported tests are pinned in released bundles, so their output stays unchanged.
-      renderTestFunction(owner, test, index, Map.empty, blocks, Map.empty, Map.empty, flows, callableName, showValues = false)
+      renderTestFunction(owner, test, index, Map.empty, staticAssets, Map.empty, Map.empty, flows, callableName, showValues = false)
     }
     val body = rendered.zipWithIndex.map { (test, index) =>
       s"""func TestFormosa$index(t *testing.T) {
@@ -38,7 +38,7 @@ object TestHarnessGenerator:
   def renderCallableTests(
       callableName: String,
       tests: List[CallableTest],
-      blockDefs: Map[String, BlockDef],
+      assets: Map[String, StaticAssetDef],
       builtinDefs: Map[String, BuiltinDef],
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
@@ -47,7 +47,7 @@ object TestHarnessGenerator:
   ): String =
     val structMap = structs.map(s => s.name -> s).toMap
     val renderedTests = tests.zipWithIndex.map { case (test, idx) =>
-      renderTestFunction(callableName, test, idx + 1, structMap, blockDefs, builtinDefs, generatedDefs, allFlows,
+      renderTestFunction(callableName, test, idx + 1, structMap, assets, builtinDefs, generatedDefs, allFlows,
         reportFailures = reportFailures)
     }
     val imports = Set("fmt", "os", "strings") ++ renderedTests.flatMap(_.imports)
@@ -200,7 +200,7 @@ object TestHarnessGenerator:
       test: CallableTest,
       idx: Int,
       structMap: Map[String, StructDef],
-      blockDefs: Map[String, BlockDef],
+      assets: Map[String, StaticAssetDef],
       builtinDefs: Map[String, BuiltinDef],
       generatedDefs: Map[String, GeneratedCallableDef],
       allFlows: Map[String, OrderedFlow],
@@ -208,7 +208,7 @@ object TestHarnessGenerator:
       showValues: Boolean = true,
       reportFailures: Boolean = false
   ): RenderedTest =
-    var env = FlowGoSourceGenerator.initialEnv(Nil, structMap, blockDefs, builtinDefs, allFlows, generatedDefs)
+    var env = FlowGoSourceGenerator.initialEnv(Nil, structMap, assets, builtinDefs, allFlows, generatedDefs)
       .copy(callableName = targetName, indexOwner = Option.when(reportFailures)(s"test '${test.name}'"))
     val lines = ListBuffer.empty[String]
     var imports = Set.empty[String]

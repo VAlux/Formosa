@@ -3,7 +3,7 @@ package lang.parser
 import fastparse.*
 import fastparse.NoWhitespace.*
 import lang.*
-import lang.model.{BlockKind, BlockDef, BuiltinDef, ConstantDef, EffectSet, FormosaType, PromptTemplate}
+import lang.model.{StaticAssetDef, BuiltinDef, ConstantDef, EffectSet, FormosaType}
 import lang.model.flow.FlowLiteral
 import lang.parser.ParserKit.*
 import lang.verification.ContractTypeChecker
@@ -22,7 +22,7 @@ private[parser] final class SourceReader(src: String, path: String):
   private val enums = ListBuffer.empty[FormosaType.Finite]
   private val structs = ListBuffer.empty[StructDef]
   private val constants = ListBuffer.empty[ConstantDef]
-  private val blocks = ListBuffer.empty[RawBlock]
+  private val staticAssets = ListBuffer.empty[StaticAssetDef]
   private val builtins = ListBuffer.empty[BuiltinDef]
   private val flows = ListBuffer.empty[RawFlow]
 
@@ -38,7 +38,7 @@ private[parser] final class SourceReader(src: String, path: String):
         skipTrivia()
       val program = RawProgramDef(
         structs.toList,
-        blocks.toList,
+        staticAssets.toList,
         builtins.toList,
         flows.toList,
         assets.toList,
@@ -131,13 +131,15 @@ private[parser] final class SourceReader(src: String, path: String):
         val name = checked(parse(rest, structName(using _)), "struct name")
         sources = sources.copy(structs = sources.structs.updated(name, source(start)))
         readStruct(name)
-      case "block" | "effect" | "flow" | "builtin" | "asset" | "static asset" =>
+      case "block" | "effect" =>
+        sys.error(s"Unsupported '$kind' declaration. Use a flow with an executable body and optional @effects.")
+      case "asset" =>
+        sys.error("Use 'static asset' for literal content or '@asset' to import a file.")
+      case "flow" | "builtin" | "static asset" =>
         val (name, inputs, result) = checked(parse(rest, signature(using _)), s"$kind signature")
         val output = (kind, result) match
-          case ("effect", None | Some((None, FormosaType.Unit))) => Port("_", FormosaType.Unit)
-          case ("effect", _) => sys.error("An effect can only return unit")
-          case ("asset" | "static asset", None) => Port("body", FormosaType.String)
-          case (_, Some((label, tpe))) => Port(label.getOrElse(if kind.endsWith("asset") then "body" else name), tpe)
+          case ("static asset", None) => Port("body", FormosaType.String)
+          case (_, Some((label, tpe))) => Port(label.getOrElse(if kind == "static asset" then "body" else name), tpe)
           case _ => sys.error(s"Expected output type for $kind '$name'")
         readCallable(kind, name, inputs, output, result.flatMap(_._1))
       case _ => sys.error(s"Expected a .fz declaration, found '$header'")
@@ -200,7 +202,6 @@ private[parser] final class SourceReader(src: String, path: String):
   ): Metadata =
     val clauses = ListBuffer.empty[RawClause]
     val literal = kind == "static asset"
-    val asset = kind.endsWith("asset")
     var declared = Option.empty[EffectSet]
     var mime = Option.empty[String]
     var directory = Option.empty[String]
@@ -210,7 +211,7 @@ private[parser] final class SourceReader(src: String, path: String):
       line match
         case "" => ()
         case contractPattern(directive, rest) =>
-          if kind != "flow" && kind != "block" then sys.error(s"$kind '$name' cannot declare contracts")
+          if kind != "flow" then sys.error(s"$kind '$name' cannot declare contracts")
           if rest.isEmpty || !rest.head.isWhitespace then sys.error(s"Expected an expression after @$directive")
           val text = rest.trim
           val ref = source(cursor).copy(column = Some(3 + line.length - text.length))
@@ -218,16 +219,15 @@ private[parser] final class SourceReader(src: String, path: String):
             outputLabel.filter(label => label != "result" && inputs.exists(_.name == label)).foreach { label =>
               throw ContractTypeChecker.Error(s"Output label '$label' conflicts with an input name", ref)
             }
-          if kind != "flow" && directive != "requires" && directive != "ensures" then
-            sys.error(s"@$directive is only supported on flows")
           clauses += RawClause(directive, text, ref)
         case s"@effects $names" =>
+          if literal then sys.error(s"Static asset '$name' cannot declare @effects")
           val values = checked(parse(names.trim, effects(using _)), "effects")
           declared = Some(declared.getOrElse(Set.empty) ++ values)
-        case s"@content-type $value" if asset =>
+        case s"@content-type $value" if literal =>
           if mime.isDefined then sys.error(s"$kind '$name' declares '@content-type' more than once")
           mime = Some(value.trim)
-        case s"@path $value" if asset =>
+        case s"@path $value" if literal =>
           if directory.isDefined then sys.error(s"$kind '$name' declares '@path' more than once")
           directory = Some(value.trim)
         case l if l.startsWith("//") && kind == "flow" => ()
@@ -249,7 +249,7 @@ private[parser] final class SourceReader(src: String, path: String):
     val tests = ListBuffer.empty[CallableTest]
     while inBody do
       location = cursor
-      if kind != "block" && kind != "flow" then sys.error(s"$kind '$name' cannot define tests")
+      if kind != "flow" then sys.error(s"$kind '$name' cannot define tests")
       val label = lines(cursor).stripPrefix("  test").trim
       if label.isEmpty then sys.error("Expected a test name")
       sources = sources.copy(tests = sources.tests.updated(name -> label, source(cursor)))
@@ -286,7 +286,6 @@ private[parser] final class SourceReader(src: String, path: String):
   ): Unit =
     val header = source(location)
     val literal = kind == "static asset"
-    val asset = kind.endsWith("asset")
     val Metadata(declared, mime, directory, clauses) = readMetadata(kind, name, inputs, outputLabel)
     val bodyStart = cursor
     val body = ListBuffer.empty[String]
@@ -311,27 +310,9 @@ private[parser] final class SourceReader(src: String, path: String):
         }
       case "builtin" =>
         sources = sources.copy(builtins = sources.builtins.updated(name, header))
-        val values = declared.getOrElse(sys.error(s"Builtin '$name' must declare @effects"))
+        val values = BuiltinParser.effectsFor(name, inputs, output, declared)
         builtins += BuiltinDef(name, inputs, output, description, BuiltinParser.runtimeFamilyFor(name, values), values)
-      case _ =>
-        sources = sources.copy(blocks = sources.blocks.updated(name, header))
-        val blockKind =
-          if asset then AssetParser.kind(name, inputs, output, mime, directory, literal, body.toList)
-          else BlockKind.Function
-        val prompt = if literal then "" else description
-        val template =
-          try PromptTemplate.parse(prompt)
-          catch
-            case e: RuntimeException => sys.error(s"$kind '$name' has invalid prompt interpolation: ${e.getMessage}")
-        val definition = BlockDef(
-          name,
-          inputs,
-          output,
-          prompt,
-          tests,
-          template,
-          isEffect = kind == "effect",
-          declaredEffects = declared,
-          kind = blockKind
-        )
-        blocks += RawBlock(definition, clauses, outputLabel)
+      case "static asset" =>
+        sources = sources.copy(staticAssets = sources.staticAssets.updated(name, header))
+        val target = AssetParser.content(name, inputs, output, mime, directory, body.toList)
+        staticAssets += StaticAssetDef(name, output, target)

@@ -6,99 +6,101 @@
 // Minimal HTTP todo app with a small route surface.
 // The HTML already contains the todo UI, and the JavaScript only handles in-page state and DOM updates.
 
-struct TodoDomIds
-  taskInput: string
-  taskAdd: string
-  taskSummary: string
-  emptyState: string
-  taskList: string
+static asset renderTodoShell() -> body: string
+  @content-type text/html
+  @path web
 
-block renderTodoShell(ids: TodoDomIds) -> body: string
-  Return a complete HTML document for a minimal browser todo page.
-  Requirements:
+  <!doctype html>
+  <html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Today's list</title>
+    <style>
+      :root { --ink:#263630; --paper:#fffdf7; --accent:#376656; }
+      body { margin:0; background:#eeefe6; color:var(--ink); font:1rem/1.5 system-ui; }
+      main { max-width:32rem; margin:10vh auto; padding:clamp(1rem,6vw,3rem); background:var(--paper);
+        box-shadow:0 1rem 3rem #26363014; border-radius:1.25rem; }
+      h1 { font:2.5rem Georgia; margin:0; }
+      .row,.task-row { display:flex; align-items:center; gap:.7rem; }
+      button,input { font:inherit; padding:.65rem 1rem; border-radius:.5rem; }
+      #task-input { flex:1; min-width:0; border:1px solid #acb9b1; }
+      button { color:white; background:var(--accent); border:none; cursor:pointer; }
+      button:hover { filter:brightness(.88); }
+      #task-summary { color:var(--accent); font-weight:600; }
+      ul { padding:0; }
+      .task-row { border-top:1px solid #d8ddd5; padding:.8rem 0; }
+      .task-title { flex:1; overflow-wrap:anywhere; }
+      input:checked + .task-title { text-decoration:line-through; opacity:.65; }
+      .task-delete { color:#81402e; background:#f7eae2; padding:.4rem .6rem; }
+      @media(max-width:38rem) { main { margin:1rem; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Today's list</h1>
+      <p>Write a task and press Enter to add it.</p>
+      <div class="row"><input id="task-input" aria-label="New task" placeholder="What needs doing?">
+        <button id="task-add">Add</button></div>
+      <p id="task-summary" aria-live="polite"></p>
+      <p id="empty-state" hidden>No tasks yet.</p>
+      <ul id="task-list"></ul>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+  </html>
 
-  - use a calm note-card look rather than a generic admin dashboard
-  - use a soft paper-like palette with a light background, a slightly warmer card surface, and one muted accent color
-  - include the todo UI directly in the HTML instead of leaving an empty mount slot
-  - include a small heading for the todo panel and a short helper sentence near the input
-  - use the `ids` input as the single source of truth for all DOM id attributes
-  - include exactly one text input with id `${ids.taskInput}`
-  - include exactly one plain button with id `${ids.taskAdd}`
-  - include exactly one paragraph with id `${ids.taskSummary}`
-  - include exactly one paragraph with id `${ids.emptyState}`
-  - include exactly one empty list container with id `${ids.taskList}`
-  - include inline CSS in a `<style>` tag
-  - define a few CSS variables for colors and spacing
-  - style the page background, main card, input row, button, summary text, empty state, and task list so the page feels
-    polished rather than bare
-  - include subtle details such as rounded corners, soft shadows, consistent spacing, and a visible hover state for
-    buttons
-  - text should be readable considering the underlying control background
-  - todo UI should be centered in the page
-  - todo UI scale should be consistent with the page width
-  - hover effects should be subtle and not distracting
-  - the page should be responsive and work well on mobile devices, use flexbox and media queries to make it so
-  - include CSS rules for `.task-row`, `.task-title`, and `.task-delete` so dynamically added tasks inherit the same look
-  - load `/app.js` with `<script type='module' src='/app.js'></script>`
+static asset renderTodoAppEntry() -> body: string
+  @content-type text/javascript
+  @path web
 
-  test shell is not empty
-
-    expect renderTodoShell(ids={
-      taskInput: "task-input",
-      taskAdd: "task-add",
-      taskSummary: "task-summary",
-      emptyState: "empty-state",
-      taskList: "task-list"
-    }) != ""
-
-block renderTodoAppEntry(ids: TodoDomIds) -> body: string
-  Return the browser entry module for the todo app.
-  This is the simple javascript that runs in the browser.
-  Do not include anything except the javascript module.
-  Requirements:
-
-  - work only with the DOM that already exists on the page and with in-memory task state declared inside the module
-  - use the `ids` input as the single source of truth for every `document.getElementById(...)` lookup
-  - query `${ids.taskInput}`, `${ids.taskAdd}`, `${ids.taskSummary}`, `${ids.emptyState}`, and `${ids.taskList}` with
-    `document.getElementById(...)`
-  - initialize a small in-memory array of starter tasks directly inside the module
-  - represent each task as an object with exactly `id`, `title`, and `completed`
-  - render tasks into the element with id `${ids.taskList}`
-  - render each task as one list item with class `task-row`, a readable title element with class `task-title`, and a
-    delete button with class `task-delete`
-  - update a readable summary in the element with id `${ids.taskSummary}`
-  - show or hide the element with id `${ids.emptyState}`
-  - wire the button with id `${ids.taskAdd}` to add a new task from the input with id `${ids.taskInput}`
-  - wire the input with id `${ids.taskInput}` so pressing Enter adds a new task without using a `<form>`
-  - update the list immediately in the DOM after add, toggle, and delete actions
-  - wire checkbox toggles to mark tasks complete or incomplete
-  - wire delete buttons to remove tasks
-  - visually distinguish completed tasks in a simple readable way, such as muted text or a line-through title
-  - use `task.title` for visible text, not `task.text`
-  - keep the script framework-free and readable
-
-  test script is not empty
-
-    expect renderTodoAppEntry(ids={
-      taskInput: "task-input",
-      taskAdd: "task-add",
-      taskSummary: "task-summary",
-      emptyState: "empty-state",
-      taskList: "task-list"
-    }) != ""
+  const input = document.getElementById("task-input");
+  const list = document.getElementById("task-list");
+  const summary = document.getElementById("task-summary");
+  const empty = document.getElementById("empty-state");
+  let tasks = [
+    {id: 1, title: "Open the list", completed: true},
+    {id: 2, title: "Add a task", completed: false}
+  ];
+  let nextId = 3;
+  function render() {
+    list.replaceChildren();
+    empty.hidden = tasks.length > 0;
+    summary.textContent = tasks.filter(t => t.completed).length + " of " + tasks.length + " complete";
+    for (const task of tasks) {
+      const row = document.createElement("li");
+      row.className = "task-row";
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = task.completed;
+      check.setAttribute("aria-label", task.title);
+      check.onchange = () => { task.completed = check.checked; render(); };
+      const title = document.createElement("span");
+      title.className = "task-title";
+      title.textContent = task.title;
+      const remove = document.createElement("button");
+      remove.className = "task-delete";
+      remove.textContent = "Delete";
+      remove.onclick = () => { tasks = tasks.filter(t => t.id !== task.id); render(); };
+      row.append(check, title, remove);
+      list.append(row);
+    }
+  }
+  function add() {
+    const title = input.value.trim();
+    if (!title) return;
+    tasks.push({id: nextId++, title, completed: false});
+    input.value = "";
+    input.focus();
+    render();
+  }
+  input.onkeydown = event => { if (event.key === "Enter") add(); };
+  document.getElementById("task-add").onclick = add;
+  render();
 
 flow printBanner(port: int) -> unit
   @effects terminal.write
-  printLine("Server started on port ${port}")
-
-flow todoDomIds() -> ids: TodoDomIds
-  ids = {
-    taskInput: "task-input",
-    taskAdd: "task-add",
-    taskSummary: "task-summary",
-    emptyState: "empty-state",
-    taskList: "task-list"
-  }
+  printLine(f"Server started on port {port}")
 
 flow getRouteId(path: string) -> routeId: int
   routeId =
@@ -130,11 +132,10 @@ flow responseContentType(routeId: int) -> contentType: string
       default: "text/plain; charset=utf-8"
 
 flow responseBody(routeId: int) -> body: string
-  ids = todoDomIds()
   body =
     routeId match
-      case 1: renderTodoShell(ids)
-      case 2: renderTodoAppEntry(ids)
+      case 1: renderTodoShell()
+      case 2: renderTodoAppEntry()
       case 3: "Not Found\n"
       default: "Method Not Allowed\n"
 

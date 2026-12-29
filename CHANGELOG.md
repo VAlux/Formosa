@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking.** Replace natural-language `block` and `effect` declarations with executable flows. Effects propagate
+  through calls. An explicit `@effects` list must match the inferred effects. Use `static asset` or `@asset` for web content.
+- **Breaking.** Build from source with `formosa build`. Remove `crystallize`, `implement`, `bundle-stdlib`, model settings
+  and the block store. Old artifacts are ignored. Recreate impact snapshots with `formosa snapshot` after migrating.
+
 - Check the type of every expression in `parse`, and report all mistakes at once with their lines. Before, many appeared only
   when building or testing, at the wrong line or as a Go error
 - Write the type of a local value with `names: list<string> = []` or `var total: long = 0`
@@ -10,16 +15,16 @@
 - **Breaking.** A call with too many arguments is an error. The extra ones were dropped before
 - **Breaking.** A `case` that can never match is an error, such as `case 1.5` for an `int`
 - **Breaking.** A struct value that fits several structs needs a written type
-- Fix two test statements that each use a `loop` with the same name, and constant arithmetic that didn't fit an `int` in block
-  tests
+- Fix two test statements that each use a `loop` with the same name, and constant arithmetic that didn't fit an `int` in tests
 - Count through whole numbers with `for x in 0..10:`. The upper bound is excluded, and both bounds are `int` or `long`
 - Add lists of any length with `list<int>`. A literal such as `[1, 2]` becomes a list where one is expected, and
   `list<int>[1, 2]` always is one. Join lists with `+`, read them with `xs[0]` and `xs.length`, and use `map`, `filter`,
-  `fold`, `take` and `drop`. Lists work in structs, blocks, tests and derived JSON
+  `fold`, `take` and `drop`. Lists work in structs, flows, tests and derived JSON
 - Go through the items of a list or array with `for x in xs:`
 - Read the size of an array with `.length`
 - Add a [leaderboard](examples/leaderboard.fz) example that keeps the ten best scores in a file
 - Accept `_ = call()` inside `while` and `if` in test bodies
+- Keep the [focus timer](examples/focus-timer/main.fz) rules and drawing in flows
 
 ## v0.0.1.5 — 2026-12-25
 

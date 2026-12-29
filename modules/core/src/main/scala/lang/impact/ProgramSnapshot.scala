@@ -16,10 +16,7 @@ final case class Declaration(
     variants: List[String] = Nil,
     matches: List[List[String]] = Nil,
     enumInputs: List[String] = Nil,
-    reachable: Boolean = false,
-    generation: Option[String] = None,
-    artifact: Option[String] = None,
-    proof: Option[String] = None
+    reachable: Boolean = false
 ):
   def name: String = id.dropWhile(_ != ':').drop(1)
   def contracted: Boolean = parts.contains("contract")
@@ -34,7 +31,7 @@ final case class ProgramSnapshot(
   def library: Boolean = !declarations.exists(d => d.kind == "flow" && d.name.equalsIgnoreCase("Main"))
 
 object ProgramSnapshot:
-  private val version = 1
+  private val version = 2
 
   def relative(path: Path, root: Path): String =
     root.toAbsolutePath.normalize.relativize(path.toAbsolutePath.normalize).toString.replace('\\', '/')
@@ -43,7 +40,6 @@ object ProgramSnapshot:
 
   private def fields(values: Map[String, String]): Obj = Obj.from(values.toList.sorted.map((k, v) => k -> ujson.Str(v)))
 
-  private def optional(value: Option[String]): Value = value.fold[Value](ujson.Null)(ujson.Str(_))
 
   private def encode(d: Declaration): Obj =
     Obj(
@@ -55,10 +51,7 @@ object ProgramSnapshot:
       "edges" -> Obj.from(d.edges.toList.sortBy(_._1).map((k, v) => k -> Arr.from(v))),
       "variants" -> Arr.from(d.variants),
       "matches" -> Arr.from(d.matches.map(xs => Arr.from(xs))),
-      "enumInputs" -> Arr.from(d.enumInputs),
-      "generation" -> optional(d.generation),
-      "artifact" -> optional(d.artifact),
-      "proof" -> optional(d.proof)
+      "enumInputs" -> Arr.from(d.enumInputs)
     )
 
   private def strings(v: Value): List[String] = v.arr.map(_.str).toList
@@ -75,10 +68,7 @@ object ProgramSnapshot:
       strings(v("variants")),
       v("matches").arr.map(strings).toList,
       strings(v("enumInputs")),
-      v("reachable").bool,
-      v("generation").strOpt,
-      v("artifact").strOpt,
-      v("proof").strOpt
+      v("reachable").bool
     )
 
   def save(snapshot: ProgramSnapshot, path: Path): Result[Unit] =

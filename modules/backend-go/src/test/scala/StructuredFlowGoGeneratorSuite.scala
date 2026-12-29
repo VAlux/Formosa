@@ -11,11 +11,11 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   private def renderFlow(src: String, flowName: String): String =
     val program = parse(src)
-    val blockDefs = program.blocks.map(block => block.name -> block).toMap
+    val assets = program.staticAssets.map(asset => asset.name -> asset).toMap
     val builtinDefs = program.builtins.map(builtin => builtin.name -> builtin).toMap
     val allFlows = program.orderedFlows.map(flow => flow.name -> flow).toMap
     val flow = allFlows.getOrElse(flowName, fail(s"Missing flow '$flowName'"))
-    StructuredFlowGoGenerator.renderFlow(flow, blockDefs, builtinDefs, allFlows - flowName, program.structs)
+    StructuredFlowGoGenerator.renderFlow(flow, assets, builtinDefs, allFlows - flowName, program.structs)
 
   private def assertGoBranchLayout(go: String): Unit =
     val lines = go.linesIterator.toList.map(_.trim)
@@ -51,9 +51,8 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders if expressions as structured Go branches"):
     val src =
-      """block add(a: int, b: int) -> int
-        |  Returns sum.
-        |  - add(a=1, b=2) == 3
+      """flow add(a: int, b: int) -> out: int
+        |  out = a + b
         |
         |flow Helper(flag: bool, n: int) -> result: int
         |  result =
@@ -78,8 +77,8 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders discarded unit conditionals with Go branch braces on the control-flow lines"):
     val src =
-      """block noop() -> unit
-        |  Does nothing.
+      """flow noop() -> unit
+        |  _ = unit
         |
         |flow Helper(flag: bool) -> unit
         |  _ =
@@ -100,17 +99,14 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders boolean combinators through nested structured branches"):
     val src =
-      """block left(flag: bool) -> bool
-        |  Returns flag unchanged.
-        |  - left(flag=true) == true
+      """flow left(flag: bool) -> out: bool
+        |  out = flag
         |
-        |block right(flag: bool) -> bool
-        |  Returns flag unchanged.
-        |  - right(flag=true) == true
+        |flow right(flag: bool) -> out: bool
+        |  out = flag
         |
-        |block other(flag: bool) -> bool
-        |  Returns flag unchanged.
-        |  - other(flag=true) == true
+        |flow other(flag: bool) -> out: bool
+        |  out = flag
         |
         |flow Helper(flag: bool) -> result: bool
         |  result = left(flag) and right(flag) or not other(flag)
@@ -161,18 +157,18 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
     assert(go.contains("result = 10"))
     assert(go.contains("result = 0"))
 
-  test("constant arithmetic in block tests uses the type it is needed in"):
+  test("constant arithmetic in flow tests uses the type it is needed in"):
     val program = parse(
-      """block same(n: long) -> long
-        |  Return ${n}.
+      """flow same(n: long) -> out: long
+        |  out = n
         |
         |  test sum
         |    expect same(2000000000 + 2000000000) == 2000000000 + 2000000000
         |""".stripMargin
     )
-    val blocks = program.blocks.map(b => b.name -> b).toMap
+    val flows = program.orderedFlows.map(f => f.name -> f).toMap
     val go = TestHarnessGenerator
-      .renderCallableTests("same", program.blocks.head.tests, blocks, Map.empty, Map.empty, Map.empty, Nil)
+      .renderCallableTests("same", program.flows.head.tests, Map.empty, Map.empty, Map.empty, flows, Nil)
     assertEquals("4000000000".r.findAllIn(go).size, 2, go)
 
   test("loops in separate test statements can use the same binding name"):
@@ -198,13 +194,11 @@ class StructuredFlowGoGeneratorSuite extends munit.FunSuite:
 
   test("renders loop expressions as structured Go loops with recur and yield control"):
     val src =
-      """block lt(a: int, b: int) -> bool
-        |  Returns true if a is less than b.
-        |  - lt(a=1, b=2) == true
+      """flow lt(a: int, b: int) -> out: bool
+        |  out = a < b
         |
-        |block add(a: int, b: int) -> int
-        |  Returns sum.
-        |  - add(a=1, b=2) == 3
+        |flow add(a: int, b: int) -> out: int
+        |  out = a + b
         |
         |flow Helper(n: int) -> result: int
         |  result =

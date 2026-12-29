@@ -2,7 +2,6 @@ package lang.backend
 
 import lang.*
 import versioning.Fingerprint.{digest, hash}
-import versioning.cas.{BlockOrigin, BlockDigests, CasRepository, PortablePins}
 import ujson.{Arr, Obj, Value}
 
 import java.nio.file.{Files, LinkOption, Path, StandardCopyOption}
@@ -18,7 +17,6 @@ final class PolicyBundle private[backend] (
     val request: ExportRequest,
     val identity: ExportIdentity,
     val exporter: PolicyExporter,
-    val pins: PortablePins,
     private[backend] val sources: ExportSources,
     private[backend] val metadata: List[GeneratedFile],
     private[backend] val lock: Obj
@@ -27,8 +25,8 @@ final class PolicyBundle private[backend] (
 
 object PolicyExports:
   private val Lock = "formosa.lock.json"
-  private val Cache = "_formosa"
-  private val Replacement = s"$Cache/replacement.txt"
+  private val MetadataDir = "_formosa"
+  private val Replacement = s"$MetadataDir/replacement.txt"
   private val Schema = 1
 
   private def attempt[A](op: => Result[A]): Result[A] =
@@ -39,15 +37,6 @@ object PolicyExports:
   def reason(error: Throwable): String =
     Option(error.getMessage).getOrElse(error.toString).stripPrefix("requirement failed: ")
 
-  /** Select local pins. Unpinned standard library blocks use the backend's bundled code, as application builds do. */
-  def prepare(
-      program: ProgramDef, backend: LanguageBackend, cache: Path, root: String, name: String,
-      replacement: Option[(String, GeneratedFile)]
-  ): Result[PolicyBundle] =
-    assemble(program, backend, cache, root, name, replacement) { block =>
-      backend.stdlib.tryLoadBlock(block, program.structs).map(_.artifact)
-    }
-
   private def exporterOf(backend: LanguageBackend): PolicyExporter =
     backend.policyExporter.getOrElse(sys.error(s"Backend '${backend.id.value}' does not support policy exports"))
 
@@ -55,10 +44,10 @@ object PolicyExports:
     val exporter = exporterOf(backend)
     Obj("backend" -> backend.id.value, "format" -> exporter.formatVersion, "lowering" -> exporter.loweringVersion)
 
-  private def assemble(
-      program: ProgramDef, backend: LanguageBackend, cache: Path, root: String, name: String,
+  def prepare(
+      program: ProgramDef, backend: LanguageBackend, root: String, name: String,
       replacement: Option[(String, GeneratedFile)]
-  )(bundled: BlockDef => Option[GeneratedArtifact]): Result[PolicyBundle] = attempt {
+  ): Result[PolicyBundle] = attempt {
     val id = backend.id.value
     val exporter = exporterOf(backend)
     val replaced = replacement.map(_._1)
@@ -66,18 +55,13 @@ object PolicyExports:
     file.foreach(f => require(safe(f.path) && !f.path.contains('/'), "Invalid replacement filename"))
     for
       selection <- PolicySelection.resolve(program, root, replaced)
-      definitions = selection.withTests.blocks.filterNot(b => replaced.contains(b.name))
-      pinned <- CasRepository(cache).portable(backend, definitions.map { b =>
-        b -> BlockDigests.defDigest(b, program.structs, backend)
-      }, bundled)
-      request = ExportRequest(name, selection, pinned.artifacts, file)
+      request = ExportRequest(name, selection, file)
       sources <- exporter.render(request)
     yield
-      val metadata = pinned.files.map(f => f.copy(path = s"$Cache/${f.path}")) ++
-        file.toList.map(f => f.copy(path = Replacement))
+      val metadata = file.toList.map(f => f.copy(path = Replacement))
       val output = sources.release ++ sources.tests
       require(sources.release.nonEmpty, "Empty export")
-      require(output.forall(f => !Set(Lock, Cache)(f.path.takeWhile(_ != '/').toLowerCase(Locale.ROOT))),
+      require(output.forall(f => !Set(Lock, MetadataDir)(f.path.takeWhile(_ != '/').toLowerCase(Locale.ROOT))),
         "Reserved export path")
       inventory(output ++ metadata)
       val release = inventory(sources.release)
@@ -92,20 +76,18 @@ object PolicyExports:
         "replacement" -> replacement.fold[Value](ujson.Null) { (owner, input) =>
           Obj("owner" -> owner, "file" -> input.path)
         },
-        "declarations" -> declarations(selection, pinned.origins),
+        "declarations" -> declarations(selection),
         "release" -> ref, "files" -> release, "evidence" -> inventory(metadata),
         "receipt" -> Obj("release" -> ref, "tests" -> digest(inventory(sources.tests).render()),
           "examples" -> Arr.from(examples))
       )
-      new PolicyBundle(request, identity, exporter, pinned, sources, metadata, lock)
+      new PolicyBundle(request, identity, exporter, sources, metadata, lock)
   }
 
-  private def declarations(selection: PolicySelection, origins: Map[String, BlockOrigin]): Obj =
+  private def declarations(selection: PolicySelection): Obj =
     val p = selection.withTests
     val items = p.flows.map { f =>
       (f.name, "flow", f.inputs, f.output, f.contract, hash(f.statements), f.tests)
-    } ++ p.blocks.map { b =>
-      (b.name, if origins.get(b.name).contains(BlockOrigin.Supplied) then BlockOrigin.Supplied.id else "pin", b.inputs, b.output, b.contract, hash(b.effectivePromptTemplate.canonical), b.tests)
     }
     val calls = items.sortBy(_._1).map { (name, origin, in, out, contract, body, tests) =>
       name -> Obj(
@@ -117,7 +99,7 @@ object PolicyExports:
     }
     Obj("callables" -> Obj.from(calls), "enums" -> Obj.from(p.enums.map(e => e.id -> Arr.from(e.variants))))
 
-  /** Never consult local pins when restoring or reporting. Check disk contents and regenerate from source. */
+  /** Check disk contents and regenerate from source. */
   def open(
       program: ProgramDef, directory: Path, resolve: String => Result[LanguageBackend]
   ): Result[PolicyBundle] = attempt {
@@ -131,8 +113,7 @@ object PolicyExports:
       backend <- resolve(target("backend").str)
       current = version(backend)
       _ = require(current == target, s"Incompatible export: saved with $target, this build provides $current")
-      cache = directory.resolve(Cache)
-      bundle <- assemble(program, backend, cache, saved("root").str, saved("name").str, replacement)(_ => None)
+      bundle <- prepare(program, backend, saved("root").str, saved("name").str, replacement)
     yield
       for kind <- List("callables", "enums") do
         same(saved("declarations")(kind), bundle.lock("declarations")(kind), s"Stale export. Changed Formosa $kind")
@@ -179,7 +160,7 @@ object PolicyExports:
     val ref = digest(Arr(lock("target"), lock("name"), lock("root"), lock("files")).render())
     require(lock("release").str == ref && lock("receipt")("release").str == ref, "Invalid export release digest")
     val files = diskFiles(directory).filterNot(_.path == Lock)
-    val (metadata, release) = files.partition(_.path.startsWith(s"$Cache/"))
+    val (metadata, release) = files.partition(_.path.startsWith(s"$MetadataDir/"))
     same(lock("files"), inventory(release), "Changed, missing or unlisted export files")
     same(lock("evidence"), inventory(metadata), "Changed, missing or unlisted export evidence")
     lock

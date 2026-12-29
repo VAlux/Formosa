@@ -19,19 +19,19 @@ class ListSuite extends munit.FunSuite:
       """struct Game
         |  trail: list<[int: 2]>
         |
-        |block sorted(xs: list<int>) -> list<int>
-        |  Sort ${xs} from low to high.
+        |flow copy(xs: list<int>) -> list<int>
+        |  copy = xs
         |
         |  test three
-        |    expect sorted([3, 1]) == [1, 3]
+        |    expect copy([3, 1]) == [3, 1]
         |
         |flow rows(xs: list< list<long> >, list: int) -> list<long>
         |  rows = if list < 3 then xs[list] else []
         |"""
     )
     assertEquals(program.structs.head.fields.head.tpe.render, "list<[int: 2]>")
-    assertEquals(program.blocks.head.output.tpe, ListOf(Int32))
-    assertEquals(program.flows.head.inputs.head.tpe, ListOf(ListOf(Int64)))
+    assertEquals(program.flows.head.output.tpe, ListOf(Int32))
+    assertEquals(program.flows.last.inputs.head.tpe, ListOf(ListOf(Int64)))
 
   test("a literal takes its list type from its context or its own type"):
     def output(body: String) =
@@ -88,7 +88,7 @@ class ListSuite extends munit.FunSuite:
     rejects("  out = run(x => x)", "Expected", None)
 
   test("reports unknown callees and effects inside functions"):
-    rejects("  out = xs.map(x => missing(x)).length", "Unknown block, builtin, generated callable, or flow 'missing'")
+    rejects("  out = xs.map(x => missing(x)).length", "Unknown static asset, builtin, generated callable, or flow 'missing'")
     val program = parse(
       """builtin load(id: int) -> string
         |  @effects fs.read

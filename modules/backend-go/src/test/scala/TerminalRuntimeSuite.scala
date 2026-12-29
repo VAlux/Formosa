@@ -16,9 +16,8 @@ class TerminalRuntimeSuite extends munit.FunSuite:
     val result = unwrap(Linker().link(
       LinkerContext(
         flow = program.orderedFlows.find(_.name == "Main").get,
-        blockDefs = Map.empty,
+        assets = Map.empty,
         builtinDefs = program.builtins.map(b => b.name -> b).toMap,
-        blockArtifacts = Map.empty,
         allFlows = Map.empty,
         structs = program.structs,
         enums = program.enums,

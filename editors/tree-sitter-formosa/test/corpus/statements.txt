@@ -17,9 +17,8 @@ flow f(a: int, b: int) -> out: int
     y = if a > 1 then 1 else 2
   out = x
 
-block twice(n: int) -> int
-  - Doubles n.
-  - and more
+flow twice(n: int) -> int
+  twice = n * 2
 
 ---
 
@@ -80,7 +79,7 @@ block twice(n: int) -> int
     (assignment
       (identifier)
       (identifier)))
-  (block_declaration
+  (flow_declaration
     (signature
       (identifier)
       (parameters
@@ -88,7 +87,8 @@ block twice(n: int) -> int
           (identifier)
           (primitive_type)))
       (primitive_type))
-    (description
-      (prompt_text))
-    (description
-      (prompt_text))))
+    (assignment
+      (identifier)
+      (binary
+        (identifier)
+        (number)))))

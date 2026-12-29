@@ -1,7 +1,7 @@
 // Essential Integer functionality
 
-block abs(value: int) -> result: int
-  Returns the absolute value of `value`.
+flow abs(value: int) -> result: int
+  result = if value < 0 then -value else value
 
   test positive
     expect abs(9) == 9
@@ -12,8 +12,8 @@ block abs(value: int) -> result: int
   test zero
     expect abs(0) == 0
 
-block min(left: int, right: int) -> result: int
-  Returns the smaller of `left` and `right`.
+flow min(left: int, right: int) -> result: int
+  result = if left < right then left else right
 
   test left smaller
     expect min(2, 5) == 2
@@ -24,8 +24,8 @@ block min(left: int, right: int) -> result: int
   test equal
     expect min(4, 4) == 4
 
-block max(left: int, right: int) -> result: int
-  Returns the larger of `left` and `right`.
+flow max(left: int, right: int) -> result: int
+  result = if left > right then left else right
 
   test left larger
     expect max(5, 2) == 5
@@ -36,8 +36,8 @@ block max(left: int, right: int) -> result: int
   test equal
     expect max(4, 4) == 4
 
-block clamp(value: int, lower: int, upper: int) -> result: int
-  Clamps `value` into the inclusive range defined by `lower` and `upper`. If the bounds are reversed, the smaller bound is used as the lower limit and the larger bound as the upper limit.
+flow clamp(value: int, lower: int, upper: int) -> result: int
+  result = max(min(lower, upper), min(value, max(lower, upper)))
 
   test inside range
     expect clamp(7, 0, 10) == 7
@@ -51,8 +51,8 @@ block clamp(value: int, lower: int, upper: int) -> result: int
   test reversed bounds
     expect clamp(22, 10, 0) == 10
 
-block between(value: int, lower: int, upper: int) -> result: bool
-  Returns `true` when `value` lies inside the inclusive range defined by `lower` and `upper`. Reversed bounds are normalized the same way as `clamp`.
+flow between(value: int, lower: int, upper: int) -> result: bool
+  result = value == clamp(value, lower, upper)
 
   test inside range
     expect between(5, 0, 10)

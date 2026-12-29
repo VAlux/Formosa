@@ -1,19 +1,19 @@
 package lang
 
 import lang.model.flow.OrderedFlow
-import lang.model.{AssetReferences, BlockDef, BlockKind, BuiltinDef}
+import lang.model.{AssetReferences, StaticAssetDef, BuiltinDef}
 
 import scala.collection.mutable
 
 final case class ProgramTrace(
-    blocks: Map[String, BlockDef],
+    staticAssets: Map[String, StaticAssetDef],
     builtins: Map[String, BuiltinDef],
     flows: Map[String, OrderedFlow]
 )
 
 object ProgramTrace:
 
-  /** Returns the transitive set of blocks, builtins, and non-Main flows reachable from Main. */
+  /** Returns the transitive set of assets, builtins, and non-Main flows reachable from Main. */
   def from(program: ProgramDef): Result[ProgramTrace] =
     program.orderedFlows.find(_.name.equalsIgnoreCase("Main")) match
       case None =>
@@ -36,7 +36,7 @@ object ProgramTrace:
       .map(flow => flow.name -> flow)
       .toMap
 
-    val blockDefs = program.blocks.map(block => block.name -> block).toMap
+    val assetDefs = program.staticAssets.map(asset => asset.name -> asset).toMap
     val builtinDefs = program.builtins.map(builtin => builtin.name -> builtin).toMap
 
     val seenFlows = mutable.LinkedHashMap.empty[String, OrderedFlow]
@@ -55,42 +55,31 @@ object ProgramTrace:
     val reachableCallees =
       seenFlows.values.flatMap(OrderedFlow.getCalleeNames).toSet
 
-    val reachableBlocks = expandStaticAssetReferences(
-      seeds = reachableCallees.flatMap(blockDefs.get),
-      blockDefs = blockDefs
+    val reachableAssets = expandStaticAssetReferences(
+      seeds = reachableCallees.flatMap(assetDefs.get),
+      assetDefs = assetDefs
     )
 
     ProgramTrace(
-      blocks = reachableBlocks.map(block => block.name -> block).toMap,
+      staticAssets = reachableAssets.map(asset => asset.name -> asset).toMap,
       builtins = reachableCallees.flatMap(name => builtinDefs.get(name).map(name -> _)).toMap,
       flows = seenFlows.toMap
     )
 
-  /** Expands the seed set of block defs (those directly called from a reachable flow) with the transitive closure of
-    * `${name()}` references appearing inside `StaticAsset` bodies. Asset blocks that are only referenced via inline
-    * interpolation — and never directly called from a flow — would otherwise be pruned as unreachable and disappear
-    * from `blockDefs` before the linker runs, causing `AssetInliner` to fail with an "unknown block" diagnostic.
-    *
-    * Only `StaticAsset` bodies are scanned (LLM `Asset` content is opaque and not re-scanned at link time, matching
-    * the inliner's own contract). Cycles among static assets are tolerated here — the inliner will surface them with
-    * a clear error later.
-    */
+  /** Include transitive inline asset references. The inliner checks for cycles. */
   private def expandStaticAssetReferences(
-      seeds: Iterable[BlockDef],
-      blockDefs: Map[String, BlockDef]
-  ): List[BlockDef] =
-    val resolved = mutable.LinkedHashMap.empty[String, BlockDef]
+      seeds: Iterable[StaticAssetDef],
+      assetDefs: Map[String, StaticAssetDef]
+  ): List[StaticAssetDef] =
+    val resolved = mutable.LinkedHashMap.empty[String, StaticAssetDef]
     val queue = mutable.Queue.from(seeds)
     while queue.nonEmpty do
-      val block = queue.dequeue()
-      if !resolved.contains(block.name) then
-        resolved += (block.name -> block)
-        block.kind match
-          case BlockKind.StaticAsset(_, _, content) =>
-            AssetReferences
-              .extract(content)
-              .flatMap(blockDefs.get)
-              .filterNot(next => resolved.contains(next.name))
-              .foreach(queue.enqueue)
-          case _ => ()
+      val asset = queue.dequeue()
+      if !resolved.contains(asset.name) then
+        resolved += (asset.name -> asset)
+        AssetReferences
+          .extract(asset.body.content)
+          .flatMap(assetDefs.get)
+          .filterNot(next => resolved.contains(next.name))
+          .foreach(queue.enqueue)
     resolved.values.toList

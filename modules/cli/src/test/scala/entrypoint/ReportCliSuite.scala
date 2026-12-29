@@ -35,69 +35,11 @@ class ReportCliSuite extends munit.FunSuite:
     assert(result("export").isNull)
     result
 
-  private def snapshot(root: Path) =
-    Using.resource(Files.walk(root)) { stream =>
-      stream.iterator.asScala
-        .filter(Files.isRegularFile(_))
-        .map { path =>
-          path -> (Files.getLastModifiedTime(path), Files.readAllBytes(path).toList)
-        }
-        .toMap
-    }
-
-  test("ordinary artifacts and test declarations do not establish proof or test success"):
-    requireSolver()
-    withCache { root =>
-      val (exit, text) = invoke(root, clamp)
-      assertEquals(exit, 0)
-      assert(text.contains("CONDITIONAL") && text.contains("Assumes: clamp"), text)
-      assert(text.contains("ASSUMED") && text.contains("2 tests declared, execution unconfirmed"), text)
-      assertEquals(snapshot(root).size, 0)
-      val program = unwrap(Parser.parseProgramDef(Path.of(clamp)))
-      storage(root).storeBlock(fixture(program.blocks.head, "ordinary artifact"))
-      val result = json(root, 1, clamp, "--require-proven", "Main", "--require-proven", "clamp")
-      assertEquals(result("requirements").arr.map(_("satisfied").bool).toList, List(false, false))
-      val block = result("callables")(1)
-      assertEquals(block("proof")("state").str, "missing")
-      assert(!block("tests")("confirmed").bool)
-      assertEquals(block("tests")("names").arr.map(_.str).toList, List("below minimum", "above maximum"))
-    }
-
-  test("replay discharges both requirements offline and repeated reports leave all cache files untouched"):
-    requireSolver()
-    withCache { root =>
-      val proof = storeClamp(root, unwrap(Parser.parseProgramDef(Path.of(clamp))))
-      val before = snapshot(root)
-      val args = List(clamp, "--require-proven", "Main", "--require-proven", "clamp", "--json")
-      val first = invoke(root, args*)
-      assertEquals(first._1, 0, first._2)
-      assertEquals(invoke(root, args*), first)
-      val result = ujson.read(first._2)
-      assertEquals(result("summary")("proven").num, 2.0)
-      assertEquals(result("requirements").arr.map(_("satisfied").bool).toList, List(true, true))
-      assertEquals(result("callables")(0)("assumptions").arr.size, 0)
-      val block = result("callables")(1)
-      assertEquals(block("proof")("state").str, "matching")
-      assertEquals(block("proof")("replay").str, "proven")
-      assert(block("tests")("confirmed").bool)
-      val text = invoke(root, clamp)._2
-      assert(text.contains("2 tests passed during generation") && text.contains("replayed successfully"), text)
-      val stale = json(root, 0, clamp, "--timeout", "11")
-      assertEquals(stale("callables")(1)("proof")("state").str, "stale")
-      assert(!stale("callables")(1)("tests")("confirmed").bool)
-      assertEquals(snapshot(root), before)
-      Files.writeString(proof, "{}")
-      val corrupt = json(root, 1, clamp, "--require-proven", "Main")
-      assertEquals(corrupt("callables")(1)("proof")("state").str, "corrupt")
-      assertEquals(corrupt("callables")(0)("assumptions")(0).str, "clamp")
-    }
-
-  test("a contracted block under an unchecked entrypoint is replayed and can be required independently"):
+  test("a contracted flow under an unchecked entrypoint is verified and can be required independently"):
     requireSolver()
     withCache { root =>
       val src = Files.readString(Path.of(clamp)).replace("  @ensures result >= 0\n  @ensures result <= 100\n", "")
       val path = Files.writeString(root.resolve("main.fz"), src)
-      storeClamp(root, unwrap(Parser.parseProgramDef(path)))
       val result = json(root, 0, path.toString, "--require-proven", "clamp")
       assertEquals(result("callables")(0)("status").str, "unchecked")
       assertEquals(result("callables")(1)("status").str, "proven")
@@ -126,9 +68,9 @@ class ReportCliSuite extends munit.FunSuite:
     withCache { root =>
       val file = Files.writeString(
         root.resolve("bad.fz"),
-        """block impossible() -> int
+        """flow impossible() -> n: int
           |  @ensures result < result
-          |  Return a number.
+          |  n = 0
           |flow Main() -> r: int
           |  r = impossible()""".stripMargin
       )
@@ -199,9 +141,9 @@ class ReportCliSuite extends munit.FunSuite:
     withCache { root =>
       val file = Files.writeString(
         root.resolve("branch.fz"),
-        """block fallback() -> int
+        """flow fallback() -> n: int
           |  @ensures result == 2
-          |  Return two.
+          |  n = 2
           |flow Main(ready: bool) -> r: int
           |  @requires ready
           |  @ensures result == 1
@@ -209,7 +151,7 @@ class ReportCliSuite extends munit.FunSuite:
       )
       val result = json(root, 0, file.toString, "--require-proven", "Main")
       assertEquals(result("callables")(0)("assumptions").arr.size, 0)
-      assertEquals(result("callables")(1)("status").str, "unchecked")
+      assertEquals(result("callables")(1)("status").str, "proven")
     }
 
   test("flight rules are independently required and failed decisions retain their named counterexample"):

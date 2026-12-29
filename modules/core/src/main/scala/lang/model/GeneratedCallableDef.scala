@@ -1,9 +1,6 @@
 package lang.model
 
 /** Deterministic compiler-generated callable exposed to Formosa flows.
-  *
-  * Generated callables are pure compiler output. They are linked directly, not crystallized blocks, so they never
-  * participate in the LLM/cache pipeline.
   */
 sealed trait GeneratedCallableDef derives CanEqual:
   def name: String

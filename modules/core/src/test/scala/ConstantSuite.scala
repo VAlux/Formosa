@@ -6,7 +6,6 @@ import lang.verification.Operator.*
 import lang.verification.Predicate.*
 import testsupport.TestSupport.*
 import versioning.Fingerprint.hash
-import versioning.cas.BlockDigests
 
 import java.nio.file.Files
 
@@ -23,7 +22,7 @@ class ConstantSuite extends munit.FunSuite:
     val (a, b) = (parse(actual), parse(expected))
     assertEquals(hash(a.flows), hash(b.flows))
     assertEquals(hash(a.orderedFlows), hash(b.orderedFlows))
-    assertEquals(hash(a.blocks), hash(b.blocks))
+    assertEquals(hash(a.staticAssets), hash(b.staticAssets))
 
   test("reads numbers, strings and Booleans"):
     val program = parse(
@@ -91,21 +90,18 @@ class ConstantSuite extends munit.FunSuite:
       )
     )
 
-  test("block contracts and tests use constants without changing the block digest"):
+  test("flow contracts and tests use constants"):
     val source =
-      """block cap(n: int) -> int
+      """flow cap(n: int) -> int
         |  @requires n >= Low and Strict
         |  @ensures result <= High
-        |  Restrict n to at most 100.
+        |  cap = if n > High then High else n
         |  test top
         |    expect cap(High) == High"""
     val constants = "const Low = -5\nconst High = 100\nconst Strict = true\n"
-    val block = parse(constants + source).blocks.head
-    val plain = parse(source.replace("Low", "-5").replace("High", "100").replace("Strict", "true")).blocks.head
-    assertEquals(hash(block), hash(plain))
-    assertEquals(BlockDigests.defDigest(block, backend = DummyBackend), BlockDigests.defDigest(plain, backend = DummyBackend))
-    assertEquals(block.contract.requires.map(_.expression), List("n >= Low and Strict"))
-    assertEquals(block.contract.renderInlined, "\n  @requires n >= (-5) and true\n  @ensures result <= 100")
+    val flow = parse(constants + source).flows.head
+    assertEquals(flow.contract.requires.map(_.expression), List("n >= Low and Strict"))
+    assertEquals(flow.contract.renderInlined, "\n  @requires n >= (-5) and true\n  @ensures result <= 100")
 
   test("inputs, outputs and local bindings hide a constant"):
     val source =
@@ -154,10 +150,10 @@ class ConstantSuite extends munit.FunSuite:
     rejects("const A = \"x\"\nflow f(n: int) -> r: int\n  r = n + A", "must have the same type", 3)
     val text = "constant 'A' can't be used here"
     rejects("const A = \"x\"\nflow f(n: int) -> r: int\n  @requires n < A\n  r = n", text, 3)
-    rejects("const A = 1.5\nblock f(n: int) -> int\n  @requires n < A\n  Return n.", text, 3)
+    rejects("const A = 1.5\nflow f(n: int) -> int\n  @requires n < A\n  f = n", text, 3)
     rejects("const A = true\nflow f(n: int) -> r: int\n  @requires n < A\n  r = n", "Expected int, found bool", 3)
 
-  test("imports share constants with flows and block contracts"):
+  test("imports share constants with flows and contracts"):
     val dir = Files.createTempDirectory("formosa-constants-")
     def write(name: String, text: String) = Files.writeString(dir.resolve(name), text)
     val limits = write("limits.fz", "const Limit = 9")
@@ -166,16 +162,16 @@ class ConstantSuite extends munit.FunSuite:
       "main.fz",
       """@import limits.fz
         |@import other.fz
-        |block pick(n: int) -> int
+        |flow pick(n: int) -> int
         |  @ensures result <= Limit
-        |  Return at most nine.
+        |  pick = capped(n)
         |flow Main(n: int) -> r: int
         |  r = capped(n) + Limit""".stripMargin
     )
     val program = unwrap(ImportResolver.load(main))
     assertEquals(program.constants.map(_.name), List("Limit"))
     val bound = Binary(Le, Ref("result", Int32), Number(9, Int32))
-    assertEquals(program.blocks.head.contract.ensures.map(_.predicate), List(bound))
+    assertEquals(program.flows.find(_.name == "pick").get.contract.ensures.map(_.predicate), List(bound))
     program.flows.last.statements match
       case List(FlowStmt.Let(binding)) =>
         val FlowExpr.Binary(_, _, right, _) = binding.expr: @unchecked

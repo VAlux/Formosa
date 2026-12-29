@@ -24,7 +24,6 @@ class ProgramVerifierSuite extends munit.FunSuite:
     assert(ProgramVerifier.verify(program("flow F() -> y: int\n  y = 2"), fixed(Proven)).isLeft)
     val report = unwrap(ProgramVerifier.verify(parsed, fixed(Proven), Some("Main")))
     assertEquals(report.flows.map(_.name), List("Main"))
-    assertEquals(report.assumedBlocks, Nil)
 
   test("unknown and unsupported outcomes never become successful proofs or unreachable branches"):
     val parsed = program("flow F(b: bool) -> r: bool\n  @ensures result == b\n  r = if b then true else false")
@@ -33,10 +32,9 @@ class ProgramVerifierSuite extends munit.FunSuite:
       assertEquals(report.diagnostics.head.domain, DiagnosticDomain.verification)
       assert(render(report).contains("branch reachability"))
 
-  test("rejects unsupported types, missing block contracts and loops"):
+  test("rejects unsupported types, loops"):
     List(
       "flow F(x: string) -> r: int\n  @ensures true\n  r = 1" -> "type string",
-      "block b() -> int\n  Return zero.\nflow F() -> r: int\n  @ensures true\n  r = b()" -> "lacks @ensures",
       "flow F() -> r: int\n  @ensures true\n  r = loop (i = 0):\n    yield i" -> "loops"
     ).foreach { (src, message) =>
       val report = expectFailure(ProgramVerifier.verify(program(src), fixed(Proven)))

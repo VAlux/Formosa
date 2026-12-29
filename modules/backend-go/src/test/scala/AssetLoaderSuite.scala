@@ -1,18 +1,15 @@
 import _root_.backend.go.GoBackend
 import _root_.backend.go.source.GoSourceTemplateEngine
-import lang.model.{AssetContentType, BlockDef, BlockKind, FormosaType}
+import lang.model.{AssetContentType, StaticAssetDef, StaticAssetContent, FormosaType}
 import lang.Port
 
 class AssetLoaderSuite extends munit.FunSuite:
 
-  private def assetBlock(name: String, contentType: AssetContentType, outputPath: String): BlockDef =
-    BlockDef(
+  private def assetDef(name: String, contentType: AssetContentType, outputPath: String): StaticAssetDef =
+    StaticAssetDef(
       name = name,
-      inputs = Nil,
       output = Port("body", FormosaType.String),
-      description = "irrelevant",
-      tests = Nil,
-      kind = BlockKind.Asset(contentType, outputPath)
+      body = StaticAssetContent(contentType, outputPath, "")
     )
 
   test("renderAssetLoader emits a Go function that reads the asset relative to the executable"):
@@ -24,8 +21,8 @@ class AssetLoaderSuite extends munit.FunSuite:
     assert(source.contains("os.ReadFile"), source)
     assert(source.contains("os.Exit(1)"), source)
 
-  test("GoBackend.assetLoaderArtifact produces a single .go file named <block>_loader.go"):
-    val block = assetBlock("indexHtml", AssetContentType.Html, "")
+  test("GoBackend.assetLoaderArtifact produces a single .go file named <asset>_loader.go"):
+    val block = assetDef("indexHtml", AssetContentType.Html, "")
     val artifact = GoBackend.assetLoaderArtifact(block)
     assertEquals(artifact.files.map(_.path), List("indexHtml_loader.go"))
     assert(artifact.primaryContent.contains("func indexHtml() string"))

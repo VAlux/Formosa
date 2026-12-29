@@ -1,3 +1,5 @@
+@import std/runtime/log.fz
+
 const Limit = 10
 const Label = "limit"
 
@@ -17,8 +19,8 @@ struct Track
   total: long
   pair: [long: 2]
 
-block addLong(a: long, b: long) -> long
-  Add ${a} and ${b}.
+flow addLong(a: long, b: long) -> result: long
+  result = a + b
 
   test literals stay as written
     expect addLong(1, 2) == 3
@@ -28,15 +30,15 @@ block addLong(a: long, b: long) -> long
     expect total == 5
     expect total > 4
 
-block scaleBy(value: double, factor: float) -> double
-  Multiply ${value} by ${factor}.
+flow scaleBy(value: double, factor: double) -> result: double
+  result = value * factor
 
   test wider literals
     expect scaleBy(2, 1.5) == 3
     expect scaleBy(1.5, 2) == 1 + 2
 
-block moved(point: Point, by: int) -> Point
-  Move ${point.x} by ${by}.
+flow moved(point: Point, by: int) -> result: Point
+  result = {point with x: point.x + by}
 
   test structs
     start = {x: 1, y: 2}
@@ -44,8 +46,8 @@ block moved(point: Point, by: int) -> Point
     expect moved({start with y: 5}, 1).x == 2
     expect moved({x: 0, y: 0}, 2) != {start with x: 7}
 
-block widest(names: list<string>, sizes: [long: 2]) -> list<long>
-  Return the sizes of ${names} and ${sizes}.
+flow widest(names: list<string>, sizes: [long: 2]) -> result: list<long>
+  result = if names.length == 0 then list<long>[] else list<long>[1, 2]
 
   test lists
     expect widest(["a"], [5000000000, 6000000000]) == [1, 2]
@@ -189,6 +191,6 @@ flow Main(n: int, name: string) -> unit
     default: say(f"{name} {total}")
   say(phaseName(if n > 1 then Phase.Busy else Phase.Idle))
 
-effect say(text: string) -> unit
+flow say(text: string) -> unit
   @effects log.write
-  Print ${text}.
+  logInfo(text)

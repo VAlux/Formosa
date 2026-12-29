@@ -1,18 +1,10 @@
 package lang.verification
 
 import lang.*
-import lang.model.{AssetReferences, BlockKind}
+import lang.model.AssetReferences
 import lang.model.flow.OrderedFlow
 import lang.verification.GuaranteeStatus.*
-import versioning.cas.BlockOrigin
 import lang.verification.ProgramVerifier.{Attempt, Session}
-
-/** The current verified record includes a generation harness result. A test receipt alone cannot supply an IR. */
-final case class BlockEvidence(
-    implementation: Inspection[BlockImplementation] = Inspection.Missing("No implementation proof"),
-    harness: Option[EvidenceState] = None,
-    origin: Option[BlockOrigin] = None
-)
 
 object GuaranteeReporter:
   def collect(
@@ -21,19 +13,18 @@ object GuaranteeReporter:
       verifier: Verifier,
       required: List[String] = Nil,
       trustedInfrastructure: List[String] = Nil,
-      inspect: BlockDef => BlockEvidence = _ => BlockEvidence(),
       library: Boolean = false,
       exported: Option[lang.backend.ExportIdentity] = None
   ): Result[GuaranteeReport] =
-    val names = program.flows.map(_.name) ++ program.blocks.map(_.name) ++
+    val names = program.flows.map(_.name) ++ program.staticAssets.map(_.name) ++
       program.builtins.map(_.name) ++ program.generatedCallables.map(_.name)
     if names.distinct.size != names.size then
       return Result.failure(DiagnosticDomain.verification, "Verification requires unambiguous callable names")
 
     val replaced = exported.flatMap(_.replaced)
     val missing = "Hand-written replacement has no matching implementation proof"
-    def testsFor(names: List[String], harness: Option[EvidenceState] = None) =
-      TestEvidence(names, if exported.nonEmpty && names.nonEmpty then Some(EvidenceState.Matching) else harness)
+    def testsFor(names: List[String]) =
+      TestEvidence(names, Option.when(exported.nonEmpty && names.nonEmpty)(EvidenceState.Matching))
     val inventory = if exported.nonEmpty then
       Right(ProgramTrace.fromRoots(program, program.orderedFlows.filter(_.name == exported.get.root)))
     else if library then
@@ -57,61 +48,17 @@ object GuaranteeReporter:
         diagnostics ++= attempt.diagnostics
         flow.name -> attempt
       }.toMap
-      val assumed = checks.values.flatMap(_.assumptions).toSet
 
-      val blocks = program.blocks.filter(b => trace.blocks.contains(b.name)).map { block =>
-        val name = block.name
-        val (kind, origin, deps) = block.kind match
-          case BlockKind.StaticAsset(_, _, content) => ("staticAsset", "source", AssetReferences.extract(content))
-          case BlockKind.Asset(_, _)                => ("asset", "generated", Nil)
-          case BlockKind.Function                   => (if block.isEffect then "effect" else "block", "generated", Nil)
-        val contract = session.contract(name, block.contract)
-        val evidence =
-          if replaced.contains(name) then BlockEvidence(Inspection.Missing(missing))
-          else block.kind match
-            case BlockKind.Function             => inspect(block)
-            case BlockKind.Asset(_, _)          => BlockEvidence(origin = inspect(block).origin)
-            case BlockKind.StaticAsset(_, _, _) => BlockEvidence()
-        val record = evidence.implementation.flatMap { ir =>
-          if ir.block == block then Inspection.Matching(ir)
-          else Inspection.Stale("Implementation belongs to a different block definition")
-        }
-        val replay = record.toOption.map(ir => session.check(_.verifyBlock(ir)))
-        val attempts = contract :: replay.toList
-        diagnostics ++= attempts.flatMap(_.diagnostics)
-        val tests = testsFor(block.tests.map(_.name), evidence.harness)
-        val status = classify(attempts) {
-          if replay.nonEmpty then Proven
-          else if assumed(name) || replaced.contains(name) then Assumed
-          else if tests.confirmed then Tested
-          else Unchecked
-        }
-        val proof = Option.when(block.contract.ensures.nonEmpty || record.state != EvidenceState.Missing) {
-          ProofEvidence("implementation", Some(record.state), record.explanation, replay.map(_.outcome))
-        }
-        CallableReport(
-          name,
-          kind,
-          block.inputs,
-          block.output,
-          program.sources.callable(name),
-          block.effectiveEffects.toList.sorted,
-          deps.sorted,
-          if replaced.contains(name) then "replacement" else if replay.isDefined then "verifiedIR"
-          else if evidence.origin.contains(BlockOrigin.Supplied) then BlockOrigin.Supplied.id
-          else origin,
-          status,
-          Nil,
-          properties(block.contract, attempts.flatMap(_.properties).distinct, status),
-          proof,
-          tests
-        )
+      val staticAssets = program.staticAssets.filter(b => trace.staticAssets.contains(b.name)).map { asset =>
+        val name = asset.name
+        val deps = AssetReferences.extract(asset.body.content)
+        CallableReport(name, "staticAsset", asset.inputs, asset.output, program.sources.callable(name),
+          Nil, deps.sorted, "source", Unchecked, Nil, Nil, None, testsFor(Nil))
       }
-      val discharged = blocks.collect { case b if b.status == Proven => b.name }.toSet
 
       val flowReports = flows.map { flow =>
         val attempt = checks(flow.name)
-        val remaining = (attempt.assumptions -- discharged).toList.sorted
+        val remaining = attempt.assumptions.toList.sorted
         val status = classify(List(attempt)) {
           if replaced.contains(flow.name) then Assumed
           else if flow.contract.ensures.isEmpty then Unchecked
@@ -161,7 +108,7 @@ object GuaranteeReporter:
         trusted(g.name, "generated", g.inputs, g.output, "compiler", Set.empty)
       }
       val root = exported.map(_.root).orElse(main.map(_.name))
-      val all = (flowReports ++ blocks ++ builtins ++ generated).sortBy(c => (!root.contains(c.name), c.name))
+      val all = (flowReports ++ staticAssets ++ builtins ++ generated).sortBy(c => (!root.contains(c.name), c.name))
       val byName = all.map(c => c.name -> c).toMap
       val requirements = required.map { name =>
         val reason = byName.get(name) match

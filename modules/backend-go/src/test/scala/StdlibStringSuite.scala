@@ -1,33 +1,15 @@
-import lang.compiler.GoToolchain
-import lang.ImportResolver
-import _root_.backend.go.GoStdlibBundle
+import lang.{ImportResolver, ImportSource}
+import lang.compiler.{GoToolchain, StructuredFlowGoGenerator}
 import testsupport.TestSupport.*
 
-import java.nio.file.Files
+class StdlibStringSuite extends munit.FunSuite:
 
-class StdlibStringBlockSuite extends munit.FunSuite:
+  private def concatStringSource(): String =
+    val program = unwrap(ImportResolver.load(ImportSource.fromStdlib("foundation/string.fz")))
+    val flow = program.orderedFlows.find(_.name == "concatString").get
+    StructuredFlowGoGenerator.renderFlow(flow, Map.empty, Map.empty, Map.empty, program.structs)
 
-  private def bundledConcatStringSource(): String =
-    val tempDir = Files.createTempDirectory("formosa-stdlib-concat-")
-    val main = tempDir.resolve("main.fz")
-
-    try
-      Files.writeString(
-        main,
-        """@import std/foundation.fz
-          |flow Main() -> result: string
-          |  result = concatString("a", "b")
-          |""".stripMargin
-      )
-
-      val program = unwrap(ImportResolver.load(main))
-      val blockDef = program.blocks.find(_.name == "concatString").getOrElse(fail("expected stdlib concatString block"))
-      GoStdlibBundle.tryLoadBlock(blockDef, program.structs).map(_.source).getOrElse(fail("expected bundled concatString"))
-    finally
-      Files.deleteIfExists(main)
-      Files.deleteIfExists(tempDir)
-
-  test("bundled concatString handles empty inputs and repeated reuse of prior results"):
+  test("concatString handles empty inputs and repeated reuse of prior results"):
     val harness =
       """package main
         |
@@ -67,7 +49,7 @@ class StdlibStringBlockSuite extends munit.FunSuite:
 
     val result = GoToolchain.compileAndRun(
       List(
-        "concatString.go" -> bundledConcatStringSource(),
+        "concatString.go" -> concatStringSource(),
         "harness.go" -> harness
       ),
       "go"
@@ -75,7 +57,7 @@ class StdlibStringBlockSuite extends munit.FunSuite:
 
     assert(result.success, s"stdout: ${result.stdout}\nstderr: ${result.stderr}")
 
-  test("bundled concatString grows beyond legacy fixed buffers"):
+  test("concatString grows beyond legacy fixed buffers"):
     val harness =
       """package main
         |
@@ -102,7 +84,7 @@ class StdlibStringBlockSuite extends munit.FunSuite:
 
     val result = GoToolchain.compileAndRun(
       List(
-        "concatString.go" -> bundledConcatStringSource(),
+        "concatString.go" -> concatStringSource(),
         "harness.go" -> harness
       ),
       "go"

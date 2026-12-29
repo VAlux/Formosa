@@ -28,7 +28,7 @@ private[parser] object FlowLowering:
 
   /** Encapsulates the per-flow lowering state (the running call-site index).
     *
-    * @param inTest leaves the `source` fields of nodes empty, because the digest of a block includes its tests.
+    * @param inTest leaves the `source` fields of nodes empty, retaining the diagnostic location separately.
     *               Positions in tests are only in [[NodeInfo]].
     */
   private final class Lowering(raw: RawFlow, inTest: Boolean = false):

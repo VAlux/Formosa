@@ -94,7 +94,7 @@ final case class ImportDirective(path: String, source: SourceRef)
 
 final case class ProgramSources(
     structs: Map[String, SourceRef] = Map.empty,
-    blocks: Map[String, SourceRef] = Map.empty,
+    staticAssets: Map[String, SourceRef] = Map.empty,
     builtins: Map[String, SourceRef] = Map.empty,
     generatedCallables: Map[String, SourceRef] = Map.empty,
     flows: Map[String, SourceRef] = Map.empty,
@@ -104,7 +104,7 @@ final case class ProgramSources(
   def ++(other: ProgramSources): ProgramSources =
     ProgramSources(
       structs = structs ++ other.structs,
-      blocks = blocks ++ other.blocks,
+      staticAssets = staticAssets ++ other.staticAssets,
       builtins = builtins ++ other.builtins,
       generatedCallables = generatedCallables ++ other.generatedCallables,
       flows = flows ++ other.flows,
@@ -114,15 +114,14 @@ final case class ProgramSources(
 
   def callable(ownerKind: String, ownerName: String): Option[SourceRef] =
     ownerKind match
-      case "Block"        => blocks.get(ownerName)
-      case "Effect block" => blocks.get(ownerName)
+      case "Static asset" => staticAssets.get(ownerName)
       case "Builtin"      => builtins.get(ownerName)
       case "Generated"    => generatedCallables.get(ownerName)
       case "Flow"         => flows.get(ownerName)
       case _              => None
 
   def callable(name: String): Option[SourceRef] =
-    blocks.get(name).orElse(builtins.get(name)).orElse(generatedCallables.get(name)).orElse(flows.get(name))
+    staticAssets.get(name).orElse(builtins.get(name)).orElse(generatedCallables.get(name)).orElse(flows.get(name))
 
 object ProgramSources:
   val empty: ProgramSources = ProgramSources()

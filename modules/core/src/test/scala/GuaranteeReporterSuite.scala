@@ -12,18 +12,17 @@ class GuaranteeReporterSuite extends munit.FunSuite:
   private def report(
       source: String,
       verifier: Verifier = passing,
-      required: List[String] = Nil,
-      inspect: lang.BlockDef => BlockEvidence = _ => BlockEvidence()
+      required: List[String] = Nil
   ): GuaranteeReport =
     val program = unwrap(Parser.parseProgramDef(source.stripMargin))
-    unwrap(GuaranteeReporter.collect(program, "example.fz", verifier, required, inspect = inspect))
+    unwrap(GuaranteeReporter.collect(program, "example.fz", verifier, required))
 
   private def named(result: GuaranteeReport) = result.callables.map(c => c.name -> c).toMap
 
   private val shared =
-    """block copy(x: int) -> int
+    """flow copy(x: int) -> r: int
       |  @ensures result == x
-      |  Copy x.
+      |  r = x
       |  test zero
       |    expect copy(0) == 0
       |flow inlineCopy(x: int) -> r: int
@@ -49,7 +48,7 @@ class GuaranteeReporterSuite extends munit.FunSuite:
       |  test example
       |    expect Main(4) == unused()"""
 
-  test("each caller inherits only assumptions used in its own proof, including reused proofs"):
+  test("shared flow proofs propagate without assumptions"):
     val result = report(shared, required = List("independent"))
     val calls = named(result)
     assert(result.success)
@@ -58,22 +57,22 @@ class GuaranteeReporterSuite extends munit.FunSuite:
       List("Main", "copy", "independent", "inlineCopy", "left", "right", "shared")
     )
     for name <- List("Main", "left", "right", "shared") do
-      assertEquals(calls(name).assumptions, List("copy"))
-      assertEquals(calls(name).status, Conditional)
-    assertEquals(calls("copy").status, Assumed)
+      assertEquals(calls(name).assumptions, Nil)
+      assertEquals(calls(name).status, Proven)
+    assertEquals(calls("copy").status, Proven)
     assertEquals(calls("independent").assumptions, Nil)
     assertEquals(calls("independent").status, Proven)
     assertEquals(calls("inlineCopy").status, Unchecked)
     assertEquals(calls("Main").tests.names, List("example"))
     assert(!calls("Main").tests.confirmed)
-    assertEquals(result.summary(Conditional), 4)
+    assertEquals(result.summary(Conditional), 0)
 
-  test("missing, unreachable, unchecked and conditional requirements each fail independently"):
+  test("missing, unreachable, unchecked and proven requirements each fail independently"):
     val requested = List("independent", "unknown", "unused", "inlineCopy", "Main")
     val result = report(shared, required = requested)
     assert(!result.success)
     assertEquals(result.requirements.map(_.name), requested)
-    assertEquals(result.requirements.map(_.satisfied), List(true, false, false, false, false))
+    assertEquals(result.requirements.map(_.satisfied), List(true, false, false, false, true))
     assert(result.requirements(2).reason.exists(_.contains("unreachable")))
 
   test("the first failed clause preserves earlier successes, skipped clauses and independent proofs"):
@@ -147,50 +146,17 @@ class GuaranteeReporterSuite extends munit.FunSuite:
     assertEquals(calls("nowMs").effects, List("time.now"))
     assertEquals(calls("Main").status, Unchecked)
 
-  test("a failed replay keeps the assumption and matching harness evidence"):
-    val verifier = new Verifier:
-      def verify(vc: VerificationCondition) =
-        if vc.callable == "Block copy" then Right(VerificationResult.Counterexample(Map("x" -> "3", "result" -> "0")))
-        else passing.verify(vc)
-    val result = report(
-      shared,
-      verifier,
-      inspect = block =>
-        val ir = unwrap(BlockImplementation.parse(block, "return 0"))
-        BlockEvidence(Inspection.Matching(ir), Some(EvidenceState.Matching))
-    )
-    val calls = named(result)
-    assert(!result.success)
-    assertEquals(calls("Main").assumptions, List("copy"))
-    assertEquals(calls("copy").status, Failed)
-    assert(calls("copy").tests.confirmed)
-    assertEquals(calls("copy").proof.flatMap(_.replay), Some(PropertyOutcome.Failed))
-
-  test("test evidence without a full proof never satisfies a proof requirement"):
-    val result = report(
-      """block copy(x: int) -> int
-        |  Copy x.
-        |  test zero
-        |    expect copy(0) == 0
-        |flow Main(x: int) -> r: int
-        |  r = copy(x)""",
-      required = List("copy"),
-      inspect = _ => BlockEvidence(harness = Some(EvidenceState.Matching))
-    )
-    assertEquals(named(result)("copy").status, Tested)
-    assert(!result.success)
-
   test("a failed call precondition leaves later call requirements and the caller's postcondition unchecked"):
     val verifier = new Verifier:
       def verify(vc: VerificationCondition) =
         if vc.description.contains("precondition x > 0") then Right(VerificationResult.Counterexample(Map("x" -> "0")))
         else passing.verify(vc)
     val result = report(
-      """block positive(x: int) -> int
+      """flow positive(x: int) -> r: int
         |  @requires x > 0
         |  @requires x < 10
         |  @ensures result == x
-        |  Copy x.
+        |  r = x
         |flow Main(x: int) -> r: int
         |  @ensures result == x
         |  r = positive(x)""",

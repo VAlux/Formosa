@@ -11,7 +11,7 @@ import lang.model.flow.Flow.StructDef
   */
 final case class ProgramDef(
     structs: List[StructDef] = Nil,
-    blocks: List[BlockDef],
+    staticAssets: List[StaticAssetDef],
     builtins: List[BuiltinDef] = Nil,
     generatedCallables: List[GeneratedCallableDef] = Nil,
     flows: List[Flow] = Nil,

@@ -83,7 +83,7 @@ run_formosa install-skill "$HOME/.agents/skills"
 diff -r -x .DS_Store "$skill" "$HOME/.agents/skills/formosa"
 test ! -e .formosa
 run_formosa verify verified-clamp.fz --flow Main | tee "$work/verify.log"
-grep -Fq 'Verified 1 flow under 1 block assumption.' "$work/verify.log"
+grep -Fq 'Verified 2 flows.' "$work/verify.log"
 if run_formosa verify verification-overflow.fz > "$work/overflow.log" 2>&1; then
   echo "Unexpected proof of signed overflow" >&2
   exit 1
@@ -101,7 +101,7 @@ grep -Fq -- '--proofs' "$work/required.log"
 if [[ -n "${FORMOSA_ANTT_HOME:-}" ]]; then
   env -i HOME="$HOME" TMPDIR="$work" PATH="$HOME/.local/bin" FORMOSA_ANTT_HOME="$FORMOSA_ANTT_HOME" \
     formosa verify verified-explicit.fz --proofs verified-explicit.proof --timeout 30 > "$work/explicit.log"
-  grep -Fq 'Verified 2 flows under 0 block assumptions.' "$work/explicit.log"
+  grep -Fq 'Verified 2 flows.' "$work/explicit.log"
 fi
 test ! -e .formosa
 
@@ -118,13 +118,13 @@ fi
 grep -Fq 'Reinstall Formosa' "$work/missing.log"
 env -i HOME="$HOME" TMPDIR="$work" PATH="$HOME/.local/bin" FORMOSA_Z3_PATH="$work/alternate z3" \
   formosa verify verified-clamp.fz > "$work/override.log"
-grep -Fq 'Verified 1 flow' "$work/override.log"
+grep -Fq 'Verified 2 flows.' "$work/override.log"
 
 # Reinstalling the same release restores the solver without modifying the damaged copy.
 sh "$dist/install.sh" "file://${dist// /%20}"
 test ! -e "$solver"
 run_formosa verify verified-clamp.fz > "$work/restored.log"
-grep -Fq 'Verified 1 flow' "$work/restored.log"
+grep -Fq 'Verified 2 flows.' "$work/restored.log"
 
 run_formosa parse calorie-goal.fz > "$work/parse.log"
 run_formosa test calorie-goal.fz | tee "$work/test.log"

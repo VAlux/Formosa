@@ -131,9 +131,7 @@ object FormosaGoTypeMapping:
     case FormosaType.Array(elem, len) => s"a_${sanitizeTypeToken(elem)}_$len"
     case FormosaType.ListOf(elem)     => s"l_${sanitizeTypeToken(elem)}"
 
-  /** Copy of a value in which no list shares memory with `src` and no list is nil. Generated code shares lists freely
-    * because it never changes them, but block code can change its arguments, and Go encodes a nil slice as JSON null.
-    */
+  /** Normalize nested nil slices to empty lists for JSON without mutating the source. */
   def copyLists(src: String, tpe: FormosaType, structMap: Map[String, StructDef]): String =
     val goType = mapType(tpe)
     def nested(inner: FormosaType): Boolean = FormosaType.containsList(inner, structMap)

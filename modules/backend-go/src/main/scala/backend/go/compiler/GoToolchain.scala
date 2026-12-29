@@ -36,9 +36,6 @@ object GoToolchain:
   private def unavailable(tool: String): CompileResult =
     CompileResult(127, "", s"Could not run '$tool'. Reinstall Formosa or check your Go installation.")
 
-  def compileAndRun(blockSource: String, harness: String, goPath: String = DefaultGoPath): CompileResult =
-    compileAndRun(List("block.go" -> blockSource, "harness.go" -> harness), goPath)
-
   def compileAndRun(sources: List[(String, String)], goPath: String): CompileResult =
     compileAndRun(sources, goPath, None)
 
@@ -95,22 +92,6 @@ object GoToolchain:
         try Process(Seq(gofmt, sourceFile.toString), None, env*).!(logger)
         catch
           case _: IOException => return unavailable(gofmt)
-      CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
-    finally deleteRecursively(tmpDir)
-
-  /** Lists the imports of one file, one per line. */
-  def imports(source: String, goPath: String = DefaultGoPath): CompileResult =
-    val tmpDir = Files.createTempDirectory("formosa_imports_")
-    try
-      writeModule(tmpDir)
-      Files.writeString(tmpDir.resolve("block.go"), source)
-      val CompositeProcessLogger(stdout, stderr, logger) = CompositeProcessLogger()
-      val (go, env) = tool(goPath, DefaultGoPath)
-      val command = Seq(go, "list", "-e", "-f", "{{join .Imports \"\\n\"}}", "block.go")
-      val exitCode =
-        try Process(command, tmpDir.toFile, env*).!(logger)
-        catch
-          case _: IOException => return unavailable(go)
       CompileResult(exitCode, stdout.toString.trim, stderr.toString.trim)
     finally deleteRecursively(tmpDir)
 

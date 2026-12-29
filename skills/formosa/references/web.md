@@ -83,8 +83,7 @@ call `indexPage("Inventory")`. The template can use `{{title}}` for HTML-escaped
 trusted raw strings and `{{json item}}` for a declared JSON-compatible input. Dotted field paths work.
 Choose escaping appropriate to the output context. These placeholders do not support array indexing.
 
-**Literal or generated content beside the binary.** Use `static asset` for exact text and `asset` for a
-file described in prose. Supply an `asset` file with `formosa implement main.fz page=page.html`, or let a model generate it. Use a zero-argument loader with `@content-type text/html`, `text/css` or
+**Literal content beside the binary.** Use `static asset` with a zero-argument loader and `@content-type text/html`, `text/css` or
 `text/javascript`. The optional `@path` is a relative directory without `..` segments. Deploy the written
 files with the binary. A missing file is fatal at runtime. Return the loader's string through an HTTP route.
 
@@ -106,6 +105,4 @@ flow Main() -> html: string
 ```
 
 This produces `ui/styles.css` and `ui/page.html`. In literal text, `${styles()}` inlines another asset at
-link time. Only asset blocks are valid targets. Static references can nest without cycles. Generated text
-is opaque. To generate the CSS instead, replace the first declaration with `asset styles()`, keep its
-metadata and replace the CSS line with instructions for the desired stylesheet.
+link time. References must target static assets and cannot form cycles.

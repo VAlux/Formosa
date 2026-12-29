@@ -6,7 +6,7 @@ Use an `enum` for a closed domain. Write one variant per line and qualify consta
 `case` patterns and membership lists. An enum match requires every variant exactly once and
 forbids `default`. Membership lists contain one or more distinct variants of the operand type.
 Keep enum types inside flows and ordinary structs. Decode external strings separately before
-calling a policy. Use scalar values on `Main`, block, builtin and JSON codec boundaries.
+calling a policy. Use scalar values on `Main`, builtin and JSON codec boundaries.
 
 ```fz
 enum Access
@@ -29,7 +29,7 @@ flow canEdit(role: Access) -> allowed: bool
   Local paths are relative to the importing file. Imports are transitive and share one namespace. A module
   included twice is loaded once. Avoid cycles and duplicate names. Imported `Main` flows are dropped.
 - Write each signature and each ordinary expression on one line. Indent with spaces. Standalone `//` lines
-  are comments in code. Inside a block description or literal asset they become content.
+  are comments in code. Inside a literal asset they become content.
 - Use identifiers like `Order`, `pricePerItem` and `total_1`. Avoid language keywords and `_` for names.
   Positional arguments follow declaration order even if written with labels like `x=3`.
 - Scalar inputs are `int` (signed 32-bit), `long` (signed 64-bit), `float`, `double`, `bool`, `string`.
@@ -37,8 +37,7 @@ flow canEdit(role: Access) -> allowed: bool
   larger integers to `long` and decimals to `double`. An integer literal also fits where a `long` is expected,
   and a decimal where a `float` is expected.
   String escapes are `\"`, `\\`, `\n`, `\r`, `\t` and `\uXXXX`. Others are errors. Match concrete types when composing calls.
-- Use `unit` only for no value. Use `bytes` for binary I/O between flows and runtime calls. Generated
-  block signatures cannot contain `bytes`, including inside aggregates. Pass only scalars via CLI arguments.
+- Use `unit` for no value and `bytes` for binary I/O. Pass scalars via CLI arguments.
 - Declare a `struct` with one typed field per line. Supply all fields in a literal. When shapes overlap, pass
   the literal directly to a typed parameter to disambiguate it. An array such as `[int: 4]` has a fixed size.
   Use a [list](#lists) for any other number of items. Index from zero with an `int`. Guard dynamic indices before reading.
@@ -97,7 +96,7 @@ flow countdown(from: int) -> steps: list<int>
 - `[1, 2]` is a list where one is expected: an output, argument, struct field, or the other side of `+` or `==`. In a plain
   binding it's a fixed array, so write `xs = list<int>[1, 2]`. An empty list in a binding also needs its type.
 - Available: `xs + ys`, `xs[i]`, `xs.length`, `map`, `filter`, `fold(start, (total, x) => ...)`, `take(n)`, `drop(n)`. There is no
-  sort or search. Write them with these functions, or use a block.
+  sort or search. Write them with these functions.
 - An index out of range stops the program. `take` and `drop` accept any count.
 - Functions such as `x => x + 1` hold one inline expression and work only as arguments of `map`, `filter` and `fold`. Call a
   helper flow for longer logic, and use `for` for actions without a result.
@@ -122,64 +121,19 @@ flow raise(level: int, step: int) -> next: int
 - The value is one literal, not an expression. Write `2 * MaxLevel` where you need it.
 - A number behaves like the literal, so the same constant fits an `int` or a `long`. Contracts accept whole numbers and Booleans.
 - Inputs, outputs and local bindings hide a constant with the same name. Other declarations can't share its name.
-- Use literals in `case` patterns, array sizes, contract indexes and block descriptions.
+- Use literals in `case` patterns, array sizes and contract indexes.
 
-## Blocks and executable examples
+## Executable examples
 
-Keep each block focused on one deterministic transformation. Specify the rule for all inputs, including ties,
-invalid values and boundaries where relevant. Choose tests that distinguish plausible wrong implementations.
-A block may use a bare output type or a named output. Its body is prose. Formosa joins description lines.
+Indent a named test alongside the flow body. Indent each assertion one level further.
 
 ```fz
-block initials(name: string) -> string
-  Split name on whitespace. Join the first character of each nonempty word in order.
-  Preserve case. Return an empty string when there are no words.
+flow twice(n: int) -> answer: int
+  answer = n * 2
 
-  test mixed case and repeated spaces
-    expect initials("  Ada   van Rossum ") == "AvR"
-
-  test blank
-    expect initials("   ") == ""
-
-flow Main(name: string) -> label: string
-  label = initials(name)
-
-  test passes through initials
-    expect Main("Mary Ann") == "MA"
+  test negative
+    expect twice(-3) == -6
 ```
-
-- In a prompt, `${name}`, `${order.discounted}` and `${order.prices[0]}` reference declared inputs.
-  Use existing fields and literal in-bounds indices. These are build-time prompt substitutions that can use
-  example values. Use `\${name}` for a literal marker. Build runtime strings in a flow with `f"..."` or `+`.
-- A named test can bind setup values and have multiple assertions at the top level of the test body.
-  Test bodies can use `var`, `:=`, `while`, `for` and `if`. Each `expect` sees the current values.
-  Write any Boolean expression after `expect`. A single comparison such as `expect f(x) == 3` also reports
-  both values when it fails, and can compare structs, arrays and lists with `==`.
-- Block tests may call **only the enclosing block**, even in setup. Pure flow tests may call pure helpers.
-  Tests cannot reach effects. For the example above, parsing works immediately. The flow test needs a
-  built implementation of `initials`.
-- A build starts at `Main`. A block mentioned only in tests may remain fluid. Editing a description,
-  signature, test or referenced struct can invalidate a cached implementation. Recheck dependencies after edits.
-
-### Implement a block
-
-Run `formosa implement main.fz --json` for the exact Go signature, struct types, allowed imports and tests of each block
-that needs code. For a block `twice(n: int) -> int`, save this as `twice.go`.
-
-```go
-func twice(n int32) int32 {
-	return n * 2
-}
-```
-
-Store it with `formosa implement main.fz twice=twice.go`. Pass several `NAME=FILE` pairs to store more at once. Blocks that
-pass are stored even if others fail, so submit only the failures again.
-
-- Keep one top-level function per file. Put helpers inside it, and don't declare types.
-- Import only the listed packages. Keep pure blocks free of I/O, clocks and other hidden state. Formosa doesn't check this.
-- The command compiles and runs the code, so submit only code you trust.
-- After a change to the description, signature, tests or struct types, the block is `stale`. The listing shows its
-  previous source. Review it against the new description before submitting it again. Undoing the change restores the old code.
 
 ## Expressions and repetition
 
@@ -188,7 +142,7 @@ pass are stored even if others fail, so submit only the failures again.
 - The type of a binding comes from its value. Write `name: type = expression` or `var name: type = expression` where the value
   alone doesn't show it, such as `names: list<string> = []`. A struct value that fits several structs needs a written type,
   as in `corner: Point = {x: 0, y: 0}`. This also works in tests, `do:` and `loop (i: long = 0)`.
-- Call helper flows, blocks or imported functions in any order, including flows declared later. Pass exactly one argument for
+- Call helper flows or imported functions in any order, including flows declared later. Pass exactly one argument for
   each input. Flow bodies cannot call `Main`. Direct recursion needs a [termination measure](verification.md), and flows can't
   call each other in a cycle.
 - `parse` checks every flow and test, even those that `Main` doesn't reach. Fix all reported lines before building.
@@ -271,18 +225,15 @@ See the [loop proof](verification.md) for a complete example.
 
 ## Effects
 
-A flow infers the union of all callee effects, including nested calls and branches. An explicit
-`@effects` list must match that set exactly. A runtime `builtin` requires a backend implementation and
-declared effects. Import [existing capabilities](stdlib.md) by name from their module.
-For a new custom action, declare an `effect` with nonempty `@effects`, no return value and no tests.
+A flow infers all callee effects. Explicit `@effects` must match exactly. Import runtime operations from the [standard library](stdlib.md).
 Effectful flows may still return values. They cannot carry tests or contracts.
 
 ```fz
 @import std/runtime/terminal.fz
 
-effect announceCount(count: int)
+flow announceCount(count: int) -> unit
   @effects terminal.write
-  Write the decimal count followed by a space, the word items, and one newline to stdout.
+  printLine(f"{count} items")
 
 flow Main(count: int) -> unit
   @effects terminal.write

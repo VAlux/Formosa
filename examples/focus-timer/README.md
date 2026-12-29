@@ -8,8 +8,6 @@ formosa build main.fz
 formosa run main.fz 25 5 15 # focus, short break and long break, in minutes (1 to 180)
 ```
 
-Building needs no model.
-
 | Key | Action |
 | --- | --- |
 | space or p | Pause or resume |

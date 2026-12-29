@@ -4,15 +4,13 @@ import testsupport.TestSupport.*
 
 class ProgramReachabilitySuite extends munit.FunSuite:
 
-  test("collects only blocks, builtins, and flows reachable from Main"):
+  test("collects only builtins, and flows reachable from Main"):
     val program = unwrap(Parser.parseProgramDef(
-      """block usedBlock(x: int) -> result: int
-        |  Returns x + 1.
-        |  - usedBlock(x=1) == 2
+      """flow usedFlow(x: int) -> result: int
+        |  result = x + 1
         |
-        |block unusedBlock(x: int) -> result: int
-        |  Returns x.
-        |  - unusedBlock(x=1) == 1
+        |flow unusedFlow(x: int) -> result: int
+        |  result = x
         |
         |builtin usedBuiltin() -> result: int
         |  @effects random
@@ -23,11 +21,11 @@ class ProgramReachabilitySuite extends munit.FunSuite:
         |  Returns another pseudo-random integer.
         |
         |flow helper(x: int) -> result: int
-        |  temp = usedBlock(x)
+        |  temp = usedFlow(x)
         |  result = usedBuiltin()
         |
         |flow unusedHelper(x: int) -> result: int
-        |  result = unusedBlock(x)
+        |  result = unusedFlow(x)
         |
         |flow Main(x: int) -> result: int
         |  result = helper(x)
@@ -36,9 +34,8 @@ class ProgramReachabilitySuite extends munit.FunSuite:
 
     val reachable = unwrap(ProgramTrace.from(program))
 
-    assertEquals(reachable.blocks.keySet, Set("usedBlock"))
     assertEquals(reachable.builtins.keySet, Set("usedBuiltin"))
-    assertEquals(reachable.flows.keySet, Set("helper"))
+    assertEquals(reachable.flows.keySet, Set("helper", "usedFlow"))
 
   test("follows ${name()} references from a reachable StaticAsset to its building blocks"):
     val program = unwrap(Parser.parseProgramDef(
@@ -64,13 +61,12 @@ class ProgramReachabilitySuite extends munit.FunSuite:
 
     val reachable = unwrap(ProgramTrace.from(program))
 
-    assertEquals(reachable.blocks.keySet, Set("composer", "leaf"))
+    assertEquals(reachable.staticAssets.keySet, Set("composer", "leaf"))
 
   test("captures stdlib helper flows reachable through Main"):
     val program = unwrap(Parser.parseProgramDef(
-      """block helper(x: int) -> result: int
-        |  Returns x + 1.
-        |  - helper(x=1) == 2
+      """flow helper(x: int) -> result: int
+        |  result = x + 1
         |
         |flow twice(x: int) -> result: int
         |  first = helper(x)
@@ -83,5 +79,4 @@ class ProgramReachabilitySuite extends munit.FunSuite:
 
     val reachable = unwrap(ProgramTrace.from(program))
 
-    assertEquals(reachable.blocks.keySet, Set("helper"))
-    assertEquals(reachable.flows.keySet, Set("twice"))
+    assertEquals(reachable.flows.keySet, Set("twice", "helper"))

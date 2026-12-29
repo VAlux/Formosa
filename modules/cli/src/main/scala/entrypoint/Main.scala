@@ -5,17 +5,15 @@ import entrypoint.CliContext.*
 import backend.go.GoBackend
 import lang.backend.{LanguageBackend, PolicyBundle, PolicyExports}
 import lang.*
-import lang.compiler.Crystalliser
+import lang.compiler.Builder
 import lang.parser.Parser
 import lang.impact.ImpactReport
 import lang.verification.{GuaranteeReport, GuaranteeReporter, ProgramVerifier, VerificationCondition, Verifier}
 import _root_.verification.antt.AnttVerifier
 import _root_.verification.smt.Z3Verifier
 import logging.Logger
-import versioning.cas.{BlockStorage, CasRepository, ProofContext}
 
 import java.nio.file.{Files, Path, Paths}
-import scala.concurrent.ExecutionContext
 import scala.util.control.NonFatal
 
 object Main:
@@ -49,60 +47,25 @@ object Main:
       else if args.headOption.contains("report") && args.contains("--json") then
         val report = GuaranteeReport(reportPath, Nil, Nil, errors.diagnostics.toList, Nil)
         println(ReportRenderer.json(report))
-      else if args.headOption.contains("implement") && args.contains("--json") then
-        println(ImplementRenderer.error(errors))
       else Console.err.println(DiagnosticRenderer.render(errors))
       ExitCode.ERROR
 
     try
-      def createCore(solverTimeout: Option[Int]) =
+      lazy val core =
         val settings = loadSettings()
         Logger.setLevel(settings.logLevel)
-        Core(
-          client = settings.client,
-          timeoutSeconds = settings.timeoutSeconds,
-          buildArtifacts = settings.buildArtifacts,
-          backend = resolveBackend(settings.backendLanguage)
-            .fold(e => sys.error(DiagnosticRenderer.render(e)), identity),
-          verifier = solverTimeout.map(seconds => new Z3Verifier(seconds)),
-          formosaBaseDir = baseDir
-        )
-
-      lazy val core = createCore(None)
+        Core(backend = resolveBackend(settings.backendLanguage)
+          .fold(e => sys.error(DiagnosticRenderer.render(e)), identity), formosaBaseDir = baseDir)
       val context = CliContext(
         runFile = RunFileCliContext((path, args) => runFile(core)(path, args)),
-        crystallize = CrystallizeCliContext { (path, timeout) =>
-          if timeout.exists(_ <= 0) then Result.failure(DiagnosticDomain.verification, "--timeout must be positive")
-          else
-            // Only this command needs a model, so it is the one that leaves a config file to edit.
-            FormosaConfig.createDefault(baseDir)
-            crystallize(createCore(timeout), path)
-        },
-        build = path =>
-          val offline = Core(
-            client = (_, _) => sys.error("formosa build never calls a model"),
-            timeoutSeconds = 0,
-            buildArtifacts = false,
-            backend = GoBackend,
-            formosaBaseDir = baseDir
-          )
-          crystallize(offline, path, generate = false),
-        implement = options =>
-          // Keep progress messages out of the JSON on standard output.
-          val result =
-            if options.json then Console.withOut(Console.err)(ImplementCommands.run(baseDir, options))
-            else ImplementCommands.run(baseDir, options)
-          result.map { response =>
-            println(if options.json then ImplementRenderer.json(response) else ImplementRenderer.text(response))
-            if !response.success then exit = ExitCode.ERROR
-          },
+        build = path => build(Core(backend = GoBackend, formosaBaseDir = baseDir), path),
         parse = ParseCliContext { path =>
           Logger.setLevel(loadSettings().logLevel)
           parse(path)
         },
-        verify = VerifyCliContext(verify(baseDir)),
+        verify = VerifyCliContext(verify),
         snapshot = ImpactCommands.snapshot(baseDir),
-        exportPolicy = options => PolicyCommands.run(baseDir, options, resolveBackend),
+        exportPolicy = options => PolicyCommands.run(options, resolveBackend),
         impact = options =>
           reportPath = options.path.toString
           ImpactCommands.impact(baseDir, options).map { result =>
@@ -111,14 +74,13 @@ object Main:
           },
         report = ReportCliContext { options =>
           reportPath = options.path.toString
-          report(baseDir, options).map { result =>
+          report(options).map { result =>
             println(if options.json then ReportRenderer.json(result) else ReportRenderer.text(result))
             if !result.success then exit = ExitCode.ERROR
           }
         },
         test = TestCliContext(path => test(core, path)),
-        installSkill = InstallSkillCliContext(SkillInstaller.install),
-        bundleStdlib = BundleStdlibCliContext(() => bundleStdlib(core)())
+        installSkill = InstallSkillCliContext(SkillInstaller.install)
       )
 
       CLI(context).parse(args.toList) match
@@ -130,23 +92,21 @@ object Main:
         failure(DiagnosticReport.one(Diagnostic(DiagnosticDomain.internal, message)))
 
   private def offlineVerification[A](
-      baseDir: Path, path: Path, timeoutSeconds: Int, proofFile: Option[Path], reporting: Boolean,
-      backend: LanguageBackend = GoBackend
-  )(run: (ProgramDef, Verifier, BlockStorage, ProofContext) => Result[A]): Result[A] =
+      path: Path, timeoutSeconds: Int, proofFile: Option[Path], reporting: Boolean
+  )(run: (ProgramDef, Verifier) => Result[A]): Result[A] =
     if timeoutSeconds <= 0 then Result.failure(DiagnosticDomain.verification, "--timeout must be positive")
     else validateProgramPath(path) match
       case Left(message) => Result.failure(DiagnosticDomain.verification, message, Some(SourceRef(path.toString, 1)))
       case Right(file) =>
         if !reporting then println(s"Verifying $path")
         val automatic = new Z3Verifier(timeoutSeconds)
-        val storage = BlockStorage(CasRepository(baseDir), backend)
         for
           program <- Parser.parseProgramDef(file)
           verifier <- proofFile match
             case None => Right(automatic)
             case Some(file) if reporting => Right(reportVerifier(automatic, Some(file), timeoutSeconds))
             case Some(file) => AnttVerifier.load(file, timeoutSeconds).map(Verifier.route(automatic, _))
-          result <- run(program, verifier, storage, new ProofContext(automatic))
+          result <- run(program, verifier)
         yield result
 
   private[entrypoint] def reportVerifier(
@@ -162,13 +122,12 @@ object Main:
 
   private[entrypoint] def guarantees(
       program: ProgramDef, options: ReportOptions, verifier: Verifier,
-      inspect: BlockDef => lang.verification.BlockEvidence, library: Boolean, bundle: Option[PolicyBundle] = None
+      library: Boolean, bundle: Option[PolicyBundle] = None
   ): Result[GuaranteeReport] =
     GuaranteeReporter.collect(
       program, options.path.toString, verifier, options.required,
       trustedInfrastructure = bundle.map(_.exporter.trustedInfrastructure)
         .getOrElse(List("IR lowering", "Go compiler", "runtime")),
-      inspect = inspect,
       library = library, exported = bundle.map(_.identity)
     ).map { result =>
       if options.proofs.isDefined && !result.callables.exists(_.properties.exists(_.explicitProof.isDefined)) then
@@ -177,11 +136,11 @@ object Main:
       else result
     }
 
-  private def report(baseDir: Path, options: ReportOptions): Result[GuaranteeReport] = options.exported match
+  private def report(options: ReportOptions): Result[GuaranteeReport] = options.exported match
     case None =>
-      offlineVerification(baseDir, options.path, options.timeout, options.proofs, reporting = true) {
-        (program, verifier, storage, context) =>
-          guarantees(program, options, verifier, storage.inspectEvidence(_, program.structs, context), library = false)
+      offlineVerification(options.path, options.timeout, options.proofs, reporting = true) {
+        (program, verifier) =>
+          guarantees(program, options, verifier, library = false)
       }
     case Some(directory) =>
       val automatic = new Z3Verifier(options.timeout)
@@ -191,19 +150,16 @@ object Main:
         program <- PolicyCommands.parse(options.path)
         bundle <- PolicyExports.open(program, directory, resolveBackend)
         result <- guarantees(bundle.selection.release, options,
-          reportVerifier(automatic, options.proofs, options.timeout), bundle.pins.inspect(_, automatic),
-          library = false, bundle = Some(bundle))
+          reportVerifier(automatic, options.proofs, options.timeout), library = false, bundle = Some(bundle))
       yield result
 
-  private def verify(baseDir: Path)(
+  private def verify(
       path: Path, flow: Option[String], timeoutSeconds: Int, proofFile: Option[Path]
   ): Result[Unit] =
-    offlineVerification(baseDir, path, timeoutSeconds, proofFile, reporting = false) {
-      (program, verifier, storage, proofs) =>
+    offlineVerification(path, timeoutSeconds, proofFile, reporting = false) {
+      (program, verifier) =>
         for
-          report <- ProgramVerifier.verify(program, verifier, flow, block =>
-            storage.tryLoadVerified(block, program.structs, proofs).flatMap(_.artifact.implementation)
-          )
+          report <- ProgramVerifier.verify(program, verifier, flow)
           _ <-
             val checked = report.flows.map(_.name).toSet
             val explicit = program.flows.exists(f => checked(f.name) && f.contract.ensures.exists(_.proof.isDefined))
@@ -216,17 +172,9 @@ object Main:
             println(s"\n  ${proof.name}")
             proof.obligations.foreach(label => println(s"    ✓ $label"))
           }
-          if report.assumedBlocks.nonEmpty then
-            println("\nAssumed block contracts:")
-            report.assumedBlocks.foreach(name => println(s"  $name"))
           def count(n: Int, noun: String): String = s"$n $noun${if n == 1 then "" else "s"}"
           val verified = count(report.flows.size, "flow")
-          val assumptions = count(report.assumedBlocks.size, "block assumption")
-          println(s"\nVerified $verified under $assumptions.")
-          if report.verifiedBlocks.isEmpty then println("Generated block implementations were not checked.")
-          else
-            println(s"Reverified block IR: ${report.verifiedBlocks.mkString(", ")}.")
-            println("Go lowering and compilation remain trusted.")
+          println(s"\nVerified $verified.")
     }
 
   private def test(core: Core, path: Path) = {
@@ -259,10 +207,10 @@ object Main:
         )
   }
 
-  private def crystallize(core: Core, path: Path, generate: Boolean = true) = {
+  private def build(core: Core, path: Path) = {
     validateProgramPath(path) match
       case Right(programPath) =>
-        Parser.parseProgramDef(programPath).flatMap(Crystalliser.crystallize(core, generate)).map(_ => ())
+        Parser.parseProgramDef(programPath).flatMap(Builder.build(core))
       case Left(message) =>
         Left(
           DiagnosticReport.one(
@@ -301,7 +249,7 @@ object Main:
               if !Files.isExecutable(binaryPath) then
                 Left(
                   DiagnosticReport.one(
-                    Diagnostic(DiagnosticDomain.internal, s"Binary not found at $binaryPath. Run 'formosa build' or 'formosa crystallize' first.")
+                    Diagnostic(DiagnosticDomain.internal, s"Binary not found at $binaryPath. Run 'formosa build' first.")
                   )
                 )
               else
@@ -321,7 +269,7 @@ object Main:
     Parser.parseProgramDef(file).map { program =>
       Logger.info(
         "parse",
-        s"${program.structs.length} struct(s), ${program.blocks.length} block(s), ${program.builtins.length} builtin(s), ${program.generatedCallables.length} generated callable(s), ${program.flows.length} flow(s)"
+        s"${program.structs.length} struct(s), ${program.staticAssets.length} static asset(s), ${program.builtins.length} builtin(s), ${program.generatedCallables.length} generated callable(s), ${program.flows.length} flow(s)"
       )
 
       program.constants.foreach(c => println(c.render))
@@ -331,7 +279,7 @@ object Main:
           .info("parse", s"Struct: ${struct.name} { ${struct.fields.map(f => s"${f.name}: ${f.tpe}").mkString(", ")} }")
       )
 
-      program.blocks.foreach(block => Logger.info("parse", block.show()))
+      program.staticAssets.foreach(asset => Logger.info("parse", asset.show()))
       program.builtins.foreach(builtin => Logger.info("parse", builtin.show()))
       program.generatedCallables.foreach(generated => Logger.info("parse", s"Generated: ${generated.name} from ${generated.path}"))
 
@@ -339,19 +287,6 @@ object Main:
         program.flows.foreach(flow => Logger.info("parse", flow.show()))
         program.orderedFlows.foreach(flow => Logger.debug("parse-anf", flow.show()))
     }
-
-  private def bundleStdlib(core: Core)(): Result[Unit] =
-    given ExecutionContext = ExecutionContext.global
-
-    val stdlibRoot = Paths.get("modules", "core", "src", "main", "resources", "stdlib")
-    val bundledDir = Paths.get("modules", "backend-go", "src", "main", "resources", "formosa-backends", "go", "stdlib", "bundled")
-
-    Logger.info("stdlib", s"bundling stdlib modules from $stdlibRoot")
-
-    core.stdlib.bundle(stdlibRoot, bundledDir, core.blockStorage, core.compiler, core.buildDir, core.timeoutSeconds)
-
-    Logger.info("stdlib", s"wrote bundled stdlib artifacts to $bundledDir")
-    Right(())
 
   private val backends = List[LanguageBackend](GoBackend).map(b => b.id.value -> b).toMap
 

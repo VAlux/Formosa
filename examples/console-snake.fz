@@ -1,3 +1,4 @@
+@import std/foundation/string.fz
 @import std/runtime/terminal.fz
 @import std/runtime/time.fz
 @import std/runtime/random.fz
@@ -15,52 +16,74 @@ struct SnakeState
   length: int
   dir: int
   food: int
-  segments: [int: 32]
+  segments: list<int>
 
-block initGame(entropy: int) -> SnakeState
-  Creates the initial snake game state.
-  The board is 20 cells wide and 10 cells high. Positions are encoded as `y * width + x`.
-  The snake starts in the middle moving right, with `dir = 1`, `length = 4`, and head position in `segments[0]`.
-  Direction constants are 0 for up, 1 for right, 2 for down, and 3 for left.
-  The initial body occupies `segments[0]` through `segments[3]`.
-  `running` must be `1` and `score` must be `0`.
-  Use `entropy` only to choose the initial food location.
-  The food must be inside the board, must not overlap the initial snake body, and should be deterministic for a given entropy value.
+flow occupied(body: list<int>, position: int) -> found: bool
+  found = body.fold(false, (seen, segment) => seen or segment == position)
 
-block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
-  Returns the next snake game state after one frame.
-  Inputs use raw byte key codes from `readKey`.
-  Use the following keys and their corresponding key codes:
-  - `w` means up.
-  - `d` means right.
-  - `s` means down.
-  - `a` means left.
-  - `q` means quit.
-  - `-1` means no key was pressed.
-  Ignore a turn command that would reverse directly into the snake's neck. If the key is `q`, return a copy of the state with `running = 0`.
-  If no key was pressed (`key == -1`) or the key is not a valid non-reversing movement command, keep the previous direction from `state.dir` and still advance one cell.
-  Never leave the movement delta as `(0, 0)` for a running state.
-  Advance the head by one cell in the active direction.
-  When the new head reaches `food`, increment `score`, grow `length` by one, and choose a new food location using `entropy`.
-  The new food must be inside the board and must not overlap the active snake body or any of the border cells.
-  Game field is finite, do not wrap around.
-  Before shifting the snake body, compute the new head x and y from the current head and active direction.
-  If the new head is outside `0 <= x < state.width` or `0 <= y < state.height`, return a copy of the state with `running = 0` and do not write the out-of-bounds head into `segments`.
-  If the new head would overlap any active snake body entry from `segments[1]` through `segments[state.length - 1]`, return a copy of the state with `running = 0` and do not write the colliding head into `segments`.
+flow placeFood(body: list<int>, width: int, height: int, entropy: int) -> food: int
+  columns = width - 2
+  cells = columns * (height - 2)
+  start = ((entropy % cells) + cells) % cells
+  var food = -1
+  var i = 0
+  while i < cells and food == -1:
+    offset = (start + i) % cells
+    candidate = (1 + offset / columns) * width + 1 + offset % columns
+    if not occupied(body, candidate):
+      food := candidate
+    i := i + 1
+
+flow initGame(entropy: int) -> state: SnakeState
+  body = list<int>[110, 109, 108, 107]
+  state = {
+    running: 1,
+    width: 20,
+    height: 10,
+    score: 0,
+    length: 4,
+    dir: 1,
+    food: placeFood(body, 20, 10, entropy),
+    segments: body
+  }
+
+flow updateGame(state: SnakeState, key: int, entropy: int) -> next: SnakeState
+  turn =
+    key match
+      case 119: 0
+      case 100: 1
+      case 115: 2
+      case 97: 3
+      default: state.dir
+  dir = if (turn + 2) % 4 == state.dir then state.dir else turn
+  x = state.segments[0] % state.width + (if dir == 1 then 1 else if dir == 3 then -1 else 0)
+  y = state.segments[0] / state.width + (if dir == 2 then 1 else if dir == 0 then -1 else 0)
+  head = y * state.width + x
+  inside = x >= 0 and x < state.width and y >= 0 and y < state.height
+  var next = {state with running: 0}
+  if state.running != 0 and key != 113 and inside and not occupied(state.segments, head):
+    ate = head == state.food
+    body = [head] + (if ate then state.segments else state.segments.take(state.length - 1))
+    food = if ate then placeFood(body, state.width, state.height, entropy) else state.food
+    next := {state with
+      running: if food == -1 then 0 else 1,
+      dir: dir,
+      score: if ate then state.score + 1 else state.score,
+      length: body.length,
+      segments: body,
+      food: food
+    }
+
+  test food grows the snake
+    start = initGame(0)
+    next = updateGame({start with food: 111}, -1, 1)
+    expect next.length == 5
+    expect next.score == 1
+    expect not occupied(next.segments, next.food)
 
   test keeps moving right when no key is pressed
-    var straightRightSegments = [
-      87, 86, 85, 84, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
-    var movedRightSegments = [
-      88, 87, 86, 85, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
+    straightRightSegments = list<int>[87, 86, 85, 84]
+    movedRightSegments = list<int>[88, 87, 86, 85]
     var state = {
       running: 1,
       width: 20,
@@ -84,18 +107,8 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
     expect updateGame(state=state, key=-1, entropy=7) == expected
 
   test ignores an unrelated key and still advances
-    var straightRightSegments = [
-      87, 86, 85, 84, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
-    var movedRightSegments = [
-      88, 87, 86, 85, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
+    straightRightSegments = list<int>[87, 86, 85, 84]
+    movedRightSegments = list<int>[88, 87, 86, 85]
     var state = {
       running: 1,
       width: 20,
@@ -119,18 +132,8 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
     expect updateGame(state=state, key=120, entropy=7) == expected
 
   test ignores a direct reverse turn
-    var straightRightSegments = [
-      87, 86, 85, 84, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
-    var movedRightSegments = [
-      88, 87, 86, 85, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
+    straightRightSegments = list<int>[87, 86, 85, 84]
+    movedRightSegments = list<int>[88, 87, 86, 85]
     var state = {
       running: 1,
       width: 20,
@@ -154,18 +157,8 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
     expect updateGame(state=state, key=97, entropy=7) == expected
 
   test turns upward on w
-    var straightRightSegments = [
-      87, 86, 85, 84, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
-    var movedUpSegments = [
-      67, 87, 86, 85, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
+    straightRightSegments = list<int>[87, 86, 85, 84]
+    movedUpSegments = list<int>[67, 87, 86, 85]
     var state = {
       running: 1,
       width: 20,
@@ -189,12 +182,7 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
     expect updateGame(state=state, key=119, entropy=7) == expected
 
   test quits immediately on q
-    var downwardSegments = [
-      87, 67, 47, 27, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
+    downwardSegments = list<int>[87, 67, 47, 27]
     var state = {
       running: 1,
       width: 20,
@@ -218,12 +206,7 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
     expect updateGame(state=state, key=113, entropy=99) == expected
 
   test stops before moving through the bottom wall
-    var bottomSegments = [
-      187, 167, 147, 127, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
+    bottomSegments = list<int>[187, 167, 147, 127]
     var state = {
       running: 1,
       width: 20,
@@ -247,12 +230,7 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
     expect updateGame(state=state, key=-1, entropy=99) == expected
 
   test stops before moving through the left wall
-    var leftSegments = [
-      80, 81, 82, 83, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
+    leftSegments = list<int>[80, 81, 82, 83]
     var state = {
       running: 1,
       width: 20,
@@ -276,12 +254,7 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
     expect updateGame(state=state, key=-1, entropy=99) == expected
 
   test stops before colliding with the snake body
-    var loopSegments = [
-      87, 107, 108, 88, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0
-    ]
+    loopSegments = list<int>[87, 107, 108, 88]
     var state = {
       running: 1,
       width: 20,
@@ -304,21 +277,20 @@ block updateGame(state: SnakeState, key: int, entropy: int) -> SnakeState
     }
     expect updateGame(state=state, key=-1, entropy=99) == expected
 
-effect renderGame(state: SnakeState)
+flow renderGame(state: SnakeState) -> unit
   @effects terminal.write
-  Renders the current snake game state to stdout as an ANSI terminal frame.
-  Clear the screen and move the cursor to the top-left before drawing.
-  - Draw a rectangular board with a border
-  - Walls as `#`
-  - `state.segments[0]` as `@` (snake head)
-  - active snake body entries `state.segments[1]` through `state.segments[state.length - 1]` as `o`
-  - food as `*`
-  - empty cells as spaces.
-  - Do not use any other characters.
-  Before reading or writing any board cell, check that the cell coordinates are inside `0 <= x < state.width` and `0 <= y < state.height`.
-  Skip any snake segment or food position whose encoded position is outside the board instead of indexing the board.
-  Display the score and a short controls hint under the board: "Controls: `w`, `a`, `s`, `d` to move and `q` to quit."
-  If `state.running` is zero, also display a game-over message.
+  border = repeatString("#", state.width + 2) + "\n"
+  var frame = "\u001b[2J\u001b[H" + border
+  for y in 0..state.height:
+    frame := frame + "#"
+    for x in 0..state.width:
+      pos = y * state.width + x
+      body = if occupied(state.segments, pos) then "o" else " "
+      cell = if pos == state.segments[0] then "@" else if pos == state.food then "*" else body
+      frame := frame + cell
+    frame := frame + "#\n"
+  message = if state.running == 0 then "Game over\n" else ""
+  terminalWrite(f"{frame}{border}Score: {state.score}\nControls: w, a, s, d to move and q to quit.\n{message}")
 
 flow Main() -> unit
   @effects terminal.write, random, terminal.raw, terminal.read, time.sleep

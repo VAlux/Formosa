@@ -18,8 +18,7 @@ lazy val core = project
     name := "formosa-core",
     libraryDependencies += "org.virtuslab" %% "scala-yaml" % "0.3.1",
     libraryDependencies += "com.lihaoyi" %% "fastparse" % "3.1.1",
-    libraryDependencies += "com.lihaoyi" %% "ujson" % "4.4.3",
-    libraryDependencies += "com.github.oshi" % "oshi-core" % "6.12.0" % Test
+    libraryDependencies += "com.lihaoyi" %% "ujson" % "4.4.3"
   )
 
 lazy val backendGo = project
@@ -76,7 +75,7 @@ lazy val cli = project
       "-H:+ReportExceptionStackTraces",
       "--enable-url-protocols=http,https",
       "-H:+UnlockExperimentalVMOptions",
-      "-H:IncludeResources=stdlib/.*|formosa-backends/.*|go/.*|prompts/.*|antt/.*|formosa/.*",
+      "-H:IncludeResources=stdlib/.*|go/.*|antt/.*|formosa/.*",
       "-H:-UnlockExperimentalVMOptions"
     ),
 

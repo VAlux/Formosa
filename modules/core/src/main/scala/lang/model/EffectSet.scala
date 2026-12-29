@@ -1,6 +1,6 @@
 package lang.model
 
-/** Set of effect capability names used by flows, blocks, and builtins.
+/** Set of effect capability names used by flows and builtins.
  *
  * Capability names are intentionally plain strings for now so the language can grow runtime families such as
  * `terminal`, `time`, `random`, or finer-grained names like `console.read` without changing the model shape.

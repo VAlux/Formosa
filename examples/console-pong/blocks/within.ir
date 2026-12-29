@@ -1,2 +1,0 @@
-let raised: int = if value < low then low else value
-return if raised > high then high else raised

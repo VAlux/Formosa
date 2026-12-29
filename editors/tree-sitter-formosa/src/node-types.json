@@ -577,17 +577,18 @@
     }
   },
   {
-    "type": "block_declaration",
+    "type": "boolean",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "builtin_declaration",
     "named": true,
     "fields": {},
     "children": {
       "multiple": true,
       "required": true,
       "types": [
-        {
-          "type": "contract",
-          "named": true
-        },
         {
           "type": "description",
           "named": true
@@ -599,18 +600,9 @@
         {
           "type": "signature",
           "named": true
-        },
-        {
-          "type": "test_section",
-          "named": true
         }
       ]
     }
-  },
-  {
-    "type": "boolean",
-    "named": true,
-    "fields": {}
   },
   {
     "type": "call",
@@ -998,15 +990,11 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": true,
+      "multiple": false,
       "required": true,
       "types": [
         {
-          "type": "interpolation",
-          "named": true
-        },
-        {
-          "type": "prompt_text",
+          "type": "description_text",
           "named": true
         }
       ]
@@ -1923,89 +1911,6 @@
     }
   },
   {
-    "type": "interpolation",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "access",
-          "named": true
-        },
-        {
-          "type": "arguments",
-          "named": true
-        },
-        {
-          "type": "array",
-          "named": true
-        },
-        {
-          "type": "binary",
-          "named": true
-        },
-        {
-          "type": "boolean",
-          "named": true
-        },
-        {
-          "type": "call",
-          "named": true
-        },
-        {
-          "type": "comment",
-          "named": true
-        },
-        {
-          "type": "format_string",
-          "named": true
-        },
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "if_expression",
-          "named": true
-        },
-        {
-          "type": "index",
-          "named": true
-        },
-        {
-          "type": "membership",
-          "named": true
-        },
-        {
-          "type": "method_call",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "record",
-          "named": true
-        },
-        {
-          "type": "record_update",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        },
-        {
-          "type": "unary",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "lambda",
     "named": true,
     "fields": {},
@@ -2431,10 +2336,6 @@
       "multiple": false,
       "required": true,
       "types": [
-        {
-          "type": "asset_metadata",
-          "named": true
-        },
         {
           "type": "metadata_value",
           "named": true
@@ -2882,7 +2783,7 @@
           "named": true
         },
         {
-          "type": "block_declaration",
+          "type": "builtin_declaration",
           "named": true
         },
         {
@@ -3320,10 +3221,6 @@
     "named": false
   },
   {
-    "type": "${",
-    "named": false
-  },
-  {
     "type": "%",
     "named": false
   },
@@ -3472,10 +3369,6 @@
     "named": true
   },
   {
-    "type": "block",
-    "named": false
-  },
-  {
     "type": "bool",
     "named": false
   },
@@ -3504,15 +3397,15 @@
     "named": false
   },
   {
+    "type": "description_text",
+    "named": true
+  },
+  {
     "type": "do",
     "named": false
   },
   {
     "type": "double",
-    "named": false
-  },
-  {
-    "type": "effect",
     "named": false
   },
   {
@@ -3600,10 +3493,6 @@
     "named": true
   },
   {
-    "type": "prompt_text",
-    "named": true
-  },
-  {
     "type": "recur",
     "named": false
   },
@@ -3617,11 +3506,11 @@
   },
   {
     "type": "string",
-    "named": true
+    "named": false
   },
   {
     "type": "string",
-    "named": false
+    "named": true
   },
   {
     "type": "struct",

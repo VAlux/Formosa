@@ -14,12 +14,10 @@ flow Main(n: int) -> int
     // <- keyword
     //     ^ boolean
 
-block read(input: Data) -> int
+flow read(input: Data) -> int
   @requires input.value > 0
-  if flow match ${input.value}
-//^ string
-//              ^ punctuation.special
-//                      ^ property
+  read = input.value
+//             ^ property
 
 static asset page()
   ${status} ${appHeader()}

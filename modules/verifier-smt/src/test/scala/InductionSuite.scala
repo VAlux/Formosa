@@ -19,23 +19,22 @@ class InductionSuite extends munit.FunSuite:
     val error = render(expectFailure(verify(source, target)))
     assert(error.contains(message), error)
 
-  test("a loop proof reports every contract that it assumes"):
-    val blocks = """block isZero(n: int) -> bool
+  test("a loop proof checks its contracted helpers"):
+    val helpers = """flow isZero(n: int) -> bool
       |  @ensures result == (n == 0)
-      |  Return whether n equals zero.
+      |  isZero = n == 0
       |
-      |block previous(n: int) -> int
+      |flow previous(n: int) -> int
       |  @requires n > 0
       |  @ensures result == n - 1
-      |  Return the preceding integer.
+      |  previous = n - 1
       |
       |""".stripMargin
-    val source = blocks + induction.replace("if i == 0", "if isZero(i)").replace("recur(i - 1)", "recur(previous(i))")
-    assertEquals(unwrap(verify(source, "Main")).assumedBlocks, List("isZero", "previous"))
+    val source = helpers + induction.replace("if i == 0", "if isZero(i)").replace("recur(i - 1)", "recur(previous(i))")
+    assertEquals(unwrap(verify(source, "Main")).flows.map(_.name).toSet, Set("isZero", "previous", "Main"))
 
   test("a loop proof checks arbitrary states"):
     val report = unwrap(verify(induction, "Main"))
-    assertEquals(report.assumedBlocks, Nil)
     val labels = report.flows.head.obligations
     assert(labels.exists(_.contains("initial invariant")))
     assert(labels.exists(_.contains("preserved invariant")))

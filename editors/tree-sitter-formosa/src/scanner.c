@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum Token { NEWLINE, INDENT, DEDENT, TEST, PROMPT, ASSET, REFERENCE, LITERAL_NEWLINE, ASSET_DIRECTIVE, SUITE_NEWLINE, RECOVERY, OPERATOR_BREAK, EXPRESSION_END };
+enum Token { NEWLINE, INDENT, DEDENT, TEST, DESCRIPTION, ASSET, REFERENCE, LITERAL_NEWLINE, ASSET_DIRECTIVE, SUITE_NEWLINE, RECOVERY, OPERATOR_BREAK, EXPRESSION_END };
 
 // Every level is exactly two spaces. A newline looks ahead to the next
 // nonblank line, then each subsequent scan emits at most one layout token.
@@ -59,15 +59,14 @@ static bool text(TSLexer *l, const bool *valid) {
                     return true;
                 }
             }
-            if (!valid[PROMPT]) return false;
+            if (!valid[DESCRIPTION]) return false;
             consumed = true;
         }
     }
-    if (!asset && !valid[PROMPT]) return false;
-    if (!consumed && l->lookahead == '$') {
+    if (!asset && !valid[DESCRIPTION]) return false;
+    if (asset && !consumed && l->lookahead == '$') {
         advance(l);
         if (consume(l, "{")) {
-            if (!asset) return false;
             l->mark_end(l);
             if (letter(l->lookahead)) {
                 while (letter(l->lookahead) || (l->lookahead >= '0' && l->lookahead <= '9')) advance(l);
@@ -79,12 +78,12 @@ static bool text(TSLexer *l, const bool *valid) {
         }
         consumed = true;
     }
-    while (!eol(l) && l->lookahead != '$') {
+    while (!eol(l) && (!asset || l->lookahead != '$')) {
         advance(l);
         consumed = true;
     }
     l->mark_end(l);
-    l->result_symbol = asset ? ASSET : PROMPT;
+    l->result_symbol = asset ? ASSET : DESCRIPTION;
     return consumed;
 }
 
@@ -115,7 +114,7 @@ bool tree_sitter_formosa_external_scanner_scan(void *p, TSLexer *l, const bool *
         l->result_symbol = INDENT;
         return true;
     }
-    if (!valid[RECOVERY] && !eol(l) && (valid[PROMPT] || valid[ASSET] || valid[TEST]))
+    if (!valid[RECOVERY] && !eol(l) && (valid[DESCRIPTION] || valid[ASSET] || valid[TEST]))
         return text(l, valid);
     if (!valid[NEWLINE] && !valid[LITERAL_NEWLINE] && !valid[SUITE_NEWLINE] && !valid[EXPRESSION_END])
         return false;

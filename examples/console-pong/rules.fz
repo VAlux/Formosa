@@ -58,14 +58,14 @@ struct Game
   paused: bool
   running: bool
 
-block within(value: int, low: int, high: int) -> int
+flow within(value: int, low: int, high: int) -> result: int
   @requires low <= high
   @ensures result >= low and result <= high
   @ensures value < low implies result == low
   @ensures value > high implies result == high
   @ensures value >= low and value <= high implies result == value
 
-  Restrict value to the inclusive range between low and high.
+  result = if value < low then low else if value > high then high else value
 
   test limits
     expect within(-5, 0, 100) == 0

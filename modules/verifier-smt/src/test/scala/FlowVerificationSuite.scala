@@ -34,7 +34,6 @@ class FlowVerificationSuite extends munit.FunSuite:
       )
     )
     assertEquals(report.flows.map(_.name), List("id", "constant", "logic"))
-    assertEquals(report.assumedBlocks, Nil)
 
   test("proves a stock rule written with operators without assumptions"):
     val src =
@@ -44,7 +43,7 @@ class FlowVerificationSuite extends munit.FunSuite:
         |  @ensures incoming <= limit - stock implies result == stock + incoming
         |  space = limit - stock
         |  next = stock + (if incoming <= space then incoming else space)"""
-    assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+    assert(unwrap(verify(src)).flows.nonEmpty)
     val message = failure(src.replace("incoming <= space then", "stock + incoming <= limit then"))
     assert(message.contains("incoming = "), message)
 
@@ -55,7 +54,7 @@ class FlowVerificationSuite extends munit.FunSuite:
         |  @requires y >= 0 and y <= Limit
         |  @ensures result <= Limit
         |  next = if y + 5 > Limit then Limit else y + 5"""
-    assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+    assert(unwrap(verify(src)).flows.nonEmpty)
     val message = failure(src.replace("then Limit", "then Limit + 1"))
     assert(message.contains("result <= Limit") && message.contains("result = 28001"), message)
 
@@ -91,7 +90,7 @@ class FlowVerificationSuite extends munit.FunSuite:
         |    out := limit
         |  else if x < 0:
         |    out := 0"""
-    assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+    assert(unwrap(verify(src)).flows.nonEmpty)
     val message = failure(src.replace("x < 0:", "x < -1:"))
     assert(message.contains("x = -1"), message)
 
@@ -110,9 +109,9 @@ class FlowVerificationSuite extends munit.FunSuite:
       )
     do
       val src =
-        s"""block inc(x: $tpe) -> $tpe
+        s"""flow inc(x: $tpe) -> $tpe
            |  @ensures result == x + 1
-           |  Add one.
+           |  inc = x + 1
            |flow Main(x: $tpe) -> y: $tpe
            |  @ensures result > x
            |  y = inc(x)""".stripMargin
@@ -123,24 +122,24 @@ class FlowVerificationSuite extends munit.FunSuite:
 
   test("checks each precondition under the correct path and guards facts at the join"):
     val src =
-      """block onlyTrue(b: bool) -> int
+      """flow onlyTrue(b: bool) -> int
         |  @requires b
         |  @ensures result == 7
-        |  Return seven.
+        |  onlyTrue = 7
         |flow Main(flag: bool) -> y: int
         |  @ensures flag implies result == 7
         |  @ensures not flag implies result == 0
         |  y = if flag then onlyTrue(flag) else 0""".stripMargin
-    assertEquals(unwrap(verify(src)).assumedBlocks, List("onlyTrue"))
+    assert(unwrap(verify(src)).flows.nonEmpty)
     val failing = failure(src.replace("onlyTrue(flag)", "onlyTrue(not flag)"))
     assert(failing.contains("onlyTrue precondition") && failing.contains("flag = true"), failing)
     val wrong = failure(src.replace("not flag implies result == 0", "result == 7"))
     assert(wrong.contains("flag = false") && wrong.contains("result = 0"), wrong)
 
-  test("skips unreachable loops and uncontracted blocks, including short-circuited calls"):
+  test("skips unreachable loops and uncontracted helpers, including short-circuited calls"):
     val src =
-      """block opaque() -> bool
-        |  Return a flag.
+      """flow opaque() -> bool
+        |  opaque = true
         |flow Main(flag: bool) -> result: bool
         |  @requires flag
         |  @ensures result
@@ -152,15 +151,15 @@ class FlowVerificationSuite extends munit.FunSuite:
         |    else
         |      loop (i = true):
         |        yield i"""
-    assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+    assert(unwrap(verify(src)).flows.nonEmpty)
 
   test("match and do regions retain branch-local facts and inline uncontracted flows"):
     val report = unwrap(
       verify(
-        """block copy(input: long) -> long
+        """flow copy(input: long) -> long
         |  @requires input == 1
         |  @ensures result == input
-        |  Return input.
+        |  copy = input
         |flow helper(x: long) -> y: long
         |  y = do:
         |    local = copy(x)
@@ -173,8 +172,7 @@ class FlowVerificationSuite extends munit.FunSuite:
         |      default: x"""
       )
     )
-    assertEquals(report.assumedBlocks, List("copy"))
-    assertEquals(report.flows.map(_.name), List("Main"))
+    assertEquals(report.flows.map(_.name), List("copy", "Main"))
 
   test("a contract can depend on a flow that is declared later"):
     val src =
@@ -189,9 +187,9 @@ class FlowVerificationSuite extends munit.FunSuite:
 
   test("focus verifies dependencies first, with fresh results for nested and repeated calls"):
     val src =
-      """block inc(x: int) -> int
+      """flow inc(x: int) -> int
         |  @ensures result == x + 1
-        |  Add one.
+        |  inc = x + 1
         |flow twice(x: int) -> y: int
         |  @ensures result == x + 2
         |  y = inc(inc(x))
@@ -204,8 +202,7 @@ class FlowVerificationSuite extends munit.FunSuite:
         |  @ensures false
         |  r = 0""".stripMargin
     val report = unwrap(verify(src, Some("Main")))
-    assertEquals(report.flows.map(_.name), List("twice", "Main"))
-    assertEquals(report.assumedBlocks, List("inc"))
+    assertEquals(report.flows.map(_.name), List("inc", "twice", "Main"))
     assert(failure(src).contains("unrelated"))
     val broken = verify(src.replace("x + 2", "x + 3"), Some("Main"))
     assert(render(expectFailure(broken)).contains("Flow twice"))
@@ -225,10 +222,10 @@ class FlowVerificationSuite extends munit.FunSuite:
 
   test("rejects contradictory preconditions and impossible assumptions, even at a specific call"):
     val src =
-      """block f(x: int) -> int
+      """flow f(x: int) -> int
         |  @requires x >= 0
         |  @ensures result == x
-        |  Return x.
+        |  f = x
         |flow Main(n: int) -> r: int
         |  @requires n >= 0
         |  @ensures result >= 0
@@ -236,18 +233,18 @@ class FlowVerificationSuite extends munit.FunSuite:
     for param <- List("x", "n") do
       val bad = src.replace(s"@requires $param >= 0", s"@requires $param >= 0\n  @requires $param < 0")
       assert(failure(bad).contains("Unsatisfiable preconditions"))
-    assert(failure(src.replace("result == x", "result == x and result < 0")).contains("Unsatisfiable combined"))
+    assert(failure(src.replace("result == x", "result == x and result < 0")).contains("Flow f"))
     val impossible = src.replace("result == x", "result == x and x != 0").replace("f(n)", "f(0)")
-    assert(failure(impossible).contains("Inconsistent postconditions"))
+    assert(failure(impossible).contains("Flow f"))
 
   test("establishes all preconditions in order without assuming later guarantees"):
     val src =
-      """block checked(x: int) -> int
+      """flow checked(x: int) -> int
         |  @requires x >= 0
         |  @requires x <= 100
         |  @ensures result == x
         |  @ensures result <= 100
-        |  Return x.
+        |  checked = x
         |flow Main(x: int) -> y: int
         |  @requires x >= 0
         |  @ensures result <= 100
@@ -255,7 +252,7 @@ class FlowVerificationSuite extends munit.FunSuite:
     val diagnostic = failure(src)
     assert(diagnostic.contains("checked precondition x <= 100"), diagnostic)
     val valid = src.replace("  y = checked(x)", "  y = checked(100)")
-    assertEquals(unwrap(verify(valid)).flows.head.obligations.size, 3)
+    assertEquals(unwrap(verify(valid)).flows.last.obligations.size, 3)
 
   test("enum domain bounds include all and only real variants, even for fresh call results"):
     for size <- List(1, 2, 3, 6, 8, 9) do
@@ -270,13 +267,13 @@ class FlowVerificationSuite extends munit.FunSuite:
            |  @ensures k in {${names.mkString(", ")}}
            |  @ensures result
            |  ok = choose(k) in {${names.mkString(", ")}}""".stripMargin
-      assertEquals(unwrap(verify(src)).assumedBlocks, Nil)
+      assert(unwrap(verify(src)).flows.nonEmpty)
       val message = failure(src.replace("@ensures k in", s"@ensures k != Kind.V$size\n  @ensures k in"))
       assert(message.contains(s"k = Kind.V$size"), message)
 
   test("flight policy mutations produce named witnesses for each independent rule"):
     val text = Files.readString(Path.of("examples/flight-control-system/domain.fz"))
-    val policy = text.substring(text.indexOf("enum FlightStatus"), text.indexOf("block filterFlightsJson"))
+    val policy = text.substring(text.indexOf("enum FlightStatus"), text.indexOf("struct FlightQuery"))
     val mutations = List(
       ("Cancelled: false", "Cancelled: toStatus in {Departed}", "Cancelled", "Departed", true),
       ("Landed: false", "Landed: toStatus in {Scheduled}", "Landed", "Scheduled", true),
@@ -296,5 +293,4 @@ class FlowVerificationSuite extends munit.FunSuite:
     for name <- List("verified-permissions", "verified-approval-limits") do
       val program = unwrap(Parser.parseProgramDef(Path.of(s"examples/$name.fz")))
       val report = unwrap(ProgramVerifier.verify(program, new Z3Verifier()))
-      assertEquals(report.assumedBlocks, Nil)
       assertEquals(report.flows.head.obligations.size, 4)

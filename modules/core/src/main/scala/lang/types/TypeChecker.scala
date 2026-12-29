@@ -26,16 +26,12 @@ import scala.collection.mutable.ListBuffer
   *   whether the flow may call itself, which needs a termination measure
   * @param inTest
   *   whether this is a test of `owner`, which may call it
-  * @param widenLiterals
-  *   replace a number literal by its value in the type it takes. Block tests keep literals as written, because they are
-  *   part of the block digest
   */
 final class TypeChecker(
     table: TypeTable,
     owner: String,
     recursive: Boolean = false,
-    inTest: Boolean = false,
-    widenLiterals: Boolean = true
+    inTest: Boolean = false
 ):
   private var errors = ListBuffer.empty[TypeError]
 
@@ -209,7 +205,7 @@ final class TypeChecker(
     given NodeInfo = value.info.copy(tpe = Some(want.tpe))
     value match
       case Literal(literal) if numeric(literalType(literal)) && accepts(want.tpe, literal) =>
-        if widenLiterals then Literal(FlowOperator.widen(literal, want.tpe).getOrElse(literal)) else Literal(literal)
+        Literal(FlowOperator.widen(literal, want.tpe).getOrElse(literal))
       case StructLiteral(fields) =>
         want.tpe match
           case Named(id) if table.structs.contains(id) => structValue(value, fields, table.structs(id), scope)
@@ -411,7 +407,7 @@ final class TypeChecker(
     else
       table.callable(callee) match
         case None =>
-          unusable(s"Unknown block, builtin, generated callable, or flow '$callee'$place")
+          unusable(s"Unknown static asset, builtin, generated callable, or flow '$callee'$place")
         case Some(Signature(inputs, output)) =>
           if inputs.size != args.size then
             val needed = if inputs.size == 1 then "1 argument" else s"${inputs.size} arguments"

@@ -49,7 +49,7 @@ object Flow:
   /** Source-level loop body whose result expression must validate as `yield`, `recur`, or a conditional over them. */
   final case class LoopBody(statements: List[FlowStmt], result: FlowExpr)
 
-  /** Named test case attached to a pure block or pure flow. */
+  /** Named test case attached to a pure flow. */
   final case class CallableTest(name: String, statements: List[TestStmt])
 
   /** Named value binding in the ordered IR. */

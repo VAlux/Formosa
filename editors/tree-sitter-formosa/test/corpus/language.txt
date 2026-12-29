@@ -8,10 +8,11 @@ struct Data
   items: [[int: 4]: 2]
 builtin print(msg: string) -> unit
   @effects terminal.write
-effect log(data: Data)
-  @effects log.write
-  Log ${data.items}.
-asset page()
+  Print a message.
+flow log(data: Data) -> unit
+  @effects terminal.write
+  print("data")
+static asset page()
   @content-type text/html
   @path web
   Make a page.
@@ -41,7 +42,7 @@ asset page()
           (primitive_type)
           (number))
         (number))))
-  (block_declaration
+  (builtin_declaration
     (signature
       (identifier)
       (parameters
@@ -50,45 +51,41 @@ asset page()
           (primitive_type)))
       (primitive_type))
     (metadata
-      (metadata_value)))
-  (block_declaration
+      (metadata_value))
+    (description
+      (description_text)))
+  (flow_declaration
     (signature
       (identifier)
       (parameters
         (parameter
           (identifier)
           (named_type
-            (identifier)))))
+            (identifier))))
+      (primitive_type))
     (metadata
       (metadata_value))
-    (description
-      (prompt_text)
-      (interpolation
-        (access
-          (identifier)
-          (identifier)))
-      (prompt_text)))
-  (block_declaration
+    (call
+      (identifier)
+      (arguments
+        (string))))
+  (static_asset
     (signature
       (identifier)
       (parameters))
-    (metadata
-      (asset_metadata
-        (metadata_value)))
-    (metadata
-      (asset_metadata
-        (metadata_value)))
-    (description
-      (prompt_text))))
+    (asset_metadata
+      (metadata_value))
+    (asset_metadata
+      (metadata_value))
+    (asset_text)))
 
 ==================
-Prose, contracts and tests
+Flows, contracts and tests
 ==================
-block clamp(x: int) -> int
+flow clamp(x: int) -> int
   @requires x >= 0
   @ensures x > 0 implies result == x
-  if flow match
-  Return ${x}.
+  clamp = x
 
   test example 1
     var y = 1
@@ -96,7 +93,7 @@ block clamp(x: int) -> int
 ---
 
 (source_file
-  (block_declaration
+  (flow_declaration
     (signature
       (identifier)
       (parameters
@@ -116,13 +113,9 @@ block clamp(x: int) -> int
         (binary
           (identifier)
           (identifier))))
-    (description
-      (prompt_text))
-    (description
-      (prompt_text)
-      (interpolation
-        (identifier))
-      (prompt_text))
+    (assignment
+      (identifier)
+      (identifier))
     (test_section
       (test_keyword)
       (test_name)

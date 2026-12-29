@@ -2,12 +2,7 @@
 
 // HTTP Dashboard
 
-// Small multi-route HTTP app that pushes UI rendering into LLM blocks.
-
-// This version keeps the server logic in flows, but every browser asset or HTML fragment
-// is rendered by its own block so it can be crystallized, regenerated, and edited independently.
-// The browser assembles the page by fetching fragment endpoints, which avoids one giant HTML string
-// and makes the composition granular at the route level.
+// The browser assembles four fragments and refreshes their data from two JSON routes.
 
 // Routes:
 // - `GET /` returns the page shell HTML.
@@ -33,76 +28,107 @@
 // - `9` = not found
 // - `10` = method not allowed
 
-block renderShell() -> body: string
-  Return a complete HTML document for a dashboard page.
-  Requirements:
-  - use a warm editorial visual style rather than a generic app shell
-  - include a top-level `<main>` container with a short intro that explains the page is assembled from Formosa-rendered fragments
-  - include empty containers with ids `hero-slot`, `status-slot`, `features-slot`, and `interaction-slot`
-  - include a small footer note mentioning that each fragment comes from its own route
-  - load `/app.js` with `<script type='module' src='/app.js'></script>`
-  - keep the markup self-contained, with inline CSS in a `<style>` tag
+static asset renderShell() -> body: string
+  @content-type text/html
+  @path web
 
-  test shell is not empty
-    expect renderShell() != ""
+  <!doctype html>
+  <html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Formosa · Field notes</title>
+    <style>
+      body { background:#f6f0e4; color:#342d25; margin:0; font:1rem/1.5 system-ui; }
+      main { max-width:65rem; margin:auto; padding:5vw; }
+      section { border-top:2px solid; padding:2rem 0; }
+      small, button { color:#934024; font-weight:700; letter-spacing:.06em; }
+      h1 { font:clamp(2.6rem,6vw,5rem)/1 Georgia; max-width:17ch; margin:1rem 0; }
+      h2 { font:1.6rem Georgia; margin-top:0; }
+      .cards { display:grid; gap:1rem; grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr)); }
+      article { background:#fffaf1; padding:1.6rem; border-top:4px solid #b44b28; overflow-wrap:anywhere; }
+      button { padding:.8rem; border:1px solid; background:transparent; cursor:pointer; }
+      button:hover { background:#f6e3d8; }
+      footer { margin-top:2rem; font-size:.85rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p>Field notes / A dashboard assembled from Formosa fragments</p>
+      <div id="hero-slot"></div>
+      <div class="cards"><div id="status-slot"></div><div id="features-slot"></div><div id="interaction-slot"></div></div>
+      <footer>Each fragment comes from its own route.</footer>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+  </html>
 
-block renderAppScript() -> body: string
-  Return browser-side JavaScript for the dashboard.
-  Requirements:
-  - fetch `/fragments/hero`, `/fragments/status`, `/fragments/features`, and `/fragments/interaction`
-  - inject each response into the matching slot id: `hero-slot`, `status-slot`, `features-slot`, `interaction-slot`
-  - fetch `/api/health` and place a readable summary into the element with id `status-copy`
-  - fetch `/api/features`, parse the `items` array, and render one `<li>` per route into the element with id `feature-list`
-  - after fragment insertion, wire up a button with id `counter-btn` so each click increments its label
-  - update an element with id `clock` once per second using the browser clock
-  - keep the script framework-free and readable
+static asset renderAppScript() -> body: string
+  @content-type text/javascript
+  @path web
 
-  test script is not empty
-    expect renderAppScript() != ""
+  const byId = id => document.getElementById(id);
+  await Promise.all(["hero", "status", "features", "interaction"].map(async name => {
+    const response = await fetch("/fragments/" + name);
+    byId(name + "-slot").innerHTML = await response.text();
+  }));
+  let clicks = 0;
+  byId("counter-btn").onclick = () => {
+    byId("counter-btn").textContent = "Clicked " + (++clicks) + " times";
+  };
+  function tick() {
+    byId("clock").textContent = new Date().toLocaleTimeString();
+  }
+  tick();
+  setInterval(tick, 1000);
+  const health = await (await fetch("/api/health")).json();
+  byId("status-copy").textContent = health.name + " · " + health.status;
+  const routes = await (await fetch("/api/features")).json();
+  for (const item of routes.items) {
+    const row = document.createElement("li");
+    row.textContent = item.path;
+    byId("feature-list").append(row);
+  }
 
-block renderHeroFragment() -> body: string
-  Return an HTML fragment for the hero section.
-  Requirements:
-  - wrap the fragment in a single `<section>`
-  - include a small badge mentioning `LLM blocks`
-  - include a strong headline about composing one page from independently generated pieces
-  - include one short paragraph describing why fragment routes are useful for granular regeneration
+static asset renderHeroFragment() -> body: string
+  @content-type text/html
+  @path web
 
-  test hero is not empty
-    expect renderHeroFragment() != ""
+  <section>
+    <small>FORMOSA / STATIC ASSETS</small>
+    <h1>Four pieces make one page.</h1>
+    <p>Each section has its own URL, so you can test it independently.</p>
+  </section>
 
-block renderStatusFragment() -> body: string
-  Return an HTML fragment for the runtime status card.
-  Requirements:
-  - wrap the fragment in a single `<article>`
-  - include a heading like `Runtime status`
-  - include a paragraph with id `status-copy` containing a loading message
-  - include a paragraph with id `clock` containing a loading message
+static asset renderStatusFragment() -> body: string
+  @content-type text/html
+  @path web
 
-  test status fragment is not empty
-    expect renderStatusFragment() != ""
+  <article>
+    <h2>Runtime status</h2>
+    <p id="status-copy">Checking server…</p>
+    <p id="clock">Reading clock…</p>
+  </article>
 
-block renderFeaturesFragment() -> body: string
-  Return an HTML fragment for the route list card.
-  Requirements:
-  - wrap the fragment in a single `<article>`
-  - include a heading like `Available fragment routes`
-  - include a short explanation that the list is hydrated from `/api/features`
-  - include an empty or placeholder `<ul>` with id `feature-list`
+static asset renderFeaturesFragment() -> body: string
+  @content-type text/html
+  @path web
 
-  test features fragment is not empty
-    expect renderFeaturesFragment() != ""
+  <article>
+    <h2>Fragment routes</h2>
+    <p>From <code>/api/features</code></p>
+    <ul id="feature-list"></ul>
+  </article>
 
-block renderInteractionFragment() -> body: string
-  Return an HTML fragment for a small interactive panel.
-  Requirements:
-  - wrap the fragment in a single `<article>`
-  - include a heading like `Client-side interaction`
-  - include one short paragraph explaining the button is wired after the fragment is loaded
-  - include a button with id `counter-btn` and a starting label like `Clicked 0 times`
+static asset renderInteractionFragment() -> body: string
+  @content-type text/html
+  @path web
 
-  test interaction fragment is not empty
-    expect renderInteractionFragment() != ""
+  <article>
+    <h2>Client interaction</h2>
+    <p>The browser attaches a click handler after loading this section.</p>
+    <button id="counter-btn">Clicked 0 times</button>
+  </article>
 
 flow getRouteId(path: string) -> routeId: int
   routeId =
@@ -176,7 +202,7 @@ flow responseContentType(routeId: int) -> contentType: string
     expect responseContentType(routeId=10) == "text/plain; charset=utf-8"
 
 flow healthJson() -> body: string
-  body = "{\"name\":\"formosa-http-dashboard\",\"status\":\"ok\",\"transport\":\"blocking-posix\",\"composition\":\"fragment-routes\",\"rendering\":\"llm-blocks\"}\n"
+  body = "{\"name\":\"formosa-http-dashboard\",\"status\":\"ok\",\"transport\":\"blocking-posix\",\"composition\":\"fragment-routes\",\"rendering\":\"static-assets\"}\n"
 
   test health json is not empty
     expect healthJson() != ""
@@ -198,14 +224,16 @@ flow responseBody(routeId: int) -> body: string
       case 6: renderInteractionFragment()
       case 7: healthJson()
       case 8: featuresJson()
-      case 9: "Not Found\n"
-      default: "Method Not Allowed\n"
+      default: errorBody(routeId)
+
+flow errorBody(routeId: int) -> body: string
+  body = if routeId == 9 then "Not Found\n" else "Method Not Allowed\n"
 
   test not found body
-    expect responseBody(routeId=9) == "Not Found\n"
+    expect errorBody(routeId=9) == "Not Found\n"
 
   test method body
-    expect responseBody(routeId=10) == "Method Not Allowed\n"
+    expect errorBody(routeId=10) == "Method Not Allowed\n"
 
 flow Main(port: int) -> unit
   @effects http.listen, http.accept, http.read, http.write, http.close

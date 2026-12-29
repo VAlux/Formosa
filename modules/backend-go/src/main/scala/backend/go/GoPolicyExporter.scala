@@ -62,12 +62,6 @@ object GoPolicyExporter extends PolicyExporter:
       s.startsWith("//go:") || s.startsWith("// +build")
     }, "Go build constraints and directives are unsupported in policy implementations")
 
-  private def pinned(file: GeneratedFile, pkg: String): String =
-    validateSource(file.content)
-    val clause = "(?m)^package[ \\t]+main[ \\t]*$".r
-    require(clause.findFirstIn(file.content).nonEmpty, "Expected a package main Go artifact")
-    clause.replaceFirstIn(file.content, s"package $pkg")
-
   def render(request: ExportRequest): Result[ExportSources] =
     try
       val pkg = request.name
@@ -76,10 +70,9 @@ object GoPolicyExporter extends PolicyExporter:
       val selection = request.selection
       val p = selection.withTests
       val root = selection.release.flows.find(_.name == selection.root).get
-      val blocks = p.blocks.map(b => b.name -> b).toMap
       val flows = p.orderedFlows.map(f => f.name -> f).toMap
-      val deployed = (selection.release.blocks.map(_.name) ++ selection.release.flows.map(_.name)).toSet
-      val names = (blocks.keySet ++ flows.keySet).toList.sortBy(n => (!deployed(n), n))
+      val deployed = selection.release.flows.map(_.name).toSet
+      val names = flows.keySet.toList.sortBy(n => (!deployed(n), n))
       require(names.map(internal).distinct.size == names.size, "Conflicting Go callable names")
       val public = publicName(root.name) :: p.enums.flatMap { d =>
         publicType(d) +: d.variants.map(v => publicType(d) + fieldName(v))
@@ -101,20 +94,14 @@ object GoPolicyExporter extends PolicyExporter:
           val file = request.replacement.getOrElse(sys.error("Missing replacement source"))
           require(file.path.endsWith(".go") && !file.path.endsWith("_test.go"), "Expected a Go source file")
           validateSource(file.content)
-          val (in, out) = flows.get(name) match
-            case Some(flow) => (flow.inputs, flow.output)
-            case None => (blocks(name).inputs, blocks(name).output)
-          val params = in.map(p => publicType(p.tpe)).mkString(", ")
-          val binding = s"var _ func($params) ${publicType(out.tpe)} = ${internal(name)}"
+          val flow = flows(name)
+          val params = flow.inputs.map(p => publicType(p.tpe)).mkString(", ")
+          val binding = s"var _ func($params) ${publicType(flow.output.tpe)} = ${internal(name)}"
           release += GeneratedFile("binding.go", renderGoFile(Nil, binding, pkg))
           List(file.content)
-        else flows.get(name) match
-          case Some(flow) =>
-            List(StructuredFlowGoGenerator.renderFlow(flow, blocks, Map.empty, flows, Nil,
-              packageName = pkg, callableName = internal))
-          case None =>
-            require(sanitizeName(name) == internal(name), s"Pinned Go block '$name' needs a private function name")
-            request.pins(name).files.map(pinned(_, pkg))
+        else
+          List(StructuredFlowGoGenerator.renderFlow(flows(name), Map.empty, Map.empty, flows, Nil,
+            packageName = pkg, callableName = internal))
         code.zipWithIndex.foreach { (src, i) =>
           val suffix = if deployed(name) then ".go" else "_test.go"
           val file = GeneratedFile(s"impl_${index}_$i$suffix", src)
@@ -122,7 +109,7 @@ object GoPolicyExporter extends PolicyExporter:
         }
       }
       if selection.examples.nonEmpty then
-        val harness = TestHarnessGenerator.renderPackageTests(pkg, selection.examples, blocks, flows, internal)
+        val harness = TestHarnessGenerator.renderPackageTests(pkg, selection.examples, Map.empty, flows, internal)
         tests += GeneratedFile("examples_test.go", harness)
       Right(ExportSources(release.result(), tests.result()))
     catch case NonFatal(e) => Result.failure(DiagnosticDomain.compiling, s"Go export: ${PolicyExports.reason(e)}")

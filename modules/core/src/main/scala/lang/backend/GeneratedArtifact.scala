@@ -8,8 +8,7 @@ final case class GeneratedFile(path: String, content: String)
 final case class GeneratedArtifact(
     backendId: BackendId,
     files: List[GeneratedFile],
-    primaryPath: String,
-    implementation: Option[lang.verification.BlockImplementation] = None
+    primaryPath: String
 ):
   def primaryContent: String =
     files

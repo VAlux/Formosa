@@ -9,12 +9,9 @@ import java.nio.file.Path
 
 case class CliContext(
     runFile: RunFileCliContext,
-    crystallize: CrystallizeCliContext,
     build: Path => Result[Unit],
-    implement: ImplementOptions => Result[Unit],
     parse: ParseCliContext,
     test: TestCliContext,
-    bundleStdlib: BundleStdlibCliContext,
     verify: VerifyCliContext,
     report: ReportCliContext,
     exportPolicy: ExportOptions => Result[Unit],
@@ -25,8 +22,6 @@ case class CliContext(
 
 object CliContext:
   case class RunFileCliContext(run: (path: Path, flowArgs: List[String]) => Result[Unit])
-  case class CrystallizeCliContext(run: (Path, Option[Int]) => Result[Unit])
-  case class ImplementOptions(path: Path, sources: List[String], verified: Boolean, timeout: Int, json: Boolean)
   case class ParseCliContext(path: Path => Result[Unit])
   case class VerifyCliContext(run: (Path, Option[String], Int, Option[Path]) => Result[Unit])
   case class ImpactOptions(
@@ -42,7 +37,6 @@ object CliContext:
   )
   case class ReportCliContext(run: ReportOptions => Result[Unit])
   case class TestCliContext(path: Path => Result[Unit])
-  case class BundleStdlibCliContext(run: () => Result[Unit])
   case class InstallSkillCliContext(run: (Path, Boolean) => Result[Unit])
 
 class CLI(val context: CliContext):
@@ -50,7 +44,7 @@ class CLI(val context: CliContext):
   private val file = Opts.argument[Path](metavar = "program.fz")
 
   private val parseCommand: Command[Result[Unit]] =
-    Command("parse", "Parse a program file and print its block/flow structure") {
+    Command("parse", "Parse a program file and print its declarations") {
       file.map(context.parse.path)
     }
 
@@ -98,38 +92,18 @@ class CLI(val context: CliContext):
 
   private val flowArgs = Opts.arguments[String]("value").orEmpty
 
-  private val runCmd: Command[Result[Unit]] = Command("run", "Execute the last binary produced by build or crystallize") {
+  private val runCmd: Command[Result[Unit]] = Command("run", "Execute the last binary produced by build") {
     (file, flowArgs).mapN(context.runFile.run)
   }
 
-  private val crystallizeCmd: Command[Result[Unit]] =
-    Command("crystallize", "Compile blocks via LLM + selected backend and link into an executable artifact") {
-      val verified = Opts.flag("verified", help = "Prove contracted blocks with Z3 before lowering")
-      val verification = (verified, solverTimeout).mapN((_, seconds) => seconds).orNone
-      (file, verification).mapN(context.crystallize.run)
-    }
-
   private val buildCmd: Command[Result[Unit]] =
-    Command("build", "Link an executable from cached and bundled blocks without calling a model") {
+    Command("build", "Compile a Formosa program to a native executable") {
       file.map(context.build)
-    }
-
-  private val implementCmd: Command[Result[Unit]] =
-    Command("implement", "List blocks that need code, or check and store code you wrote. Never calls a model") {
-      val sources = Opts.arguments[String](metavar = "NAME=FILE").orEmpty
-      val verified = Opts.flag("verified", help = "Read files as scalar IR and prove their contracts with Z3").orFalse
-      val json = Opts.flag("json", help = "Print a JSON result").orFalse
-      (file, sources, verified, solverTimeout, json).mapN(ImplementOptions.apply).map(context.implement)
     }
 
   private val testCmd: Command[Result[Unit]] = Command("test", "Run callable Tests suites for the given program") {
     file.map(context.test.path)
   }
-
-  private val bundleStdlibCmd: Command[Result[Unit]] =
-    Command("bundle-stdlib", "Refresh bundled stdlib block artifacts for the selected backend") {
-      Opts.unit.map(_ => context.bundleStdlib.run())
-    }
 
   private val installSkillCmd: Command[Result[Unit]] =
     Command("install-skill", "Install the Formosa agent skill under the given skills directory") {
@@ -141,7 +115,7 @@ class CLI(val context: CliContext):
   private val versionFlag: Opts[Result[Unit]] =
     Opts.flag("version", help = "Print the Formosa version").map(_ => Right(println(s"formosa ${BuildInfo.version}")))
 
-  private val cli: Command[Result[Unit]] = Command("formosa", "GenAI-based programming language") {
+  private val cli: Command[Result[Unit]] = Command("formosa", "Formosa programming language") {
     versionFlag orElse
       Opts.subcommand(parseCommand) orElse
       Opts.subcommand(exportCommand) orElse
@@ -150,12 +124,9 @@ class CLI(val context: CliContext):
       Opts.subcommand(snapshotCommand) orElse
       Opts.subcommand(impactCommand) orElse
       Opts.subcommand(runCmd) orElse
-      Opts.subcommand(crystallizeCmd) orElse
       Opts.subcommand(buildCmd) orElse
-      Opts.subcommand(implementCmd) orElse
       Opts.subcommand(testCmd) orElse
-      Opts.subcommand(installSkillCmd) orElse
-      Opts.subcommand(bundleStdlibCmd)
+      Opts.subcommand(installSkillCmd)
   }
 
   def parse(args: List[String]): Result[Unit] =

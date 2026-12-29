@@ -12,7 +12,7 @@ import runtime.GoRuntimeLibrary
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 
-/** Builds generated flow Go, crystallized block Go, generated helpers, and Go stdlib-backed runtime sources. */
+/** Builds generated flow Go, static assets, generated helpers, and Go stdlib-backed runtime sources. */
 class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
   def link(context: LinkerContext): Result[ToolResult] =
     try
@@ -71,7 +71,7 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
     context.allFlows.foreach { case (name, subFlow) =>
       val source = StructuredFlowGoGenerator.renderFlow(
         subFlow,
-        context.blockDefs,
+        context.assets,
         context.builtinDefs,
         context.allFlows,
         context.structs,
@@ -83,7 +83,7 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
 
     val mainGo = StructuredFlowGoGenerator.renderMain(
       context.flow,
-      context.blockDefs,
+      context.assets,
       context.builtinDefs,
       context.allFlows,
       context.structs,
@@ -91,23 +91,12 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
     )
     Files.writeString(context.outputDir.resolve(s"${context.artifactName}_main.go"), mainGo)
 
-    val assetNames = AssetWriter.writeAssets(context).toSet
-    assetNames.foreach { name =>
-      val loader = GoBackend.assetLoaderArtifact(context.blockDefs(name))
+    AssetWriter.writeAssets(context)
+    context.assets.values.foreach { asset =>
+      val loader = GoBackend.assetLoaderArtifact(asset)
       loader.files.foreach { file =>
         Files.writeString(context.outputDir.resolve(file.path), file.content)
       }
-    }
-
-    context.blockArtifacts.foreach { case (name, artifact) =>
-      if !assetNames.contains(name) then
-        artifact.files.foreach { file =>
-          val path =
-            if file.path.endsWith(".go") then context.outputDir.resolve(file.path)
-            else context.outputDir.resolve(s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(name)}.go")
-          Option(path.getParent).foreach(Files.createDirectories(_))
-          Files.writeString(path, file.content)
-        }
     }
 
     context.generatedDefs.foreach { case (name, generated) =>

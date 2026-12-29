@@ -22,42 +22,12 @@ final case class PropertyReport(
 )
 
 enum EvidenceState:
-  case Matching, Missing, Stale, Corrupt
-
-/** Inspection is independent of replay. Only matching records supply an implementation to check. */
-enum Inspection[+A]:
-  case Matching(value: A)
-  case Missing(reason: String)
-  case Stale(reason: String)
-  case Corrupt(reason: String)
-
-  def state: EvidenceState = this match
-    case Matching(_) => EvidenceState.Matching
-    case Missing(_)  => EvidenceState.Missing
-    case Stale(_)    => EvidenceState.Stale
-    case Corrupt(_)  => EvidenceState.Corrupt
-
-  def explanation: Option[String] = this match
-    case Matching(_) => None
-    case Missing(s)  => Some(s)
-    case Stale(s)    => Some(s)
-    case Corrupt(s)  => Some(s)
-
-  def toOption: Option[A] = this match
-    case Matching(value) => Some(value)
-    case _               => None
-
-  def flatMap[B](f: A => Inspection[B]): Inspection[B] = this match
-    case Matching(value) => f(value)
-    case Missing(s)      => Missing(s)
-    case Stale(s)        => Stale(s)
-    case Corrupt(s)      => Corrupt(s)
+  case Matching, Missing
 
 final case class ProofEvidence(
     method: String,
     state: Option[EvidenceState] = None,
-    explanation: Option[String] = None,
-    replay: Option[PropertyOutcome] = None
+    explanation: Option[String] = None
 )
 
 final case class TestEvidence(names: List[String], harness: Option[EvidenceState] = None):

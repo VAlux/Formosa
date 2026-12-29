@@ -4,13 +4,9 @@ Pong for the terminal, against a computer player with three levels. An autopilot
 
 ```sh
 cd examples/console-pong
-formosa implement main.fz within=blocks/within.ir --verified
-formosa implement main.fz rallyCall=blocks/rallyCall.go
 formosa build main.fz
 formosa run main.fz normal 5 # easy, normal or hard, and the points to win (1 to 21)
 ```
-
-The two `implement` commands are needed once. Nothing here calls a model.
 
 | Key | Action |
 | --- | --- |
@@ -32,15 +28,15 @@ directory. Matches where you used the autopilot don't count.
 
 | File | Contents | Language features |
 | --- | --- | --- |
-| `rules.fz` | Movement, bounces, serves and scoring | Constants, enums, struct updates, arrays, contracts, a proven block |
+| `rules.fz` | Movement, bounces, serves and scoring | Constants, enums, struct updates, arrays, verified flow contracts |
 | `rival.fz` | The computer player, the autopilot and one game tick | A loop with invariants, whole matches as tests |
 | `keys.fz` | Key decoding and what each key does | Exhaustive `match`, a small state machine |
-| `view.fz` | Each frame as one string | A block described in prose, nested `while`, interpolated strings |
+| `view.fz` | Each frame as one string | Conditional commentary, nested loops, interpolated strings |
 | `record.fz` | Saved results | A derived JSON codec, files |
 | `main.fz` | Terminal, clock and arguments | Inferred effects, statement `if` |
 
-`blocks/` holds the code for the two blocks. `within.ir` is proven against its contract. `rallyCall.go` is ordinary Go
-checked by examples. You can also have a model write them with `formosa crystallize main.fz`.
+The `within` flow in `rules.fz` has a precondition on its bounds and postconditions for each possible result.
+The `rallyCall` flow in `view.fz` includes tests for match points, leads and rally lengths.
 
 ## What is checked
 

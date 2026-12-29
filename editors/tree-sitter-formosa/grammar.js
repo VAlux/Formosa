@@ -9,7 +9,7 @@ module.exports = grammar({
   word: $ => $.identifier,
   extras: $ => [/[ \t]/, $._operator_break],
   externals: $ => [
-    $._newline, $._indent, $._dedent, $.test_keyword, $.prompt_text,
+    $._newline, $._indent, $._dedent, $.test_keyword, $.description_text,
     $.asset_text, $.reference_start, $._literal_newline, $._asset_directive, $._suite_newline, $._recovery,
     // A line that starts with an operator continues the expression above it. The second token is never produced.
     // It tells the scanner that an expression ends here.
@@ -20,7 +20,7 @@ module.exports = grammar({
   rules: {
     source_file: $ => repeat(choice(
       $._newline, $._comment_line, $.import_statement, $.asset_import,
-      $.constant_declaration, $.enum_declaration, $.struct_declaration, $.block_declaration, $.flow_declaration, $.static_asset,
+      $.constant_declaration, $.enum_declaration, $.struct_declaration, $.builtin_declaration, $.flow_declaration, $.static_asset,
     )),
     comment: _ => /\/\/[^\r\n]*/,
     _comment_line: $ => line($, $.comment),
@@ -47,17 +47,16 @@ module.exports = grammar({
     // One token with the bracket, because `list` is also an ordinary name.
     list_type: $ => seq('list<', $._type, '>'),
 
-    block_declaration: $ => seq(choice('block', 'builtin', 'effect', 'asset'), $.signature, $._newline,
-      optional(suite($, choice($.metadata, $.contract, $.description, $.test_section)))),
+    builtin_declaration: $ => seq('builtin', $.signature, $._newline,
+      optional(suite($, choice($.metadata, $.description)))),
     flow_declaration: $ => seq('flow', $.signature, $._newline,
       suite($, choice($.metadata, $.contract, $._statement, $.test_section))),
     static_asset: $ => seq('static', 'asset', $.signature, $._literal_newline,
       seq($._indent, repeat(seq($._asset_directive, $.asset_metadata, $._literal_newline)),
         repeat1(seq(repeat1(choice($.asset_text, $.asset_reference)), $._literal_newline)), $._dedent)),
     asset_reference: $ => seq($.reference_start, $.identifier, '(', ')', '}'),
-    description: $ => line($, repeat1(choice($.prompt_text, $.interpolation))),
-    interpolation: $ => seq('${', $._expression, '}'),
-    metadata: $ => line($, choice($.asset_metadata, seq('@effects', $.metadata_value))),
+    description: $ => line($, $.description_text),
+    metadata: $ => line($, seq('@effects', $.metadata_value)),
     asset_metadata: $ => seq(choice('@path', '@content-type'), $.metadata_value),
     metadata_value: _ => /[^ \t\r\n][^\r\n]*/,
     contract: $ => line($, seq(choice('@requires', '@ensures', '@invariant', '@decreases', '@proof'), $._expression)),

@@ -12,9 +12,9 @@
 // embedded seed flight data, and exposes small JSON APIs for flight filtering and
 // transition policy checks.
 
-effect printBanner(text: AppText, port: int)
+flow printBanner(text: AppText, port: int) -> unit
   @effects terminal.write
-  Must print a text string to the console saying "${text.appName} running on http://localhost:${port}".
+  printLine(f"{text.appName} running on http://localhost:{port}")
 
 flow Main(port: int) -> unit
   @effects http.listen, http.accept, http.read, http.write, http.close, terminal.write

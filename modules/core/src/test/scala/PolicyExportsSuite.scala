@@ -70,7 +70,7 @@ class PolicyExportsSuite extends munit.FunSuite:
       val fixture = new Fixture()
       val backend = target(fixture)
       val out = root.resolve("out")
-      def prepare(b: LanguageBackend) = PolicyExports.prepare(program, b, root, "policy", "rules", None)
+      def prepare(b: LanguageBackend) = PolicyExports.prepare(program, b, "policy", "rules", None)
       expectFailure(prepare(DummyBackend))
       val bundle = unwrap(prepare(backend))
       unwrap(PolicyExports.publish(bundle, out))
@@ -81,7 +81,7 @@ class PolicyExportsSuite extends munit.FunSuite:
       expectFailure(PolicyExports.open(program, out, _ => Right(target(new Fixture(2)))))
       expectFailure(PolicyExports.open(program, out, _ => Right(target(fixture, "another"))))
       val input = Some("policy" -> GeneratedFile("hand.fixture", "handwritten"))
-      val manual = unwrap(PolicyExports.prepare(program, backend, root, "policy", "rules", input))
+      val manual = unwrap(PolicyExports.prepare(program, backend, "policy", "rules", input))
       unwrap(PolicyExports.publish(manual, out))
       val inspected = unwrap(PolicyExports.open(program, out, _ => Right(backend)))
       val solver = new Verifier:
@@ -101,7 +101,7 @@ class PolicyExportsSuite extends munit.FunSuite:
       val fixture = new Fixture()
       val backend = target(fixture)
       val out = root.resolve("out")
-      def prepare = PolicyExports.prepare(program, backend, root, "policy", "rules", None)
+      def prepare = PolicyExports.prepare(program, backend, "policy", "rules", None)
       val bundle = unwrap(prepare)
       val passed = fixture.results.head
       val invalid = List(Nil, List(passed, passed), List(passed.copy(passed = false)), List(passed.copy(name = "other")))

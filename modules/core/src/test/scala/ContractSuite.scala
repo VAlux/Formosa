@@ -1,37 +1,31 @@
 import lang.model.FormosaType.{Bool, Int64}
 import lang.parser.Parser
-import lang.verification.{Contract, Operator}
+import lang.verification.Operator
 import lang.verification.Predicate.*
 import testsupport.TestSupport.*
-import versioning.cas.BlockDigests
 
 import java.nio.file.Files
 
 class ContractSuite extends munit.FunSuite:
   private def parse(text: String) = unwrap(Parser.parseProgramDef(text))
 
-  test("preserves each clause separately from the prompt, tests and cache digest"):
+  test("preserves each clause separately from the flow body and tests"):
     val source =
-      """block copy(x: int) -> value: int
+      """flow copy(x: int) -> value: int
         |  @requires x >= 0
         |  @requires x < 100
         |  @ensures result == x
         |  @ensures result >= 0
         |
-        |  Return x.
+        |  value = x
         |  test identity
         |    expect copy(2) == 2
         |""".stripMargin
-    val block = parse(source).blocks.head
-    val plain = parse(source.linesIterator.filterNot(_.contains("@")).mkString("\n")).blocks.head
-    assertEquals(block.contract.requires.map(_.expression), List("x >= 0", "x < 100"))
-    assertEquals(block.contract.ensures.map(_.source.line), List(4, 5))
-    assertEquals(block.contract.ensures.head.source.column, Some(12))
-    assertEquals(block.copy(contract = Contract()), plain)
-    assertEquals(
-      BlockDigests.defDigest(block, backend = DummyBackend),
-      BlockDigests.defDigest(plain, backend = DummyBackend)
-    )
+    val flow = parse(source).flows.head
+    assertEquals(flow.contract.requires.map(_.expression), List("x >= 0", "x < 100"))
+    assertEquals(flow.contract.ensures.map(_.source.line), List(4, 5))
+    assertEquals(flow.contract.ensures.head.source.column, Some(12))
+    assertEquals(flow.tests.map(_.name), List("identity"))
 
   test("respects precedence, parentheses, right associative implication and contextual widths"):
     val flow = parse(
@@ -55,14 +49,9 @@ class ContractSuite extends munit.FunSuite:
     )
     assertEquals(flow.contract.ensures.last.predicate, Binary(Ge, Ref("result", Int64), Number(Long.MinValue, Int64)))
 
-  test("resolves explicit return labels and result to the same value in block and flow postconditions"):
+  test("resolves explicit return labels and result to the same value in flow postconditions"):
     val program = parse(
-      """block identity(x: bool) -> allowed: bool
-        |  @ensures x implies allowed
-        |  @ensures allowed == result
-        |  Return x.
-        |
-        |flow check(x: bool) -> allowed: bool
+      """flow check(x: bool) -> allowed: bool
         |  @ensures x implies allowed
         |  @ensures allowed == result
         |  allowed = x""".stripMargin
@@ -70,18 +59,16 @@ class ContractSuite extends munit.FunSuite:
     import Operator.*
     val result = Ref("result", Bool)
     val expected = List(Binary(Implies, Ref("x", Bool), result), Binary(Eq, result, result))
-    assertEquals(program.blocks.head.contract.ensures.map(_.predicate), expected)
     assertEquals(program.flows.head.contract.ensures.map(_.predicate), expected)
 
   test("checks explicit return label collisions and provides result for unlabeled returns"):
-    for (kind, body) <- List("block" -> "Return x.", "flow" -> "copy = x") do
-      val unlabeled = s"$kind copy(x: bool) -> bool\n  @ensures result == x\n  $body"
-      parse(unlabeled)
-      assert(Parser.parseProgramDef(unlabeled.replace("result == x", "copy == x")).isLeft)
-      val collision = unlabeled.replace("-> bool", "-> x: bool")
-      val report = expectFailure(Parser.parseProgramDef(collision))
-      assert(render(report).contains("Output label 'x' conflicts with an input name"))
-      assertEquals(report.diagnostics.head.source.map(_.line), Some(2))
+    val unlabeled = "flow copy(x: bool) -> bool\n  @ensures result == x\n  copy = x"
+    parse(unlabeled)
+    assert(Parser.parseProgramDef(unlabeled.replace("result == x", "copy == x")).isLeft)
+    val collision = unlabeled.replace("-> bool", "-> x: bool")
+    val report = expectFailure(Parser.parseProgramDef(collision))
+    assert(render(report).contains("Output label 'x' conflicts with an input name"))
+    assertEquals(report.diagnostics.head.source.map(_.line), Some(2))
 
   test("rejects invalid names, types, ranges, syntax and out-of-scope expressions on the clause line"):
     List(
@@ -128,7 +115,7 @@ class ContractSuite extends munit.FunSuite:
   test("inferred effects invalidate contracts even through a helper"):
     val report = expectFailure(
       Parser.parseProgramDef(
-        """effect write()
+        """builtin write() -> unit
         |  @effects console.write
         |  Print a message.
         |flow helper() -> x: int

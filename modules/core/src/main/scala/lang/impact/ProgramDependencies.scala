@@ -2,11 +2,10 @@ package lang.impact
 
 import lang.*
 import lang.backend.LanguageBackend
-import lang.model.{AssetReferences, BlockKind, FormosaType}
+import lang.model.{AssetReferences, FormosaType}
 import lang.model.flow.{FlowExpr, FlowLiteral, OrderedFlow}
 import lang.parser.{Parser, RawProgramDef}
 import lang.verification.{ConfiguredVerifier, Contract}
-import versioning.cas.{BlockDigests, BlockStorage}
 import java.nio.file.Path
 import versioning.Fingerprint.hash
 
@@ -44,7 +43,6 @@ object ProgramDependencies:
       file: Path,
       root: Path,
       backend: LanguageBackend,
-      storage: BlockStorage,
       verifier: ConfiguredVerifier
   ): Result[ProgramDependencies] =
     ImportResolver.mergedSource(ImportSource.fromFile(file)).map { raw =>
@@ -59,20 +57,19 @@ object ProgramDependencies:
       val nodes = program match
         case Left(_) => surface
         case Right(p) =>
-          new GraphBuilder(p, backend, storage, verifier).build().map(d => d.copy(source = location(d.source)))
+          new GraphBuilder(p, backend, verifier).build().map(d => d.copy(source = location(d.source)))
       ProgramDependencies(ProgramSnapshot(entry, backend.id.value, nodes.sortBy(_.id), rawHashes), program)
     }
 
   private final class GraphBuilder(
       p: ProgramDef,
       backend: LanguageBackend,
-      storage: BlockStorage,
       verifier: ConfiguredVerifier
   ):
     private val sources = p.sources
     private val trace = ProgramTrace.from(p).toOption
     private val active = trace.toList.flatMap { t =>
-      t.blocks.keys ++ t.builtins.keys ++ t.flows.keys ++
+      t.staticAssets.keys ++ t.builtins.keys ++ t.flows.keys ++
         p.orderedFlows
           .filter(f => f.name.equalsIgnoreCase("Main") || t.flows.contains(f.name))
           .flatMap(f => OrderedFlow.getCalleeNames(f) + f.name)
@@ -155,39 +152,14 @@ object ProgramDependencies:
         tests(f.name, f.tests)
       }
 
-    private def blocks(): Unit =
-      p.blocks.foreach { b =>
-        val (kind, refs, body) = b.kind match
-          case BlockKind.StaticAsset(_, _, content) => ("staticAsset", AssetReferences.extract(content), content)
-          case BlockKind.Asset(_, _)                => ("asset", Nil, b.effectivePromptTemplate.canonical)
-          case BlockKind.Function =>
-            (if b.isEffect then "effect" else "block", Nil, b.effectivePromptTemplate.canonical)
-        val generated = kind != "staticAsset"
-        val (artifact, proof) = if generated then storage.references(b, p.structs) else (None, None)
-        val selected = if generated then backend.generationStructs(b, p.structs) else Nil
-        val configuration = Option.when(proof.isDefined && b.contract.clauses.nonEmpty)(
-          "verifier" -> hash(verifier.configuration)
-        )
-        add(
-          Declaration(
-            call(b.name),
-            kind,
-            sources.blocks.get(b.name),
-            Map(
-              "signature" -> hash((b.inputs, b.output, b.effectiveEffects, BlockKind.assetTarget(b.kind))),
-              (if generated then "prompt" else "content") -> hash(body)
-            ) ++ contractParts(b.contract) ++ configuration,
-            edges(
-              "types" -> types(b.output :: b.inputs),
-              "assets" -> refs.map(call),
-              "generation" -> (selected.map(s => typ(s.name)) ++ b.tests.map(t => testId(b.name, t.name)))
-            ),
-            generation = Option.when(generated)(BlockDigests.defDigest(b, p.structs, backend)),
-            artifact = artifact,
-            proof = proof
-          )
-        )
-        tests(b.name, b.tests)
+    private def staticAssets(): Unit =
+      p.staticAssets.foreach { b =>
+        val content = b.body.content
+        add(Declaration(
+          call(b.name), "staticAsset", sources.staticAssets.get(b.name),
+          Map("signature" -> hash((b.body.contentType, b.body.outputPath)), "content" -> hash(content)),
+          edges("assets" -> AssetReferences.extract(content).map(call))
+        ))
       }
 
     private def otherCallables(): Unit =
@@ -218,7 +190,7 @@ object ProgramDependencies:
       constants()
       typesAndFields()
       flows()
-      blocks()
+      staticAssets()
       otherCallables()
       all.result()
 
@@ -236,11 +208,7 @@ object ProgramDependencies:
         node(call(f.name), "flow", s.flows.get(f.name), f.copy(tests = Nil)) ::
           tests(f.name, f.tests)
       ) ++
-      raw.blocks.flatMap { b =>
-        val definition = b.definition.copy(tests = Nil)
-        val value = if b.clauses.isEmpty then definition else (definition, b.clauses)
-        node(call(b.name), "block", s.blocks.get(b.name), value) :: tests(b.name, b.definition.tests)
-      } ++
+      raw.staticAssets.map(b => node(call(b.name), "staticAsset", s.staticAssets.get(b.name), b)) ++
       raw.builtins.map(b => node(call(b.name), "builtin", s.builtins.get(b.name), b)) ++
       raw.assets.map(a => node(call(a.name), "generated", s.generatedCallables.get(a.name), a)) ++
       raw.derives.flatMap(d => d.generatedNames.map(n => node(call(n), "generated", s.generatedCallables.get(n), d)))

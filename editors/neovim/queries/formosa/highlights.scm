@@ -1,5 +1,5 @@
 (identifier) @variable
-["const" "enum" "struct" "block" "effect" "builtin" "flow" "static" "asset" "as"
+["const" "enum" "struct" "builtin" "flow" "static" "asset" "as"
  "var" "while" "for" "if" "then" "else" "match" "case" "default" "loop"
  "do" "yield" "recur" "with" "expect" (test_keyword)] @keyword
 
@@ -27,9 +27,8 @@
 (list_type ["list<" ">"] @type.builtin)
 
 (test_name) @label
-[(prompt_text) (asset_text) (string) (format_string) (path) (metadata_value)] @string
+[(description_text) (asset_text) (string) (format_string) (path) (metadata_value)] @string
 (field_value . (string) @property)
-(interpolation ["${" "}"] @punctuation.special)
 (format_value ["{" "}"] @punctuation.special)
 (asset_reference [(reference_start) "}"] @punctuation.special)
 (number) @number
