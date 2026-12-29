@@ -19,24 +19,6 @@ final case class SourceRef(
     snippet: Option[String] = None
 )
 
-object SourceRef:
-  def fromIndex(path: String, text: String, index: Int): SourceRef =
-    val clamped = index.max(0).min(text.length)
-    val prefix = text.take(clamped)
-    val line = prefix.count(_ == '\n') + 1
-    val lineStart = prefix.lastIndexOf('\n') match
-      case -1  => 0
-      case idx => idx + 1
-    val lineEnd = text.indexOf('\n', lineStart) match
-      case -1  => text.length
-      case idx => idx
-    SourceRef(
-      path = path,
-      line = line,
-      column = Some(clamped - lineStart + 1),
-      snippet = Some(text.substring(lineStart, lineEnd))
-    )
-
 final case class DiagnosticDetail(title: String, content: String)
 
 final case class Diagnostic(

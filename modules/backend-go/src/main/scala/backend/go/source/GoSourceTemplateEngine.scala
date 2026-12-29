@@ -216,12 +216,6 @@ object GoSourceTemplateEngine:
   def getFlowParams(structNames: Set[String], flow: OrderedFlow): String =
     flow.inputs.map(port => s"in_${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
 
-  def getBuiltinParams(builtin: BuiltinDef, structNames: Set[String] = Set.empty): String =
-    builtin.inputs.map(port => s"${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
-
-  def getGeneratedParams(generated: GeneratedCallableDef): String =
-    generated.inputs.map(port => s"in_${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
-
   def renderOutputStatement(outPort: Port, outSrc: String, structMap: Map[String, StructDef]): String =
     if outPort.tpe == FormosaType.Unit then return ""
     (renderPrintValue(outPort.tpe, outSrc, structMap) :+ "fmt.Println()").mkString("\n")
