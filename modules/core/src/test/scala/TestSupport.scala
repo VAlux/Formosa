@@ -2,7 +2,6 @@ package testsupport
 
 import lang.{DiagnosticRenderer, DiagnosticReport, Result}
 import lang.backend.*
-import lang.model.StaticAssetDef
 
 object TestSupport:
   object DummyBackend extends StubBackend
@@ -13,8 +12,6 @@ object TestSupport:
       throw UnsupportedOperationException("DummyBackend linker is not available")
     override def testRunner: BackendTestRunner =
       throw UnsupportedOperationException("DummyBackend test runner is not available")
-    override def assetLoaderArtifact(assetDef: StaticAssetDef): GeneratedArtifact =
-      throw UnsupportedOperationException("DummyBackend asset loader is not available")
 
   def unwrap[A](result: Result[A]): A =
     result match

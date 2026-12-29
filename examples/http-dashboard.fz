@@ -30,7 +30,6 @@
 
 static asset renderShell() -> body: string
   @content-type text/html
-  @path web
 
   <!doctype html>
   <html lang="en">
@@ -65,7 +64,6 @@ static asset renderShell() -> body: string
 
 static asset renderAppScript() -> body: string
   @content-type text/javascript
-  @path web
 
   const byId = id => document.getElementById(id);
   await Promise.all(["hero", "status", "features", "interaction"].map(async name => {
@@ -92,7 +90,6 @@ static asset renderAppScript() -> body: string
 
 static asset renderHeroFragment() -> body: string
   @content-type text/html
-  @path web
 
   <section>
     <small>FORMOSA / STATIC ASSETS</small>
@@ -102,7 +99,6 @@ static asset renderHeroFragment() -> body: string
 
 static asset renderStatusFragment() -> body: string
   @content-type text/html
-  @path web
 
   <article>
     <h2>Runtime status</h2>
@@ -112,7 +108,6 @@ static asset renderStatusFragment() -> body: string
 
 static asset renderFeaturesFragment() -> body: string
   @content-type text/html
-  @path web
 
   <article>
     <h2>Fragment routes</h2>
@@ -122,7 +117,6 @@ static asset renderFeaturesFragment() -> body: string
 
 static asset renderInteractionFragment() -> body: string
   @content-type text/html
-  @path web
 
   <article>
     <h2>Client interaction</h2>

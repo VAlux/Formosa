@@ -212,7 +212,6 @@ private[parser] final class SourceReader(src: String, path: String):
   private case class Metadata(
       declared: Option[EffectSet],
       mime: Option[String],
-      directory: Option[String],
       clauses: List[RawClause]
   )
 
@@ -228,7 +227,6 @@ private[parser] final class SourceReader(src: String, path: String):
     val literal = kind == "static asset"
     var declared = Option.empty[EffectSet]
     var mime = Option.empty[String]
-    var directory = Option.empty[String]
     var metadata = true
     while inBody && metadata do
       val line = indented(cursor, 2, literal).stripTrailing
@@ -251,15 +249,14 @@ private[parser] final class SourceReader(src: String, path: String):
         case s"@content-type $value" if literal =>
           if mime.isDefined then sys.error(s"$kind '$name' declares '@content-type' more than once")
           mime = Some(value.trim)
-        case s"@path $value" if literal =>
-          if directory.isDefined then sys.error(s"$kind '$name' declares '@path' more than once")
-          directory = Some(value.trim)
+        case s"@path $_" if literal =>
+          sys.error("Remove '@path'. Static assets are part of the binary now, so there are no files to place")
         case l if l.startsWith("//") && kind == "flow" => ()
         case l if l.startsWith("@") && !literal => sys.error(s"Unexpected directive '$line'")
         case _ => metadata = false
       if metadata then cursor += 1
 
-    Metadata(declared, mime, directory, clauses.toList)
+    Metadata(declared, mime, clauses.toList)
 
   private def atTest: Boolean =
     lines(cursor).stripTrailing match
@@ -310,7 +307,7 @@ private[parser] final class SourceReader(src: String, path: String):
   ): Unit =
     val header = source(location)
     val literal = kind == "static asset"
-    val Metadata(declared, mime, directory, clauses) = readMetadata(kind, name, inputs, outputLabel)
+    val Metadata(declared, mime, clauses) = readMetadata(kind, name, inputs, outputLabel)
     val bodyStart = cursor
     val body = ListBuffer.empty[String]
     while inBody && (literal || !atTest) do
@@ -339,5 +336,5 @@ private[parser] final class SourceReader(src: String, path: String):
       case "static asset" =>
         sources = sources.copy(staticAssets = sources.staticAssets.updated(name, header))
         sources = sources.copy(contents = sources.contents.updated(name, SourceRef(path, bodyStart + 1, Some(3))))
-        val target = AssetParser.content(name, inputs, output, mime, directory, body.toList)
+        val target = AssetParser.content(name, inputs, output, mime, body.toList)
         staticAssets += StaticAssetDef(name, output, target)

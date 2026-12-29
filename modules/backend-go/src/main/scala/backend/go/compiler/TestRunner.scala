@@ -25,7 +25,7 @@ object TestRunner extends BackendTestRunner:
 
     val sourceFlowMap = program.flows.map(flow => flow.name -> flow).toMap
     val orderedFlowMap = program.orderedFlows.map(flow => flow.name -> flow).toMap
-    val assets = program.staticAssets.map(_.name).toSet
+    val assets = program.staticAssets.map(asset => asset.name -> asset).toMap
     val builtinMap = program.builtins.map(builtin => builtin.name -> builtin).toMap
     val generatedMap = program.generatedCallables.map(generated => generated.name -> generated).toMap
 
@@ -52,9 +52,7 @@ object TestRunner extends BackendTestRunner:
                 (if includeTests then sourceFlow.tests.flatMap(Parser.collectTestCallees).toSet else Set.empty[String])
             directCallees.toList.sorted.foreach { callee =>
               if orderedFlowMap.contains(callee) then visitFlow(callee, includeTests = false)
-              else if assets.contains(callee) then
-                sys.error(s"Flow test '${rootFlow.name}' cannot read static asset '$callee'")
-              else if generatedMap.contains(callee) then ()
+              else if assets.contains(callee) || generatedMap.contains(callee) then ()
               else if builtinMap.contains(callee) then
                 if builtinMap(callee).effectiveEffects.nonEmpty then
                   sys.error(s"Flow test '${rootFlow.name}' reached effectful builtin '$callee'")
@@ -71,7 +69,7 @@ object TestRunner extends BackendTestRunner:
           s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(flow.name)}.go" ->
             StructuredFlowGoGenerator.renderFlow(
               flow,
-              Map.empty,
+              assets,
               builtins,
               orderedDeps,
               program.structs,
@@ -79,6 +77,7 @@ object TestRunner extends BackendTestRunner:
               checkIndexes = true
             )
         }
+        val assetSources = GoSourceTemplateEngine.renderStaticAssets(program.staticAssets)
         val generatedSources = generatedMap.values.toList.sortBy(_.name).map { generated =>
           s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(generated.name)}_generated.go" ->
             GoSourceTemplateEngine.renderGeneratedCallable(generated, program.structs)
@@ -87,7 +86,7 @@ object TestRunner extends BackendTestRunner:
         val harness = TestHarnessGenerator.renderCallableTests(
           callableName = rootFlow.name,
           tests = rootFlow.tests,
-          assets = Map.empty,
+          assets = assets,
           builtinDefs = builtins,
           generatedDefs = generatedMap,
           allFlows = orderedDeps,
@@ -98,7 +97,7 @@ object TestRunner extends BackendTestRunner:
         Logger.info("test", s"running ${rootFlow.tests.size} test(s) for flow '${rootFlow.name}'")
         val result =
           GoToolchain.compileAndRun(
-            typeSource :: (flowSources ++ generatedSources ++ runtime ++
+            typeSource :: (flowSources ++ assetSources ++ generatedSources ++ runtime ++
               List("failure.go" -> GoRuntimeLibrary.failures, "harness.go" -> harness)),
             GoToolchain.DefaultGoPath
           )

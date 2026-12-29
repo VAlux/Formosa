@@ -157,7 +157,7 @@ object ProgramDependencies:
         val content = b.body.content
         add(Declaration(
           call(b.name), "staticAsset", sources.staticAssets.get(b.name),
-          Map("signature" -> hash((b.body.contentType, b.body.outputPath)), "content" -> hash(content)),
+          Map("signature" -> hash((b.body.contentType, b.output)), "content" -> hash(content)),
           edges("assets" -> AssetReferences.extract(content).map(call))
         ))
       }

@@ -132,3 +132,30 @@ class WebTemplateSuite extends munit.FunSuite:
         |"""
     check(source)
     assertEquals(run(source)("a & b"), "<ul><li id=\"row-1\">a &amp; b</li></ul>")
+
+  test("static assets are inside the binary, and tests can read them"):
+    val source =
+      """@import std/foundation.fz
+        |
+        |static asset styles()
+        |  @content-type text/css
+        |  p { content: "é" }
+        |
+        |static asset footer() -> html
+        |  @content-type text/html
+        |  <p>`${styles()}`</p>
+        |
+        |asset page(end: html) -> html
+        |  <style>{{ styles() }}</style>{{ end }}
+        |
+        |flow whole() -> out: html
+        |  out = page(footer())
+        |
+        |  test includes both
+        |    expect htmlText(whole()) == "<style>p { content: \"é\" }\n</style><p>`${styles()}`</p>\n"
+        |
+        |flow Main() -> out: html
+        |  out = whole()
+        |"""
+    check(source)
+    assertEquals(run(source)(), "<style>p { content: \"é\" }\n</style><p>`${styles()}`</p>\n")

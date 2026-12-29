@@ -72,11 +72,21 @@ class ParserSuite extends munit.FunSuite:
     val source = "static asset page()\n  @content-type text/html\n  @effects terminal.write\n  <p>Hello</p>"
     assert(render(expectFailure(Parser.parseProgramDef(source))).contains("cannot declare @effects"))
 
+  test("static assets reject @path and explain why"):
+    val report = expectFailure(Parser.parseProgramDef("static asset page()\n  @content-type text/html\n  @path web\n  <p>"))
+    assert(render(report).contains("part of the binary"), render(report))
+    assertEquals(report.diagnostics.head.source.map(_.line), Some(3))
+
+  test("an HTML static asset can give html"):
+    val page = "static asset page() -> html\n  @content-type text/html\n  <p>"
+    assertEquals(parse(page + "\n\nflow Main() -> out: html\n  out = page()").staticAssets.head.output.tpe, FormosaType.Html)
+    val css = render(expectFailure(Parser.parseProgramDef(page.replace("text/html", "text/css"))))
+    assert(css.contains("must declare output type 'string'"), css)
+
   test("parses static asset with literal HTML"):
     val p = parse(
       """static asset appShell() -> body: string
         |  @content-type text/html
-        |  @path web
         |
         |  <h1>Hand-written</h1>
         |
@@ -85,7 +95,7 @@ class ParserSuite extends munit.FunSuite:
         |""".stripMargin
     )
     val asset = p.staticAssets.find(_.name == "appShell").getOrElse(fail("appShell not parsed"))
-    assertEquals(asset.body, StaticAssetContent(AssetContentType.Html, "web", "<h1>Hand-written</h1>\n"))
+    assertEquals(asset.body, StaticAssetContent(AssetContentType.Html, "<h1>Hand-written</h1>\n"))
     assertEquals(asset.inputs, Nil)
     assertEquals(asset.output, Port("body", FormosaType.String))
 
@@ -102,7 +112,7 @@ class ParserSuite extends munit.FunSuite:
     )
     assertEquals(
       css.staticAssets.find(_.name == "stylesCss").map(_.body),
-      Some(StaticAssetContent(AssetContentType.Css, "", "body { margin: 0; }\n"))
+      Some(StaticAssetContent(AssetContentType.Css, "body { margin: 0; }\n"))
     )
 
     val js = parse(
@@ -117,7 +127,7 @@ class ParserSuite extends munit.FunSuite:
     )
     assertEquals(
       js.staticAssets.find(_.name == "bootJs").map(_.body),
-      Some(StaticAssetContent(AssetContentType.JavaScript, "", "console.log(\"hi\");\n"))
+      Some(StaticAssetContent(AssetContentType.JavaScript, "console.log(\"hi\");\n"))
     )
 
   test("StaticAsset rejects non-empty parameter list in V1"):

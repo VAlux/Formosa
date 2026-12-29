@@ -4,7 +4,7 @@
 // composable static assets. Each asset is an indented literal snippet; the
 // linker writes each one to `<binary>/web/` and the api flow inlines the
 // top-level composers (`renderIndexBody`, `renderDetailBody`, `renderStylesCss`,
-// `renderAppJs`) into the served HTML response. Composers use `${name()}`
+// `renderAppJs`) into the served HTML response. Composers use `{{ name() }}`
 // references to assemble their content from the smaller fragments at link
 // time — there is no runtime template engine; the on-disk files are fully baked.
 
@@ -17,7 +17,6 @@
 
 static asset appHeader() -> body: string
   @content-type text/html
-  @path web
 
   <header class="desk-header">
     <div>
@@ -29,7 +28,6 @@ static asset appHeader() -> body: string
 
 static asset listToolbar() -> body: string
   @content-type text/html
-  @path web
 
   <div class="toolbar">
     <label>
@@ -61,7 +59,6 @@ static asset listToolbar() -> body: string
 
 static asset listTable() -> body: string
   @content-type text/html
-  @path web
 
   <div id="loading" class="loading hidden">Loading</div>
   <div class="table-wrap">
@@ -87,7 +84,6 @@ static asset listTable() -> body: string
 
 static asset editorModal() -> body: string
   @content-type text/html
-  @path web
 
   <section id="flight-modal" class="modal hidden" aria-label="Flight editor">
     <div id="flight-editor" class="editor">
@@ -105,20 +101,18 @@ static asset editorModal() -> body: string
 
 static asset renderIndexBody() -> body: string
   @content-type text/html
-  @path web
 
   <main class="app-shell" data-view="list">
-    ${appHeader()}
+    {{ appHeader() }}
     <section id="list-workspace" class="workspace">
-      ${listToolbar()}
-      ${listTable()}
+      {{ listToolbar() }}
+      {{ listTable() }}
     </section>
-    ${editorModal()}
+    {{ editorModal() }}
   </main>
 
 static asset renderDetailBody() -> body: string
   @content-type text/html
-  @path web
 
   <div class="workspace-container">
     <section id="detail-workspace" class="workspace hidden" data-view="detail">
@@ -134,7 +128,6 @@ static asset renderDetailBody() -> body: string
 
 static asset renderStylesCss() -> body: string
   @content-type text/css
-  @path web
 
   :root {
     color-scheme: light;
@@ -364,7 +357,6 @@ static asset renderStylesCss() -> body: string
 
 static asset jsSeed() -> body: string
   @content-type text/javascript
-  @path web
 
   const initialStore = {
     nextId: 7,
@@ -380,7 +372,6 @@ static asset jsSeed() -> body: string
 
 static asset jsConstants() -> body: string
   @content-type text/javascript
-  @path web
 
   const jsonFields = {
     nextId: "nextId",
@@ -437,7 +428,6 @@ static asset jsConstants() -> body: string
 
 static asset jsHelpers() -> body: string
   @content-type text/javascript
-  @path web
 
   function byId(id) {
     return document.getElementById(id);
@@ -468,7 +458,6 @@ static asset jsHelpers() -> body: string
 
 static asset jsApi() -> body: string
   @content-type text/javascript
-  @path web
 
   async function fetchFlightPage() {
     const pageSize = Number(byId(domIds.pageSize).value) || 5;
@@ -517,7 +506,6 @@ static asset jsApi() -> body: string
 
 static asset jsTable() -> body: string
   @content-type text/javascript
-  @path web
 
   async function renderTable() {
     const requestId = ++tableRenderRequest;
@@ -571,7 +559,6 @@ static asset jsTable() -> body: string
 
 static asset jsEditor() -> body: string
   @content-type text/javascript
-  @path web
 
   function collectDraft() {
     return {
@@ -618,7 +605,6 @@ static asset jsEditor() -> body: string
 
 static asset jsDetail() -> body: string
   @content-type text/javascript
-  @path web
 
   function selectedFlight() {
     return state.flights.find((flight) => flight[jsonFields.id] === state.selectedId) || null;
@@ -687,7 +673,6 @@ static asset jsDetail() -> body: string
 
 static asset jsBoot() -> body: string
   @content-type text/javascript
-  @path web
 
   document.addEventListener("DOMContentLoaded", () => {
     byId(domIds.search).addEventListener("input", () => { state.page = 1; renderTable(); });
@@ -715,15 +700,14 @@ static asset jsBoot() -> body: string
 
 static asset renderAppJs() -> body: string
   @content-type text/javascript
-  @path web
 
   (function() {
-  ${jsSeed()}
-  ${jsConstants()}
-  ${jsHelpers()}
-  ${jsApi()}
-  ${jsTable()}
-  ${jsEditor()}
-  ${jsDetail()}
-  ${jsBoot()}
+  {{ jsSeed() }}
+  {{ jsConstants() }}
+  {{ jsHelpers() }}
+  {{ jsApi() }}
+  {{ jsTable() }}
+  {{ jsEditor() }}
+  {{ jsDetail() }}
+  {{ jsBoot() }}
   })();

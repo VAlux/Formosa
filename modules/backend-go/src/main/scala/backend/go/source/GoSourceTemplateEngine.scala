@@ -6,6 +6,7 @@ import _root_.lang.model.GeneratedCallableDef.*
 import _root_.lang.model.flow.Flow.StructDef
 import _root_.lang.model.flow.OrderedFlow
 import _root_.lang.model.*
+import lang.compiler.AssetInliner
 import lang.source.{SourceTemplateEngine, TemplatePart}
 
 import scala.annotation.targetName
@@ -38,27 +39,20 @@ object GoSourceTemplateEngine:
     ResourceLoader.renderTemplate("go_file.go.tmpl",
       Map("packageName" -> packageName, "imports" -> importBlock, "body" -> body.strip))
 
-  /** Renders the Go loader source for a static asset: a zero-argument function that reads the asset content from the
-    * file the linker placed alongside the binary and returns it as a string. On read failure the process exits with
-    * a fatal message naming the asset.
-    */
-  def renderAssetLoader(name: String, assetRelativePath: String): String =
-    renderGoFile(
-      List("fmt", "os", "path/filepath"),
-      ResourceLoader.renderTemplate(
-        "asset_loader.go.tmpl",
-        Map("name" -> sanitizeName(name), "assetPath" -> assetRelativePath)
-      )
-    )
+  /** Go functions that return each static asset, with all references resolved. */
+  def renderStaticAssets(assets: Iterable[StaticAssetDef]): List[(String, String)] =
+    val contents = AssetInliner.expand(assets.map(asset => asset.name -> asset.body.content).toMap)
+    contents.toList.sortBy(_._1).map((name, content) => s"${sanitizeName(name)}_asset.go" -> renderLiteral(name, "", content))
 
   private def renderAsset(asset: Asset): String =
-    val params = renderGeneratedParams(asset.inputs)
-    val literal = quoteGoString(asset.content)
+    renderLiteral(asset.name, renderGeneratedParams(asset.inputs), asset.content)
+
+  private def renderLiteral(name: String, params: String, content: String): String =
     renderGoFile(
       Nil,
       ResourceLoader.renderTemplate(
         "generated_asset.go.tmpl",
-        Map("name" -> sanitizeName(asset.name), "params" -> params, "literal" -> literal)
+        Map("name" -> sanitizeName(name), "params" -> params, "literal" -> quoteGoString(content))
       )
     )
 

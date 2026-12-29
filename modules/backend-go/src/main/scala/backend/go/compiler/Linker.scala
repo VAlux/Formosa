@@ -5,7 +5,6 @@ import lang.backend.{ProgramLinker, ToolResult}
 import lang.compiler.GoToolchain.CompileResult
 import lang.model.flow.OrderedFlow
 import lang.model.FormosaType
-import _root_.backend.go.GoBackend
 import _root_.backend.go.source.GoSourceTemplateEngine
 import runtime.GoRuntimeLibrary
 
@@ -91,12 +90,8 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
     )
     Files.writeString(context.outputDir.resolve(s"${context.artifactName}_main.go"), mainGo)
 
-    AssetWriter.writeAssets(context)
-    context.assets.values.foreach { asset =>
-      val loader = GoBackend.assetLoaderArtifact(asset)
-      loader.files.foreach { file =>
-        Files.writeString(context.outputDir.resolve(file.path), file.content)
-      }
+    GoSourceTemplateEngine.renderStaticAssets(context.assets.values).foreach { (file, source) =>
+      Files.writeString(context.outputDir.resolve(file), source)
     }
 
     context.generatedDefs.foreach { case (name, generated) =>

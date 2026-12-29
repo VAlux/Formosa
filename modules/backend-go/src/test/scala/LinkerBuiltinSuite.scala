@@ -594,7 +594,6 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |
         |static asset page() -> body: string
         |  @content-type text/html
-        |  @path web
         |
         |  <h1>{{ title() }}</h1>
         |
@@ -607,6 +606,5 @@ class LinkerBuiltinSuite extends munit.FunSuite:
     unwrap(lang.compiler.Builder.build(core)(program))
     val output = base.resolve("build/go")
     assertEquals(runBinary(output), "<h1>Formosa\n</h1>")
-    assert(Files.isRegularFile(output.resolve("web/page.html")))
-    assert(Files.notExists(output.resolve("omitted.html")))
+    assert(Files.notExists(output.resolve("omitted_asset.go")))
     assert(Files.notExists(base.resolve("cas")))

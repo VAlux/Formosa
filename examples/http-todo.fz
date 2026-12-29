@@ -8,7 +8,6 @@
 
 static asset renderTodoShell() -> body: string
   @content-type text/html
-  @path web
 
   <!doctype html>
   <html lang="en">
@@ -52,7 +51,6 @@ static asset renderTodoShell() -> body: string
 
 static asset renderTodoAppEntry() -> body: string
   @content-type text/javascript
-  @path web
 
   const input = document.getElementById("task-input");
   const list = document.getElementById("task-list");

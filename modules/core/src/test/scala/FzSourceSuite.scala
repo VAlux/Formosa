@@ -42,7 +42,7 @@ class FzSourceSuite extends munit.FunSuite:
     val src = "static asset script()\n  @content-type text/javascript\n" +
       content.linesIterator.map("  " + _).mkString("\n")
     val asset = unwrap(Parser.parseProgramDef(src)).staticAssets.head
-    assertEquals(asset.body, StaticAssetContent(AssetContentType.JavaScript, "", content))
+    assertEquals(asset.body, StaticAssetContent(AssetContentType.JavaScript, content))
 
   test("rejects Markdown, stray prose, malformed declarations, directives and indentation"):
     List(
