@@ -7,6 +7,21 @@
 - **Breaking.** Build from source with `formosa build`. Remove `crystallize`, `implement`, `bundle-stdlib`, model settings
   and the block store. Old artifacts are ignored. Recreate impact snapshots with `formosa snapshot` after migrating.
 
+- Build pages from typed templates. `asset card(title: string) -> html` has the template as its body, and `{{ title }}` escapes
+  text for its place in the page. `parse` rejects places where that isn't enough, such as styles and `on*` attributes, at the line
+  of the placeholder. Links with an unsafe scheme become `#`
+- Insert `html` and `list<html>` values, numbers and Booleans into templates
+- Include a static asset in a template or another static asset with `{{ styles() }}`
+- Read static assets in flow tests, and declare `-> html` for those with HTML content
+- Render the [todo list](examples/http-todo.fz) example on the server, with forms instead of a script
+- **Breaking.** `httpSendHtml` takes `html`. Use a template, an HTML static asset with `-> html`, or `trustedHtml(text)`
+- **Breaking.** `@asset` HTML files with inputs return `html` instead of `string`
+- **Breaking.** Remove `{{{ value }}}`. Give the value the type `html`
+- **Breaking.** Write `{{ name() }}` instead of `${name()}` to include a static asset. The old form is plain text now, and `parse`,
+  `test` and `build` warn if it names a known asset
+- **Breaking.** Static assets are part of the binary. Remove `@path`, which is an error now
+- **Breaking.** `html`, `trustedHtml` and `htmlText` are reserved names
+
 - Check the type of every expression in `parse`, and report all mistakes at once with their lines. Before, many appeared only
   when building or testing, at the wrong line or as a Go error
 - Write the type of a local value with `names: list<string> = []` or `var total: long = 0`

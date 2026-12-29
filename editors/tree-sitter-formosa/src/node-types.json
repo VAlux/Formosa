@@ -363,6 +363,33 @@
     }
   },
   {
+    "type": "asset_template",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "asset_reference",
+          "named": true
+        },
+        {
+          "type": "asset_text",
+          "named": true
+        },
+        {
+          "type": "placeholder",
+          "named": true
+        },
+        {
+          "type": "signature",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "assignment",
     "named": true,
     "fields": {},
@@ -2607,6 +2634,36 @@
     }
   },
   {
+    "type": "placeholder",
+    "named": true,
+    "fields": {
+      "property": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "placeholder_start",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "primitive_type",
     "named": true,
     "fields": {}
@@ -2780,6 +2837,10 @@
       "types": [
         {
           "type": "asset_import",
+          "named": true
+        },
+        {
+          "type": "asset_template",
           "named": true
         },
         {
@@ -3333,10 +3394,6 @@
     "named": false
   },
   {
-    "type": "@path",
-    "named": false
-  },
-  {
     "type": "@proof",
     "named": false
   },
@@ -3441,6 +3498,10 @@
     "named": false
   },
   {
+    "type": "html",
+    "named": false
+  },
+  {
     "type": "identifier",
     "named": true
   },
@@ -3458,6 +3519,10 @@
   },
   {
     "type": "int",
+    "named": false
+  },
+  {
+    "type": "json",
     "named": false
   },
   {
@@ -3490,6 +3555,10 @@
   },
   {
     "type": "path",
+    "named": true
+  },
+  {
+    "type": "placeholder_start",
     "named": true
   },
   {
@@ -3554,6 +3623,10 @@
   },
   {
     "type": "}",
+    "named": false
+  },
+  {
+    "type": "}}",
     "named": false
   }
 ]

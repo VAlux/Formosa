@@ -28,6 +28,8 @@ for _, theme in ipairs({ "light", "dark" }) do
   assert(check_buffer("examples/verified-clamp.fz")["@requires:attribute"])
   local assets = check_buffer("examples/flight-control-system/ui.fz")
   assert(assets["appHeader:function.call"] and not assets["status:variable"])
+  local page = check_buffer("examples/http-todo.fz")
+  assert(page["taskRow:function"] and page["html:type.builtin"] and page["title:property"] and page["{{:punctuation.special"])
 end
 
 -- Compare incremental and fresh parses across changes to the indentation stack.

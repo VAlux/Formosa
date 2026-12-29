@@ -3,7 +3,7 @@
 Both integrations recognize `.fz` files, highlight Formosa syntax with the active theme, use two
 spaces per indentation level and support `//` line comments. Highlighting runs locally without the
 Formosa compiler or a language server. Static assets use string highlighting
-with Formosa references highlighted separately. Embedded languages, folding and automatic
+with Formosa references and placeholders highlighted separately. Embedded languages, folding and automatic
 indentation are outside this release.
 
 Run the setup commands from the repository root.
@@ -85,4 +85,4 @@ a final newline.
 For visual checks, switch between light and dark themes in each editor. Check flow signatures and tests
 in `examples/calculator.fz`, comments and operators in `calorie-goal.fz`, mutation in
 `focus-timer/main.fz`, control flow in `console-snake.fz`, contracts in `verified-clamp.fz`, and literal
-text versus references in `flight-control-system/ui.fz`. Temporarily leave a call unfinished and check the next declaration.
+text versus references in `flight-control-system/ui.fz`, and placeholders in `http-todo.fz`. Temporarily leave a call unfinished and check the next declaration.

@@ -14,7 +14,6 @@ flow log(data: Data) -> unit
   print("data")
 static asset page()
   @content-type text/html
-  @path web
   Make a page.
 ---
 
@@ -73,8 +72,6 @@ static asset page()
     (signature
       (identifier)
       (parameters))
-    (asset_metadata
-      (metadata_value))
     (asset_metadata
       (metadata_value))
     (asset_text)))
@@ -252,14 +249,14 @@ Literal content and references
 ==================
 static asset page() -> body: string
   @content-type text/html
-  @path web
 
   <style>
     @media screen { body { color: red } }
   </style>
   <script>const x = `${status}`;</script>
   // not a comment
-  ${appHeader()}<main></main>
+  {{ appHeader() }}<main></main>{{{ a() }}
+  {{ name }} {{ call(1) }} {{}}
   @path literal
 ---
 
@@ -272,9 +269,6 @@ static asset page() -> body: string
       (primitive_type))
     (asset_metadata
       (metadata_value))
-    (asset_metadata
-      (metadata_value))
-    (asset_text)
     (asset_text)
     (asset_text)
     (asset_text)
@@ -284,7 +278,82 @@ static asset page() -> body: string
       (reference_start)
       (identifier))
     (asset_text)
+    (asset_text)
+    (asset_reference
+      (reference_start)
+      (identifier))
+    (asset_text)
+    (asset_text)
+    (asset_text)
+    (asset_text)
+    (asset_text)
+    (asset_text)
     (asset_text)))
+
+==================
+Inline asset templates
+==================
+asset card(task: Task, rows: list<html>) -> html
+  <li class="{{ task.state }}">{{ rows }}</li>
+
+  <script>const a = {b: {}}; f({{json task}}, {{ json }})</script>
+  @content-type is text here
+  <style>{{ styles() }}</style>
+
+flow Main() -> html
+  Main = trustedHtml("")
+---
+
+(source_file
+  (asset_template
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (identifier)))
+        (parameter
+          (identifier)
+          (list_type
+            (primitive_type))))
+      (primitive_type))
+    (asset_text)
+    (placeholder
+      (placeholder_start)
+      (identifier)
+      (identifier))
+    (asset_text)
+    (placeholder
+      (placeholder_start)
+      (identifier))
+    (asset_text)
+    (asset_text)
+    (placeholder
+      (placeholder_start)
+      (identifier))
+    (asset_text)
+    (placeholder
+      (placeholder_start)
+      (identifier))
+    (asset_text)
+    (asset_text)
+    (asset_text)
+    (asset_reference
+      (reference_start)
+      (identifier))
+    (asset_text))
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters)
+      (primitive_type))
+    (assignment
+      (identifier)
+      (call
+        (identifier)
+        (arguments
+          (string))))))
 
 ==================
 Nested multiline literals

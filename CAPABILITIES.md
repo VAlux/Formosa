@@ -30,7 +30,7 @@ Keep contracts and executable tests on pure flows. Isolate I/O in callers.
 ## Source syntax
 
 Use `.fz` for programs and imports. Declarations start in column one with `const`, `enum`, `struct`,
-`builtin`, `flow` or `static asset`. Indent bodies by two spaces per level. Metadata precedes
+`builtin`, `flow`, `asset` or `static asset`. Indent bodies by two spaces per level. Metadata precedes
 the body. Named `test <name>` cases follow the body at the same indentation with assertions one level
 deeper. Standalone `//` comments are allowed outside literal assets. See [README.md](README.md).
 
@@ -57,15 +57,16 @@ The source language currently supports these major concepts:
 - `const` declarations for number, string and Boolean literals, usable in flows, contracts and tests
 - closed `enum` types with named variants, exhaustive matching and finite membership
 - `Struct` declarations for named product types
-- `static asset` declarations with literal bodies and zero-argument loaders
+- `static asset` declarations with literal bodies that become part of the binary
+- `asset` declarations: inline HTML templates with typed inputs, which return `html`
 - `Builtin` declarations for capabilities implemented by backend runtime functions
 - file-backed web assets exposed as deterministic generated callables
 - `Flow` definitions for user-authored executable logic
 - fixed-size homogeneous arrays, and lists of any length
-- typed scalars like `int`, `long`, `float`, `double`, `string`, `bool`, and `unit`
+- typed scalars like `int`, `long`, `float`, `double`, `string`, `bool`, `html` and `unit`
 - imports via top-level `@import`, including bundled `std/...` modules
-- file-backed `@asset` prelude directives for serving real HTML, CSS, and JavaScript from Formosa; parameterized
-  assets support placeholder interpolation
+- file-backed `@asset` prelude directives for serving real HTML, CSS, and JavaScript from Formosa. With inputs, the file
+  is a template
 - struct-local `@derives <format> as <encoder>[, <decoder>]` directives for deterministic codec callables; `json`
   is currently the supported format
 - flow expressions including nested calls, field access, indexing, `if`, `do`, `loop`, arithmetic, comparison and boolean operators, and scalar-literal `match`
@@ -117,6 +118,29 @@ Flows can call flows, and structs can use structs, that are declared later. Cycl
 `NodeInfo` holds the position and type of a source node outside equality and `productIterator`, so neither can change a
 fingerprint. A pass that rebuilds a node must pass on `node.info`. `CheckerGoldenSuite` records example digests and
 `RandomProgramSuite` compiles random programs that follow these rules.
+
+## Templates
+
+`html` is finished markup, and no string becomes `html` by itself. Templates return it, a static asset with
+`@content-type text/html` can declare it, and `trustedHtml(text)` from `std/foundation/html.fz` converts a string without
+escaping. `htmlText(page)` gives the string back, for example in tests. `httpSendHtml` takes `html`. `Main` inputs and JSON can't
+use it.
+
+`asset card(title: string) -> html` has the template as its body. `@asset page.html as page(title: string)` reads it from a
+file. A `.css` or `.js` file returns `string`. Templates only insert values. Loops and conditions belong in flows, which pass
+`html` or `list<html>` to a template.
+
+| Placeholder | Where it works |
+| --- | --- |
+| `{{ title }}` | String, number or `bool` in text or a quoted attribute, escaped. Dotted field paths work |
+| `{{ rows }}` | `html` or `list<html>` in text, inserted as it is |
+| `{{json task}}` | A value as JSON in a script, outside quotes. In text and quoted attributes it's also escaped |
+| `{{ styles() }}` | A static asset, included when the program is built. Works anywhere, also in styles and in other static assets |
+
+`TemplateScanner` follows the HTML and script context of each placeholder. `parse` rejects a value where escaping isn't enough:
+styles, comments, tag names, attributes without quotes, `style`, `srcset`, `srcdoc` and `on*` attributes, and script strings. Errors
+point to the placeholder, in the source or in the template file. A link that a value starts can be relative or use `http`,
+`https` or `mailto`. Any other becomes `#` at run time.
 
 ## Constants
 
@@ -311,11 +335,10 @@ When editing this codebase, preserve these core assumptions unless the task is e
 - `Main` is the entrypoint flow and drives binary output behavior.
 - Flow effects are inferred from callees unless explicitly constrained by `@effects`.
 - Runtime operations declare their effects. Pure primitives expose no effects.
-- Static assets support HTML, CSS and JavaScript. A missing file at runtime is fatal.
-- Static asset bodies may include `${name()}` references to other static assets. The
-  linker resolves each marker against the referenced asset's content before writing the file to disk. Resolution
-  is recursive and rejects unknown names, non-asset targets,
-  and cycles with a link-time diagnostic.
+- Static assets support HTML, CSS and JavaScript. They are part of the binary, which reads no files for them.
+- `{{ name() }}` includes a static asset in another one or in a template. `parse` rejects unknown names and cycles. All other
+  text in a static asset stays as it is, including `${...}` and `{{ name }}`.
+- Templates never insert a string without escaping. `trustedHtml` is the only way around it.
 - Flow tests require pure dependencies. Imported standard library tests run separately in the compiler suite.
 - CLI argument parsing currently supports scalar `Main` inputs, not structs or arrays.
 - `formosa build` compiles directly from the resolved source.

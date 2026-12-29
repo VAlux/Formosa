@@ -94,7 +94,7 @@ class OperatorSuite extends munit.FunSuite:
     assert(rejected("long", "a + b").contains("Expected long, but '+' gives int"))
     assert(rejected("string", "s - s").contains("Operator '-' supports numbers, found string"))
     assert(rejected("bool", "p < Phase.Focus").contains("Operator '<' supports numbers, found Phase"))
-    assert(rejected("bool", "t == t").contains("Operator '==' supports numbers, bool, string and enums, found Timer"))
+    assert(rejected("bool", "t == t").contains("Operator '==' supports numbers, bool, string, html and enums, found Timer"))
     assert(rejected("double", "d % 2").contains("Operator '%' supports int and long, found double"))
     assert(rejected("bool", "a < b < 3").contains("Comparisons cannot be chained"))
 

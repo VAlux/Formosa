@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum Token { NEWLINE, INDENT, DEDENT, TEST, DESCRIPTION, ASSET, REFERENCE, LITERAL_NEWLINE, ASSET_DIRECTIVE, SUITE_NEWLINE, RECOVERY, OPERATOR_BREAK, EXPRESSION_END };
+enum Token { NEWLINE, INDENT, DEDENT, TEST, DESCRIPTION, ASSET, REFERENCE, LITERAL_NEWLINE, ASSET_DIRECTIVE, SUITE_NEWLINE, RECOVERY, OPERATOR_BREAK, EXPRESSION_END, PLACEHOLDER };
 
 // Every level is exactly two spaces. A newline looks ahead to the next
 // nonblank line, then each subsequent scan emits at most one layout token.
@@ -37,6 +37,24 @@ static bool letter(int c) {
     return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
 
+static void spaces(TSLexer *l) {
+    while (l->lookahead == ' ' || l->lookahead == '\t') advance(l);
+}
+
+// Reads what follows two braces. Static assets have references only, so anything else there is text.
+static int placeholder(TSLexer *l, bool template) {
+    spaces(l);
+    if (!letter(l->lookahead)) return -1;
+    while (letter(l->lookahead) || (l->lookahead >= '0' && l->lookahead <= '9')) advance(l);
+    spaces(l);
+    if (l->lookahead != '(') return template ? PLACEHOLDER : -1;
+    advance(l);
+    spaces(l);
+    if (!consume(l, ")")) return -1;
+    spaces(l);
+    return consume(l, "}}") ? REFERENCE : -1;
+}
+
 static bool text(TSLexer *l, const bool *valid) {
     bool asset = valid[ASSET];
     bool consumed = false;
@@ -45,7 +63,7 @@ static bool text(TSLexer *l, const bool *valid) {
             if (!asset) return false;
             l->mark_end(l);
             advance(l);
-            if (valid[ASSET_DIRECTIVE] && consume(l, l->lookahead == 'p' ? "path " : "content-type ")) {
+            if (valid[ASSET_DIRECTIVE] && consume(l, "content-type ")) {
                 l->result_symbol = ASSET_DIRECTIVE;
                 return true;
             }
@@ -64,26 +82,32 @@ static bool text(TSLexer *l, const bool *valid) {
         }
     }
     if (!asset && !valid[DESCRIPTION]) return false;
-    if (asset && !consumed && l->lookahead == '$') {
+    l->result_symbol = asset ? ASSET : DESCRIPTION;
+    if (asset && !consumed && l->lookahead == '{') {
         advance(l);
-        if (consume(l, "{")) {
+        l->mark_end(l);
+        if (l->lookahead == '{') {
+            advance(l);
+            // The last two of several braces can start a reference.
+            if (l->lookahead == '{') return true;
             l->mark_end(l);
-            if (letter(l->lookahead)) {
-                while (letter(l->lookahead) || (l->lookahead >= '0' && l->lookahead <= '9')) advance(l);
-                if (consume(l, "()}")) {
-                    l->result_symbol = REFERENCE;
-                    return true;
-                }
-            }
+            int symbol = placeholder(l, valid[PLACEHOLDER]);
+            if (symbol >= 0) l->result_symbol = symbol;
+            return true;
         }
         consumed = true;
     }
-    while (!eol(l) && (!asset || l->lookahead != '$')) {
-        advance(l);
+    while (!eol(l)) {
+        if (asset && l->lookahead == '{') {
+            l->mark_end(l);
+            advance(l);
+            if (l->lookahead == '{') return true;
+        } else {
+            advance(l);
+        }
         consumed = true;
     }
     l->mark_end(l);
-    l->result_symbol = asset ? ASSET : DESCRIPTION;
     return consumed;
 }
 
@@ -121,19 +145,19 @@ bool tree_sitter_formosa_external_scanner_scan(void *p, TSLexer *l, const bool *
     while (l->lookahead == ' ' || l->lookahead == '\t') l->advance(l, true);
     if (!eol(l) || s->ended) return false;
     bool literal = valid[LITERAL_NEWLINE] && !valid[RECOVERY];
-    unsigned spaces;
+    unsigned indent;
     do {
         if (l->lookahead == '\r') advance(l);
         if (l->lookahead == '\n') advance(l);
-        spaces = 0;
+        indent = 0;
         while (l->lookahead == ' ') {
-            if (literal && spaces == 2) break;
+            if (literal && indent == 2) break;
             advance(l);
-            spaces++;
+            indent++;
         }
     } while (!l->eof(l) && eol(l));
     if (!l->eof(l) &&
-        (spaces % 2 || spaces > 2 * (s->depth + 1) || (!literal && l->lookahead == '\t')))
+        (indent % 2 || indent > 2 * (s->depth + 1) || (!literal && l->lookahead == '\t')))
         return false;
     if (valid[EXPRESSION_END] && !valid[RECOVERY] && !literal && !l->eof(l)) {
         l->mark_end(l);
@@ -143,10 +167,10 @@ bool tree_sitter_formosa_external_scanner_scan(void *p, TSLexer *l, const bool *
         }
     }
     // An unfinished RHS must not consume the next declaration as a continuation.
-    bool suite = valid[SUITE_NEWLINE] && !valid[RECOVERY] && !l->eof(l) && spaces > 2 * s->depth;
+    bool suite = valid[SUITE_NEWLINE] && !valid[RECOVERY] && !l->eof(l) && indent > 2 * s->depth;
     if (!suite && !literal && !valid[NEWLINE]) return false;
     s->ended = l->eof(l);
-    s->target = s->ended ? 0 : (spaces + 1) / 2;
+    s->target = s->ended ? 0 : (indent + 1) / 2;
     l->result_symbol = literal ? LITERAL_NEWLINE : suite ? SUITE_NEWLINE : NEWLINE;
     return true;
 }

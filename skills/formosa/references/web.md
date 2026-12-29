@@ -39,7 +39,7 @@ Methods, request targets, header names, content types and bodies are strings.
 | `httpMethod(conn)`, `httpPath(conn)` | Read method and request URI, including any query string | http.read |
 | `httpHeader(conn, name)`, `httpBody(conn)` | Read a header or body, possibly empty | http.read |
 | `httpSend(conn, status, contentType, body)` | Send one response, return unit | http.write |
-| `httpSendText`, `httpSendHtml`, `httpSendJson` | Take `(conn, status, body)`, choose a content type, return unit | http.write |
+| `httpSendText`, `httpSendHtml`, `httpSendJson` | Take `(conn, status, body)`, choose a content type, return unit. `httpSendHtml` needs `html`, the others `string` | http.write |
 | `httpClose(handle)` | Close a connection or listener, return unit | http.close |
 
 Separate routing from I/O. This example stops accepting on error and closes each valid handle.
@@ -74,35 +74,55 @@ flow Main(port: int) -> unit
     httpClose(server)
 ```
 
-## Choose how to supply a page
+## Build a page
 
-**File in the project.** Use the prelude directive `@asset public/index.html as indexPage` before declarations.
-Call `indexPage()` to get the embedded string. The file must exist relative to the declaring source when
-parsing. To enable template substitution, use `@asset public/index.html as indexPage(title: string)` and
-call `indexPage("Inventory")`. The template can use `{{title}}` for HTML-escaped strings, `{{{title}}}` for
-trusted raw strings and `{{json item}}` for a declared JSON-compatible input. Dotted field paths work.
-Choose escaping appropriate to the output context. These placeholders do not support array indexing.
-
-**Literal content beside the binary.** Use `static asset` with a zero-argument loader and `@content-type text/html`, `text/css` or
-`text/javascript`. The optional `@path` is a relative directory without `..` segments. Deploy the written
-files with the binary. A missing file is fatal at runtime. Return the loader's string through an HTTP route.
+A template returns `html`, which `httpSendHtml` sends. Keep loops and conditions in flows, and pass `html` or `list<html>` in.
 
 ```fz
+@import std/foundation.fz
+
+struct Item
+  name: string
+  link: string
+
 static asset styles()
   @content-type text/css
-  @path ui
   body { font-family: system-ui }
 
-static asset page()
-  @content-type text/html
-  @path ui
-  <!doctype html>
-  <style>${styles()}</style>
-  <h1>Inventory</h1>
+asset row(item: Item) -> html
+  <li><a href="{{ item.link }}">{{ item.name }}</a></li>
 
-flow Main() -> html: string
-  html = page()
+asset page(count: int, rows: list<html>) -> html
+  <!doctype html>
+  <style>{{ styles() }}</style>
+  <h1>{{ count }} items</h1>
+  <ul>{{ rows }}</ul>
+
+flow inventory(items: list<Item>) -> body: html
+  body = page(items.length, items.map(i => row(i)))
+
+  test escapes names
+    text = htmlText(inventory([{name: "<b>", link: "/b"}]))
+    expect stringContains(text, "<a href=\"/b\">&lt;b&gt;</a>")
+
+flow Main() -> out: html
+  out = inventory([{name: "Lamp", link: "/lamp"}])
 ```
 
-This produces `ui/styles.css` and `ui/page.html`. In literal text, `${styles()}` inlines another asset at
-link time. References must target static assets and cannot form cycles.
+- `{{ title }}` escapes a string, number or `bool` in text and quoted attributes. `html` and `list<html>` work only in text.
+- `{{json item}}` puts a value into a script. Write it without quotes: `const item = {{json item}};`.
+- `{{ styles() }}` includes a static asset. It works everywhere, also in styles and in other static assets.
+- `parse` rejects values in styles, comments, tag names, attributes without quotes, and `style`, `srcset`, `srcdoc` and `on*`
+  attributes. Use a class or a `data-` attribute instead.
+- A value that starts a link can be relative or use `http`, `https` or `mailto`. Any other link becomes `#`.
+- `trustedHtml(text)` turns a string into `html` without escaping. Never use it for text from a user.
+- `htmlText(page)` gives the markup as a string, for example in tests.
+
+**Template in a file.** Use the prelude directive `@asset public/index.html as indexPage(title: string)` before declarations. The path is
+relative to the source file. Placeholders are the same. HTML files return `html`, and `.css` and `.js` files return `string`.
+Without parentheses, as in `@asset public/app.js as appScript`, the file is a plain `string` and braces stay as they are.
+
+**Literal content.** Use `static asset` without inputs and with `@content-type text/html`, `text/css` or `text/javascript`. It
+returns `string`, or `html` if you declare `-> html` for HTML content. Except for `{{ name() }}`, all text stays as it is.
+
+All assets are part of the binary. There are no files to deploy with it.

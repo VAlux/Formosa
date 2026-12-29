@@ -13,14 +13,14 @@ module.exports = grammar({
     $.asset_text, $.reference_start, $._literal_newline, $._asset_directive, $._suite_newline, $._recovery,
     // A line that starts with an operator continues the expression above it. The second token is never produced.
     // It tells the scanner that an expression ends here.
-    $._operator_break, $._expression_end,
+    $._operator_break, $._expression_end, $.placeholder_start,
   ],
   // `(a)` is a value in brackets, and `(a) => a` starts a function.
   conflicts: $ => [[$._expression, $.lambda_parameter]],
   rules: {
     source_file: $ => repeat(choice(
       $._newline, $._comment_line, $.import_statement, $.asset_import,
-      $.constant_declaration, $.enum_declaration, $.struct_declaration, $.builtin_declaration, $.flow_declaration, $.static_asset,
+      $.constant_declaration, $.enum_declaration, $.struct_declaration, $.builtin_declaration, $.flow_declaration, $.static_asset, $.asset_template,
     )),
     comment: _ => /\/\/[^\r\n]*/,
     _comment_line: $ => line($, $.comment),
@@ -41,7 +41,7 @@ module.exports = grammar({
     parameters: $ => seq('(', list($.parameter), ')'),
     parameter: $ => seq($.identifier, ':', $._type),
     _type: $ => choice($.primitive_type, $.named_type, $.array_type, $.list_type),
-    primitive_type: _ => choice('int', 'long', 'float', 'double', 'bytes', 'bool', 'string', 'unit'),
+    primitive_type: _ => choice('int', 'long', 'float', 'double', 'bytes', 'bool', 'string', 'html', 'unit'),
     named_type: $ => $.identifier,
     array_type: $ => seq('[', $._type, ':', $.number, ']'),
     // One token with the bracket, because `list` is also an ordinary name.
@@ -54,10 +54,16 @@ module.exports = grammar({
     static_asset: $ => seq('static', 'asset', $.signature, $._literal_newline,
       seq($._indent, repeat(seq($._asset_directive, $.asset_metadata, $._literal_newline)),
         repeat1(seq(repeat1(choice($.asset_text, $.asset_reference)), $._literal_newline)), $._dedent)),
-    asset_reference: $ => seq($.reference_start, $.identifier, '(', ')', '}'),
+    asset_reference: $ => seq($.reference_start, $.identifier, '(', ')', '}}'),
+    asset_template: $ => seq('asset', $.signature, $._literal_newline,
+      seq($._indent, repeat1(seq(repeat1(choice($.asset_text, $.asset_reference, $.placeholder)), $._literal_newline)), $._dedent)),
+    // An input can have the name json too.
+    placeholder: $ => seq($.placeholder_start,
+      choice(seq(optional('json'), $.identifier), alias('json', $.identifier)),
+      repeat(seq('.', field('property', $.identifier))), '}}'),
     description: $ => line($, $.description_text),
     metadata: $ => line($, seq('@effects', $.metadata_value)),
-    asset_metadata: $ => seq(choice('@path', '@content-type'), $.metadata_value),
+    asset_metadata: $ => seq('@content-type', $.metadata_value),
     metadata_value: _ => /[^ \t\r\n][^\r\n]*/,
     contract: $ => line($, seq(choice('@requires', '@ensures', '@invariant', '@decreases', '@proof'), $._expression)),
     test_section: $ => seq($.test_keyword, $.test_name, $._newline, suite($, $._statement)),

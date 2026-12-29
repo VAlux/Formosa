@@ -20,10 +20,20 @@ flow read(input: Data) -> int
 //             ^ property
 
 static asset page()
-  ${status} ${appHeader()}
+  ${appHeader()} {{ appHeader() }}
 //^ string
-//          ^ punctuation.special
-//            ^ function.call
+//               ^ punctuation.special
+//                  ^ function.call
+
+asset card(title: string) -> html
+  <b>{{ title }}</b> {{json task.title}} {{ styles() }}
+//^ string
+//   ^ punctuation.special
+//      ^ variable
+//                     ^ keyword
+//                          ^ variable
+//                               ^ property
+//                                          ^ function.call
 
 flow data() -> out: Data
   out = {

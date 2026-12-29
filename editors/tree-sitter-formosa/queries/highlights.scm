@@ -3,7 +3,7 @@
  "var" "while" "for" "if" "then" "else" "match" "case" "default" "loop"
  "do" "yield" "recur" "with" "expect" (test_keyword)] @keyword
 
-["@import" "@asset" "@derives" "@effects" "@content-type" "@path"
+["@import" "@asset" "@derives" "@effects" "@content-type"
  "@requires" "@ensures" "@invariant" "@decreases" "@proof"] @attribute
 
 (signature name: (identifier) @function)
@@ -30,7 +30,10 @@
 [(description_text) (asset_text) (string) (format_string) (path) (metadata_value)] @string
 (field_value . (string) @property)
 (format_value ["{" "}"] @punctuation.special)
-(asset_reference [(reference_start) "}"] @punctuation.special)
+(asset_reference [(reference_start) "}}"] @punctuation.special)
+(placeholder [(placeholder_start) "}}"] @punctuation.special)
+(placeholder "json" @keyword)
+(placeholder property: (identifier) @property)
 (number) @number
 (boolean) @boolean
 "unit" @constant.builtin

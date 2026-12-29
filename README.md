@@ -323,7 +323,7 @@ exit with status 1. An edit that needs review can still exit successfully.
 ## Inspect guarantees and enforce them in CI
 
 Run `formosa report` to see which guarantees hold for the program reachable from `Main`.
-The inventory includes compiler-generated callables and references inside static assets.
+The inventory includes compiler-generated callables and references between assets.
 It excludes unused declarations and calls made only by tests. For a library without `Main`, use
 [`formosa verify`](#verify-a-flow).
 
@@ -400,11 +400,12 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | Read input or print text | Import terminal functions | [Focus timer](examples/focus-timer/main.fz) |
 | Describe a side effect | `flow` with inferred or declared `@effects` | [Console snake](examples/console-snake.fz) |
 | Split a program into files | `@import` with a relative path | [Grade calculator](examples/grades.fz) |
+| Build pages from values | `asset` templates, which escape text and return `html` | [Todo list](examples/http-todo.fz) |
 | Serve HTML, CSS and JavaScript | `@asset` for files or `static asset` for literal text | [Flight control UI](examples/flight-control-system/ui.fz) |
 
 **Comments.** Use standalone `//` lines in code. Inside a literal asset, those lines become part of the content.
 
-**Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers, `list<int>` for a list of any length and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
+**Types.** Use `int`, `long`, `float`, `double`, `bool` and `string` for scalar values. Use `bytes` for binary data, `[int: 4]` for an array of four integers, `list<int>` for a list of any length, `html` for finished markup and `unit` for no return value. Pass scalar arguments to `Main` in declaration order.
 
 Formosa works out the type of a local value. Write it yourself where the value alone doesn't show it, such as an empty list or a struct whose fields fit several structs.
 
