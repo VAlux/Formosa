@@ -27,7 +27,7 @@ class ParserSuite extends munit.FunSuite:
         |struct PageModel
         |  title: string
         |
-        |flow Main() -> body: string
+        |flow Main() -> body: html
         |  body = renderIndex({"title": "Hello"})
         |""".stripMargin
     )
@@ -40,7 +40,7 @@ class ParserSuite extends munit.FunSuite:
   test("reports parameterized asset placeholder type errors"):
     val dir = Files.createTempDirectory("formosa-web-template-error-")
     Files.createDirectories(dir.resolve("web"))
-    Files.writeString(dir.resolve("web/index.html"), "<h1>{{ model.count }}</h1>\n")
+    Files.writeString(dir.resolve("web/index.html"), "<h1>\n  {{ model }}</h1>\n")
     val main = dir.resolve("main.fz")
     Files.writeString(
       main,
@@ -57,7 +57,9 @@ class ParserSuite extends munit.FunSuite:
     val report = expectFailure(Parser.parseProgramDef(main))
     assertEquals(report.diagnostics.head.domain, DiagnosticDomain.parsing)
     assert(report.diagnostics.head.message.contains("must be string"), render(report))
-    assertEquals(report.diagnostics.head.source.map(_.line), Some(1))
+    val source = report.diagnostics.head.source
+    assertEquals(source.map(s => s.path.split('/').last -> s.line), Some("index.html" -> 2))
+    assertEquals(source.flatMap(_.column), Some(3))
 
   test("rejects free-text callables with a migration diagnostic"):
     for declaration <- List("block value() -> int", "effect print()") do

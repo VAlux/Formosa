@@ -6,31 +6,12 @@ import _root_.lang.model.GeneratedCallableDef.*
 import _root_.lang.model.flow.Flow.StructDef
 import _root_.lang.model.flow.OrderedFlow
 import _root_.lang.model.*
-import lang.source.SourceTemplateEngine
-import lang.source.SourceTemplateEngine.TemplateToken
+import lang.source.{SourceTemplateEngine, TemplatePart}
 
-import java.nio.charset.StandardCharsets
 import scala.annotation.targetName
 import scala.collection.mutable
 
 object GoSourceTemplateEngine:
-  def validateAsset(asset: Asset, structs: List[StructDef]): List[String] =
-    SourceTemplateEngine.parseTemplateTokens(asset.content) match
-      case Left(message) => List(message)
-      case Right(tokens) =>
-        val structMap = structs.map(struct => struct.name -> struct).toMap
-        tokens.flatMap {
-          case TemplateToken.Literal(_)    => Nil
-          case TemplateToken.Escaped(path) => SourceTemplateEngine.validateAsset(asset, structMap, path)
-          case TemplateToken.Raw(path)     => SourceTemplateEngine.validateAsset(asset, structMap, path)
-          case TemplateToken.Json(path) =>
-            SourceTemplateEngine.validatePath(path, asset.inputs, structMap)
-              .flatMap(tpe => SourceTemplateEngine.validateJsonType(tpe, structMap))
-              .left
-              .toOption
-              .toList
-        }
-
   def renderGeneratedCallable(
       generated: GeneratedCallableDef,
       structs: List[StructDef]
@@ -72,7 +53,7 @@ object GoSourceTemplateEngine:
 
   private def renderAsset(asset: Asset): String =
     val params = renderGeneratedParams(asset.inputs)
-    val literal = goStringLiteral(asset.content)
+    val literal = quoteGoString(asset.content)
     renderGoFile(
       Nil,
       ResourceLoader.renderTemplate(
@@ -82,48 +63,69 @@ object GoSourceTemplateEngine:
     )
 
   private def renderTemplatedAsset(asset: Asset, structs: List[StructDef]): String =
-    val tokens = SourceTemplateEngine.parseTemplateTokens(asset.content).fold(message => sys.error(message), identity)
+    val parts = SourceTemplateEngine.compile(asset, structs) match
+      case Right(parts)   => parts
+      case Left(problems) => sys.error(problems.head.message)
+    val structMap = structs.map(s => s.name -> s).toMap
     val imports = mutable.LinkedHashSet("strings")
-    val bodyLines = mutable.ListBuffer.empty[String]
-    tokens.foreach {
-      case TemplateToken.Literal(value) =>
-        if value.nonEmpty then bodyLines += s"__fm_sb.WriteString(${goStringLiteral(value)})"
-      case TemplateToken.Escaped(path) =>
-        imports += "html"
-        bodyLines += s"__fm_sb.WriteString(html.EscapeString(${renderPath(path)}))"
-      case TemplateToken.Raw(path) =>
-        bodyLines += s"__fm_sb.WriteString(${renderPath(path)})"
-      case TemplateToken.Json(path) =>
+    val helpers = mutable.LinkedHashSet.empty[String]
+    def escaped(source: String): String =
+      imports += "html"
+      s"html.EscapeString($source)"
+    def write(source: String): String = s"__fm_sb.WriteString($source)"
+    val lines = parts.map {
+      case TemplatePart.Text(value)                       => write(quoteGoString(value))
+      case TemplatePart.Escaped(path, FormosaType.String) => write(escaped(renderPath(path)))
+      case TemplatePart.Escaped(path, tpe) =>
+        imports += "strconv"
+        write(textOf(renderPath(path), tpe))
+      case TemplatePart.Link(path) =>
+        helpers += LinkHelper
+        write(escaped(s"__fm_link(${renderPath(path)})"))
+      case TemplatePart.Markup(path, false) => write(renderPath(path))
+      case TemplatePart.Markup(path, true) =>
+        s"for _, __fm_item := range ${renderPath(path)} { ${write("__fm_item")} }"
+      case TemplatePart.Json(path, tpe, inHtml) =>
         imports += "encoding/json"
-        val varName = "__fm_json_" + path.mkString("_")
-        val structMap = structs.map(s => s.name -> s).toMap
-        val tpe = SourceTemplateEngine.validatePath(path, asset.inputs, structMap).fold(sys.error, identity)
-        bodyLines += s"$varName, _ := json.Marshal(${copyLists(renderPath(path), tpe, structMap)})"
-        bodyLines += s"__fm_sb.Write($varName)"
+        helpers += JsonHelper
+        val json = s"__fm_json(${copyLists(renderPath(path), tpe, structMap)})"
+        write(if inHtml then escaped(json) else json)
     }
     val params = renderGeneratedParams(asset.inputs)
     renderGoFile(
       imports,
       ResourceLoader.renderTemplate(
         "generated_templated_asset.go.tmpl",
-        Map("name" -> sanitizeName(asset.name), "params" -> params, "body" -> bodyLines.mkString("\n  "))
+        Map("name" -> sanitizeName(asset.name), "params" -> params, "body" -> (helpers.toList ++ lines).mkString("\n  "))
       )
     )
+
+  /** Keeps relative links and known schemes. Anything else, such as `javascript:`, becomes `#`. */
+  private val LinkHelper =
+    """__fm_link := func(value string) string {
+      |    link := strings.TrimSpace(value)
+      |    if i := strings.IndexAny(link, ":/?#"); i >= 0 && link[i] == ':' {
+      |      switch strings.ToLower(link[:i]) {
+      |      case "http", "https", "mailto":
+      |      default:
+      |        return "#"
+      |      }
+      |    }
+      |    return link
+      |  }""".stripMargin
+
+  /** `json.Marshal` also escapes `<`, `>` and `&`, so the result can't close a script element. */
+  private val JsonHelper =
+    """__fm_json := func(value any) string {
+      |    data, _ := json.Marshal(value)
+      |    return string(data)
+      |  }""".stripMargin
 
   private def renderGeneratedParams(inputs: List[Port]): String =
     inputs.map(port => s"in_${sanitizeName(port.name)} ${mapType(port.tpe)}").mkString(", ")
 
   private def renderPath(path: List[String]): String =
     path.tail.foldLeft(s"in_${sanitizeName(path.head)}")((expr, field) => s"$expr.${fieldName(field)}")
-
-  private def goStringLiteral(value: String): String =
-    val bytes = value.getBytes(StandardCharsets.UTF_8)
-    if bytes.length <= 3000 then quoteGoString(value)
-    else
-      bytes
-        .grouped(3000)
-        .map(chunk => quoteGoString(new String(chunk, StandardCharsets.UTF_8)))
-        .mkString("", " +\n    ", "")
 
   def renderTypeDefinitions(structs: List[StructDef], extraTypes: Iterable[FormosaType] = Nil): String =
     def domains(tpe: FormosaType): List[FormosaType.Finite] = tpe match

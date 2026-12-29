@@ -162,7 +162,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |  title: string
         |  count: int
         |
-        |flow Main() -> body: string
+        |flow Main() -> body: html
         |  model = {"title": "A & B", "count": 7}
         |  body = renderIndex(model)
         |""".stripMargin
@@ -391,7 +391,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |  contentType = httpHeader(conn, "content-type")
         |  httpSendText(conn, 200, body)
         |  httpSendJson(conn, 200, contentType)
-        |  httpSendHtml(conn, 200, "<p>ok</p>")
+        |  httpSendHtml(conn, 200, trustedHtml("<p>ok</p>"))
         |""".stripMargin
     )
 

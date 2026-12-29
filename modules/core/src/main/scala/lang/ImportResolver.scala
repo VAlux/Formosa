@@ -2,7 +2,7 @@ package lang
 
 import lang.parser.{Parser, RawProgramDef}
 
-import java.nio.file.Path
+import java.nio.file.{Path, Paths}
 import scala.collection.mutable.ListBuffer
 import scala.util.control.NonFatal
 
@@ -191,7 +191,13 @@ object ImportResolver:
     )
     for
       assets <- Result.sequence(assetResults)
-    yield raw.copy(assets = assets)
+    yield
+      val files = raw.assets.flatMap { asset =>
+        raw.sources.generatedCallables.get(asset.name).map { directive =>
+          asset.name -> SourceRef(Paths.get(directive.path).resolveSibling(asset.path).normalize().toString, 1)
+        }
+      }
+      raw.copy(assets = assets, sources = raw.sources.copy(contents = raw.sources.contents ++ files))
 
   private def readGeneratedFile(source: ImportSource, rawPath: String, sourceRef: Option[SourceRef]): Result[String] =
     try

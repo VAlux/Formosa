@@ -46,3 +46,63 @@ class WebTemplateSuite extends munit.FunSuite:
         |"""
     check(source)
     assertEquals(run(source)("<p>"), "<p>")
+
+  test("templates escape each value for its place"):
+    val template =
+      """<a href="{{ link }}" title="{{ card.title }}">{{ card.title }}</a>
+        |<b data-card="{{json card}}">{{ card.count }} {{ card.price }} {{ card.open }}</b>
+        |<ul>{{ rows }}</ul>
+        |<script>a = {{json card}}; b = {{json card}}</script>""".stripMargin
+    val source =
+      """@import std/foundation.fz
+        |@asset card.html as card(card: Card, link: string, rows: list<html>)
+        |
+        |struct Card
+        |  title: string
+        |  count: int
+        |  price: double
+        |  open: bool
+        |
+        |flow Main(title: string, link: string) -> out: html
+        |  out = card({title: title, count: 3, price: 1.5, open: true}, link, [trustedHtml("<li>"), trustedHtml("<hr>")])
+        |"""
+    val title = "<script>alert('1')</script>"
+    val escaped = "&lt;script&gt;alert(&#39;1&#39;)&lt;/script&gt;"
+    val json = """{"title":"\u003cscript\u003ealert('1')\u003c/script\u003e","count":3,"price":1.5,"open":true}"""
+    val attribute = json.replace("\"", "&#34;").replace("'", "&#39;")
+    assertEquals(
+      run(source, "card.html" -> template)(title, "javascript:alert(1)"),
+      s"""<a href="#" title="$escaped">$escaped</a>
+         |<b data-card="$attribute">3 1.5 true</b>
+         |<ul><li><hr></ul>
+         |<script>a = $json; b = $json</script>""".stripMargin
+    )
+
+  test("links keep only known schemes"):
+    val cases = List(
+      "/a?b=1&c=2" -> "/a?b=1&amp;c=2",
+      "https://example.com/a:b" -> "https://example.com/a:b",
+      "MAILTO:a@example.com" -> "MAILTO:a@example.com",
+      "page#a:b" -> "page#a:b",
+      " JavaScript:alert(1)" -> "#",
+      "java\\tscript:alert(1)" -> "#",
+      ":alert(1)" -> "#",
+      "data:text/html,a" -> "#"
+    )
+    val expects = cases.map((in, out) => s"""    expect htmlText(link("$in")) == "<a href='$out'>"""").mkString("\n")
+    check(
+      s"""@import std/foundation.fz
+         |@asset link.html as template(to: string)
+         |
+         |flow link(to: string) -> out: html
+         |  out = template(to)
+         |
+         |  test schemes
+         |$expects
+         |""",
+      "link.html" -> "<a href='{{ to }}'>"
+    )
+
+  test("long assets keep characters outside ASCII"):
+    val content = "ab" + "€😀" * 2000
+    assertEquals(run("@asset a.txt as text\n\nflow Main() -> out: string\n  out = text()", "a.txt" -> content)(), content)

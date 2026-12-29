@@ -4,7 +4,7 @@ import lang.*
 import lang.model.*
 import lang.model.flow.{Flow, OrderedFlow}
 import lang.model.flow.Flow.{CallableTest, StructDef}
-import lang.source.SourceTemplateEngine
+import lang.source.{SourceTemplateEngine, TemplateProblem}
 import lang.types.{Signature, TypeChecker, TypeTable}
 import lang.verification.{ContractTypeChecker, FlowContracts}
 
@@ -293,9 +293,12 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
   ): Unit =
     generatedCallables.foreach {
       case asset: GeneratedCallableDef.Asset if asset.templated =>
-        SourceTemplateEngine.validateAsset(asset, allStructs).foreach { message =>
-          add(message, generatedSource(asset.name))
-        }
+        for
+          problems <- SourceTemplateEngine.compile(asset, allStructs).left
+          TemplateProblem(message, offset) <- problems
+        do
+          val source = sources.inContent(asset.name, asset.content, offset).orElse(generatedSource(asset.name))
+          add(s"Asset '${asset.name}': $message", source)
       case _ => ()
     }
 

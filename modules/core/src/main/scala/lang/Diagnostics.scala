@@ -81,8 +81,23 @@ final case class ProgramSources(
     generatedCallables: Map[String, SourceRef] = Map.empty,
     flows: Map[String, SourceRef] = Map.empty,
     tests: Map[(String, String), SourceRef] = Map.empty,
-    enums: Map[String, SourceRef] = Map.empty
+    enums: Map[String, SourceRef] = Map.empty,
+    contents: Map[String, SourceRef] = Map.empty
 ):
+  /** Position in the literal content of an asset. `contents` has the first line, and its column when it's indented. */
+  def inContent(name: String, content: String, offset: Int): Option[SourceRef] =
+    contents.get(name).map { first =>
+      val before = content.take(offset)
+      val line = before.count(_ == '\n')
+      val indent = first.column.getOrElse(1) - 1
+      SourceRef(
+        first.path,
+        first.line + line,
+        Some(indent + before.length - before.lastIndexOf('\n')),
+        content.linesIterator.drop(line).nextOption().map(" " * indent + _)
+      )
+    }
+
   def ++(other: ProgramSources): ProgramSources =
     ProgramSources(
       structs = structs ++ other.structs,
@@ -91,7 +106,8 @@ final case class ProgramSources(
       generatedCallables = generatedCallables ++ other.generatedCallables,
       flows = flows ++ other.flows,
       tests = tests ++ other.tests,
-      enums = enums ++ other.enums
+      enums = enums ++ other.enums,
+      contents = contents ++ other.contents
     )
 
   def callable(ownerKind: String, ownerName: String): Option[SourceRef] =

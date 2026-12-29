@@ -1,7 +1,7 @@
 package lang.compiler
 
 import lang.*
-import _root_.backend.go.FormosaGoTypeMapping.{copyLists, fieldName, literalToGo, literalType, mapType, quoteGoString, sanitizeName, sanitizeTypeName}
+import _root_.backend.go.FormosaGoTypeMapping.{copyLists, fieldName, literalToGo, literalType, mapType, quoteGoString, sanitizeName, sanitizeTypeName, textOf}
 import lang.model.*
 import lang.model.flow.Flow.{OrderedBinding, OrderedLoopBinding, OrderedRegion, StructDef}
 import lang.model.flow.{FlowLiteral, FlowOperator, OrderedFlow}
@@ -212,17 +212,7 @@ object FlowGoSourceGenerator:
         s"$goType($l ${op.token} $r)"
       case _ => s"($l ${op.token} $r)"
 
-  /** Decimals never use an exponent and have the fewest digits that read back as the same value. */
-  private def renderText(arg: OrderedAtom, env: Env): String =
-    val value = renderAtom(arg, None, env)
-    typeOf(arg, env) match
-      case FormosaType.String  => value
-      case FormosaType.Bool    => s"strconv.FormatBool($value)"
-      case FormosaType.Int32   => s"strconv.FormatInt(int64($value), 10)"
-      case FormosaType.Int64   => s"strconv.FormatInt($value, 10)"
-      case FormosaType.Float32 => s"strconv.FormatFloat(float64($value), 'f', -1, 32)"
-      case FormosaType.Float64 => s"strconv.FormatFloat($value, 'f', -1, 64)"
-      case other               => internal(s"'${other.render}' has no text form")
+  private def renderText(arg: OrderedAtom, env: Env): String = textOf(renderAtom(arg, None, env), typeOf(arg, env))
 
   private def renderAtom(atom: OrderedAtom, expectedType: Option[FormosaType], env: Env): String =
     val actualType = typeOf(atom, env)

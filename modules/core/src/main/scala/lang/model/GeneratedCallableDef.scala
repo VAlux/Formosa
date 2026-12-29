@@ -1,5 +1,7 @@
 package lang.model
 
+import lang.source.SourceTemplateEngine
+
 /** Deterministic compiler-generated callable exposed to Formosa flows.
   */
 sealed trait GeneratedCallableDef derives CanEqual:
@@ -17,7 +19,9 @@ object GeneratedCallableDef:
       inputs: List[Port] = Nil,
       templated: Boolean = false
   ) extends GeneratedCallableDef:
-    override val output: Port = Port("body", FormosaType.String)
+    /** A template escapes its values, so its result is safe markup. Style and script files stay text. */
+    override val output: Port =
+      Port("body", if templated && SourceTemplateEngine.isHtml(path) then FormosaType.Html else FormosaType.String)
 
   final case class DerivedEncoder(
       name: String,

@@ -227,6 +227,16 @@ object FormosaGoTypeMapping:
           throw new IllegalArgumentException(s"Received JSON array for non-array type '$other'")
     case other => throw new IllegalArgumentException(s"Unsupported example value: $other")
 
+  /** Text of a scalar. Decimals never use an exponent and have the fewest digits that read back as the same value. */
+  def textOf(value: String, tpe: FormosaType): String = tpe match
+    case FormosaType.String  => value
+    case FormosaType.Bool    => s"strconv.FormatBool($value)"
+    case FormosaType.Int32   => s"strconv.FormatInt(int64($value), 10)"
+    case FormosaType.Int64   => s"strconv.FormatInt($value, 10)"
+    case FormosaType.Float32 => s"strconv.FormatFloat(float64($value), 'f', -1, 32)"
+    case FormosaType.Float64 => s"strconv.FormatFloat($value, 'f', -1, 64)"
+    case other               => sys.error(s"Internal error in Go generation: '${other.render}' has no text form")
+
   def parseArgument(tpe: FormosaType, idx: Int): String = tpe match
     case FormosaType.Int32   => s"formosaParseInt32Arg($idx)"
     case FormosaType.Int64   => s"formosaParseInt64Arg($idx)"
@@ -246,6 +256,8 @@ object FormosaGoTypeMapping:
       case '\t' => "\\t"
       case '\b' => "\\b"
       case '\f' => "\\f"
+      // Go accepts a byte order mark only at the start of a file.
+      case '\uFEFF' => "\\ufeff"
       case c if c < ' ' => f"\\x${c.toInt}%02x"
       case c => c.toString
     }
