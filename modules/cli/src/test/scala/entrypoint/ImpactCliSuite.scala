@@ -141,7 +141,7 @@ class ImpactCliSuite extends munit.FunSuite:
       edit(root.resolve("ui.fz"), "Operations Desk", "Dispatch Desk")
       val r = impact(root, main)
       assertEquals(names(r, "changes"), Set("appHeader"))
-      assertEquals(names(r, "review"), Set("renderIndexBody", "responseBody", "responseForRequest", "Main"))
+      assertEquals(names(r, "review"), Set("renderIndexBody", "appPage", "responseBody", "responseForRequest", "Main"))
       assert(r("relink").bool && r("verification").isNull)
       assert(r("tests").arr.isEmpty && r("proofs").arr.isEmpty)
       assertEquals(impact(root, main).render(), r.render())
