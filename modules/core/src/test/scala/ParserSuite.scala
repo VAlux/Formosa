@@ -72,11 +72,6 @@ class ParserSuite extends munit.FunSuite:
     val source = "static asset page()\n  @content-type text/html\n  @effects terminal.write\n  <p>Hello</p>"
     assert(render(expectFailure(Parser.parseProgramDef(source))).contains("cannot declare @effects"))
 
-  test("static assets reject @path and explain why"):
-    val report = expectFailure(Parser.parseProgramDef("static asset page()\n  @content-type text/html\n  @path web\n  <p>"))
-    assert(render(report).contains("part of the binary"), render(report))
-    assertEquals(report.diagnostics.head.source.map(_.line), Some(3))
-
   test("an HTML static asset can give html"):
     val page = "static asset page() -> html\n  @content-type text/html\n  <p>"
     assertEquals(parse(page + "\n\nflow Main() -> out: html\n  out = page()").staticAssets.head.output.tpe, FormosaType.Html)

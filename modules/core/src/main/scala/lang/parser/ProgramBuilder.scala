@@ -79,8 +79,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
     validateBuiltins(allStructNames)
 
-    includedAssets
-    if !brokenIncludes then validateAssetTemplates(generatedCallables, allStructs)
+    if includedAssets.isDefined then validateAssetTemplates(generatedCallables, allStructs)
 
     val builtinMap = builtins.map(b => b.name -> b).toMap
 
@@ -195,8 +194,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     assets.flatMap(buildAssetCallable(_, allStructNames)) ++
       supportedDerives.flatMap(buildDeriveCallables)
 
-  /** Complete content of each static asset. Empty when a reference is wrong, which is reported once. */
-  private lazy val includedAssets: Map[String, String] =
+  /** Complete content of each static asset. `None` when a reference is wrong, which is reported once. */
+  private lazy val includedAssets: Option[Map[String, String]] =
     val contents = staticAssets.map(a => a.name -> a.body.content).toMap
     val unknown =
       for
@@ -213,10 +212,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       Diagnostic(DiagnosticDomain.parsing, message, sources.staticAssets.get(cycle.head))
     }
     diagnostics ++= unknown ++ cycles
-    brokenIncludes = unknown.nonEmpty || cycles.nonEmpty
-    if brokenIncludes then Map.empty else AssetInliner.expand(contents)
-
-  private var brokenIncludes = false
+    Option.when(unknown.isEmpty && cycles.isEmpty)(AssetInliner.expand(contents))
 
   private def buildAssetCallable(asset: RawAssetDef, allStructNames: Set[String]): Option[GeneratedCallableDef] =
     asset.inputs.foreach { port =>
@@ -228,7 +224,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     asset.content match
       case Some(content) =>
         val used = if asset.templated then AssetReferences.extract(content).toSet else Set.empty[String]
-        val references = includedAssets.view.filterKeys(used).toMap
+        val references = includedAssets.getOrElse(Map.empty).filter((name, _) => used(name))
         Some(GeneratedCallableDef.Asset(asset.name, asset.path, content, asset.inputs, asset.templated, references))
       case None =>
         add(

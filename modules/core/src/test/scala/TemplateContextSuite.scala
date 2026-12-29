@@ -112,7 +112,7 @@ class TemplateContextSuite extends munit.FunSuite:
     rejects("a { color: {{ s }} }", "in styles", "app.css")
 
   test("mistakes in placeholders are explained"):
-    rejects("{{{ s }}}", "trustedHtml")
+    rejects("{{{ s }}}", "Expected a name")
     rejects("{{ s", "no closing")
     rejects("{{ s + 1 }}", "Expected a name")
     rejects("{{ s.length }}", "Can't read field 'length' of string")

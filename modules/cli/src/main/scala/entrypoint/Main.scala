@@ -6,7 +6,6 @@ import backend.go.GoBackend
 import lang.backend.{LanguageBackend, PolicyBundle, PolicyExports}
 import lang.*
 import lang.compiler.Builder
-import lang.model.AssetReferences
 import lang.parser.Parser
 import lang.impact.ImpactReport
 import lang.verification.{GuaranteeReport, GuaranteeReporter, ProgramVerifier, VerificationCondition, Verifier}
@@ -180,7 +179,7 @@ object Main:
 
   private def test(core: Core, path: Path) = {
     validateProgramPath(path) match
-      case Right(programPath) => load(programPath).flatMap(core.testRunner.run(core))
+      case Right(programPath) => Parser.parseProgramDef(programPath).flatMap(core.testRunner.run(core))
       case Left(message) =>
         Left(
           DiagnosticReport.one(
@@ -192,15 +191,6 @@ object Main:
           )
         )
   }
-
-  /** Reads a program and prints its warnings. */
-  private def load(path: Path): Result[ProgramDef] =
-    Parser.parseProgramDef(path).map { program =>
-      AssetReferences.outdated(program).foreach { warning =>
-        Logger.warn("warning", s"${warning.source.fold("")(s => s"${s.path}:${s.line} ")}${warning.message}")
-      }
-      program
-    }
 
   private def parse(path: Path) = {
     validateProgramPath(path) match
@@ -220,7 +210,7 @@ object Main:
   private def build(core: Core, path: Path) = {
     validateProgramPath(path) match
       case Right(programPath) =>
-        load(programPath).flatMap(Builder.build(core))
+        Parser.parseProgramDef(programPath).flatMap(Builder.build(core))
       case Left(message) =>
         Left(
           DiagnosticReport.one(
@@ -276,7 +266,7 @@ object Main:
         }
 
   private def printProgramDef(file: Path): Result[Unit] =
-    load(file).map { program =>
+    Parser.parseProgramDef(file).map { program =>
       Logger.info(
         "parse",
         s"${program.structs.length} struct(s), ${program.staticAssets.length} static asset(s), ${program.builtins.length} builtin(s), ${program.generatedCallables.length} generated callable(s), ${program.flows.length} flow(s)"

@@ -1,5 +1,4 @@
 import lang.ProgramTrace
-import lang.model.AssetReferences
 import lang.parser.Parser
 import testsupport.TestSupport.*
 
@@ -33,6 +32,11 @@ class AssetReferenceSuite extends munit.FunSuite:
         |"""
     assertEquals(problems(source), List("Static assets can't include each other in a cycle: a -> b -> a" -> Some(1)))
 
+    assertEquals(
+      problems("static asset a()\n  @content-type text/html\n  {{ a() }}").map(_._1),
+      List("Static assets can't include each other in a cycle: a -> a")
+    )
+
   test("templates include static assets, even inside styles and scripts"):
     val program = unwrap(parse(
       styles +
@@ -55,11 +59,3 @@ class AssetReferenceSuite extends munit.FunSuite:
       problems(open + "asset page(s: string) -> html\n  {{ head() }}{{json s}}`</script>").map(_._1),
       List("Asset 'page': Values can't be used inside a script string. Write ${ {{json value}} } instead")
     )
-
-  test("references in the old syntax are listed"):
-    val program = unwrap(parse(
-      styles + "static asset page()\n  @content-type text/html\n  <style>\n  ${styles()} ${other()}</style>\n\nflow Main() -> out: string\n  out = page()"
-    ))
-    val outdated = AssetReferences.outdated(program)
-    assertEquals(outdated.map(d => d.source.map(_.line)), List(Some(9)))
-    assert(outdated.head.message.contains("{{ styles() }}"), outdated.head.message)

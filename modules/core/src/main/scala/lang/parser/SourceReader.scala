@@ -204,7 +204,7 @@ private[parser] final class SourceReader(src: String, path: String):
       location = header
       sys.error(s"Asset '$name' needs content, indented by two spaces")
     location = start
-    if content.startsWith("@content-type ") || content.startsWith("@path ") then
+    if content.startsWith("@content-type ") then
       sys.error("A template is always HTML and has no directives. Use 'static asset' for other literal content")
     sources = sources.copy(contents = sources.contents.updated(name, SourceRef(path, start + 1, Some(3))))
     assets += RawAssetDef(name, "inline", inputs, templated = true, content = Some(content))
@@ -249,8 +249,6 @@ private[parser] final class SourceReader(src: String, path: String):
         case s"@content-type $value" if literal =>
           if mime.isDefined then sys.error(s"$kind '$name' declares '@content-type' more than once")
           mime = Some(value.trim)
-        case s"@path $_" if literal =>
-          sys.error("Remove '@path'. Static assets are part of the binary now, so there are no files to place")
         case l if l.startsWith("//") && kind == "flow" => ()
         case l if l.startsWith("@") && !literal => sys.error(s"Unexpected directive '$line'")
         case _ => metadata = false

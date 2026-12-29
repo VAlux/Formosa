@@ -40,21 +40,3 @@ class AssetInlinerSuite extends munit.FunSuite:
   test("other braces stay as they are"):
     val content = "`${render()} ${a}` {{ name }} {{ call(1) }} {{}}"
     assertEquals(AssetInliner.expand(Map("page" -> content))("page"), content)
-
-  test("cycle between two static assets is reported"):
-    val defs = Map(
-      "a" -> "{{ b() }}",
-      "b" -> "{{ a() }}"
-    )
-    val error = intercept[RuntimeException](AssetInliner.expand(defs))
-    assert(error.getMessage.contains("cycle"), error.getMessage)
-
-  test("self-reference is reported as a cycle"):
-    val defs = Map("a" -> "{{ a() }}")
-    val error = intercept[RuntimeException](AssetInliner.expand(defs))
-    assert(error.getMessage.contains("cycle"), error.getMessage)
-
-  test("unknown reference is reported"):
-    val defs = Map("page" -> "{{ missing() }}")
-    val error = intercept[RuntimeException](AssetInliner.expand(defs))
-    assert(error.getMessage.contains("unknown asset 'missing'"), error.getMessage)

@@ -123,8 +123,6 @@ object SourceTemplateEngine:
       idx = open
       if open < content.length then
         def problem(message: String) = Left(TemplateProblem(message, open))
-        if content.startsWith("{{{", open) then
-          return problem("'{{{ }}}' was removed. Write {{ value }} and give the value the type html, using trustedHtml")
         val close = content.indexOf("}}", open)
         if close < 0 then return problem("This placeholder has no closing '}}'")
         val inner = content.substring(open + 2, close).trim

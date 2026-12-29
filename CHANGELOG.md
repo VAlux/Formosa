@@ -17,9 +17,8 @@
 - **Breaking.** `httpSendHtml` takes `html`. Use a template, an HTML static asset with `-> html`, or `trustedHtml(text)`
 - **Breaking.** `@asset` HTML files with inputs return `html` instead of `string`
 - **Breaking.** Remove `{{{ value }}}`. Give the value the type `html`
-- **Breaking.** Write `{{ name() }}` instead of `${name()}` to include a static asset. The old form is plain text now, and `parse`,
-  `test` and `build` warn if it names a known asset
-- **Breaking.** Static assets are part of the binary. Remove `@path`, which is an error now
+- **Breaking.** Write `{{ name() }}` instead of `${name()}` to include a static asset
+- **Breaking.** Static assets are part of the binary. Remove `@path`
 - **Breaking.** `html`, `trustedHtml` and `htmlText` are reserved names
 
 - Check the type of every expression in `parse`, and report all mistakes at once with their lines. Before, many appeared only
