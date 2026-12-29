@@ -23,7 +23,7 @@ var __formosa_next_end int
 
 // Lists never change, so a join copies the first list. A loop that adds one item at a time would then take quadratic time.
 // If the first list ends where an earlier join ended, no other list uses the memory after it, so it can grow in place.
-// Generated flows run on one goroutine, and block code only sees copies.
+// Generated flows run on one goroutine.
 func __formosa_join[T any](a []T, b ...T) []T {
   if len(b) == 0 {
     return a

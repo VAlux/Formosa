@@ -20,7 +20,7 @@ final case class OrderedFlow(
 )
 
 object OrderedFlow:
-  /** Returns all block, builtin, and sub-flow callees referenced anywhere in the ordered flow body. */
+  /** Returns all callees referenced anywhere in the ordered flow body. */
   def getCalleeNames(flow: OrderedFlow): Set[String] =
     def atomCallees(atom: OrderedAtom): Set[String] = atom match
       case OrderedAtom.Var(_) | OrderedAtom.Literal(_) => Set.empty

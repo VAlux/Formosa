@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Use --skip-agent in CI. Without it, refresh the committed GraalVM metadata
-# from a clean project using only local, model-free commands.
+# from a clean project using only local commands.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -5,7 +5,7 @@
 Formosa compiles UTF-8 `.fz` programs to native executables. The compiler resolves imports,
 checks types and effects, normalizes flows into ordered operations and links the dependencies
 of `Main` with backend runtime functions. The binary lives under `.formosa/build/<backend>/main`.
-Source defines all user logic. The build needs no generated implementation store.
+Source defines all user logic.
 
 ## Effects
 
@@ -49,7 +49,7 @@ expected.
 remains authoritative. When syntax changes, update the grammar, scanner as needed, corpus and
 highlight tests, and canonical query together. Regenerate and commit the C sources, synchronize
 both editor queries with `editors/sync-queries.sh`, and pin the grammar commit in the Zed manifest.
-The editor workflow is independent of SBT and requires no model provider.
+The editor workflow is independent of SBT.
 
 ## Language Capabilities That Matter Most
 The source language currently supports these major concepts:
@@ -295,7 +295,7 @@ applications have no solver dependency. See the [packaging guide](scripts/README
 
 The [Formosa skill](skills/formosa/SKILL.md) teaches agents to author applications outside this checkout.
 The CLI embeds `skills/formosa/` in the JAR and native image. `formosa install-skill <skills-directory>`
-copies it to `<skills-directory>/formosa/` without initializing project settings or contacting a provider.
+copies it to `<skills-directory>/formosa/` without initializing project settings.
 Use `--force` to replace modified bundled files. See the [installation examples](README.md#install-the-agent-skill).
 
 When language, runtime or CLI behavior changes, update the relevant skill references alongside this file.

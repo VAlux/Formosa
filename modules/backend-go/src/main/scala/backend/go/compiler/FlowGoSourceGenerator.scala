@@ -185,7 +185,7 @@ object FlowGoSourceGenerator:
     case FormosaType.ListOf(element)   => element
     case other                         => internal(s"'${other.render}' has no items")
 
-  /** Shared operand type. Block tests and cases keep literals as written, so a literal takes the other side's type.
+  /** Shared operand type. Tests and cases keep literals as written, so a literal takes the other side's type.
     */
   private def operandType(left: OrderedAtom, right: OrderedAtom, env: Env): FormosaType =
     val (leftType, rightType) = (typeOf(left, env), typeOf(right, env))

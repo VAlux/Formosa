@@ -5,7 +5,7 @@
 Run `formosa verify main.fz` to check all resolved flows with postconditions, including imports.
 Use `formosa verify main.fz --flow select --timeout 30` for one contracted flow and its dependencies.
 Z3 and Go are bundled in the Apple Silicon package. Source builds use `z3` on PATH. `FORMOSA_Z3_PATH` overrides
-both. The timeout defaults to ten seconds per solver query. This command needs no model, Go or prior build.
+both. The timeout defaults to ten seconds per solver query. This command needs no Go or prior build.
 
 - Put each Boolean `@requires` and `@ensures` on its own line before the body of a pure flow.
   Requirements constrain inputs. Guarantees can mention inputs and `result` regardless of the output label.
@@ -93,7 +93,7 @@ For partial results, fix the source diagnostic and repeat the comparison against
 
 Follow paths to affected callers and tests.
 Only `--recheck` runs verification. It covers reachable guarantees or all contracted flows in a library.
-Use `--timeout` and `--proofs` with that flag. Neither command runs tests, generates code or calls a model.
+Use `--timeout` and `--proofs` with that flag. Neither command runs tests or generates code.
 
 ## Export one policy
 

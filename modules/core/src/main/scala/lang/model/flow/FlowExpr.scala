@@ -19,7 +19,7 @@ object FlowExpr:
   /** Literal scalar, string, boolean, or unit value. */
   final case class Literal(value: FlowLiteral)(using val info: NodeInfo) extends FlowExpr
 
-  /** Call to a block, builtin, or flow, tagged with a source-level call-site identity. */
+  /** Call to a flow, builtin, static asset, or generated callable, tagged with a source-level call-site identity. */
   final case class Call(callId: CallId, callee: String, args: List[FlowExpr])(using val info: NodeInfo) extends FlowExpr
 
   /** Field projection from a struct-typed expression. */

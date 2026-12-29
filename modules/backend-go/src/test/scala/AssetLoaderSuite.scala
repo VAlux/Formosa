@@ -22,8 +22,8 @@ class AssetLoaderSuite extends munit.FunSuite:
     assert(source.contains("os.Exit(1)"), source)
 
   test("GoBackend.assetLoaderArtifact produces a single .go file named <asset>_loader.go"):
-    val block = assetDef("indexHtml", AssetContentType.Html, "")
-    val artifact = GoBackend.assetLoaderArtifact(block)
+    val asset = assetDef("indexHtml", AssetContentType.Html, "")
+    val artifact = GoBackend.assetLoaderArtifact(asset)
     assertEquals(artifact.files.map(_.path), List("indexHtml_loader.go"))
     assert(artifact.primaryContent.contains("func indexHtml() string"))
     assert(artifact.primaryContent.contains("\"indexHtml.html\""))

@@ -364,7 +364,7 @@ unchecked callable does not fail this check. The report retains all results when
 |---|---|
 | `program` | The supplied source path, or an empty string if argument parsing failed. |
 | `summary` | The `reachable` count and counts keyed by lowercase status. |
-| `callables` | `Main` first, then names in sorted order. Each entry includes its signature, source, effects, dependencies, origin, status, assumptions, properties, proof and tests. Code stored with `formosa implement` has origin `supplied`. |
+| `callables` | `Main` first, then names in sorted order. Each entry includes its signature, source, effects, dependencies, origin, status, assumptions, properties, proof and tests. Code swapped in with `--replace` has origin `replacement`. |
 | `trustedInfrastructure` | Components outside the proof. |
 | `diagnostics` | Errors with their domain, message, source and details. |
 | `requirements` | One entry per requested name, with `satisfied` and a failure `reason` when applicable. |

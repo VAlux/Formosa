@@ -2,7 +2,7 @@
 
 Both integrations recognize `.fz` files, highlight Formosa syntax with the active theme, use two
 spaces per indentation level and support `//` line comments. Highlighting runs locally without the
-Formosa compiler, a model provider or a language server. Static assets use string highlighting
+Formosa compiler or a language server. Static assets use string highlighting
 with Formosa references highlighted separately. Embedded languages, folding and automatic
 indentation are outside this release.
 

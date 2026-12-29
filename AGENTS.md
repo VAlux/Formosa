@@ -11,8 +11,6 @@ Keep that file as the canonical shared context and update it when language or ru
 
 ## Hard Rules
 
-- Do not run any `crystallize` command unless the user explicitly asks for that exact command in the current turn.
-  Use `formosa build` to compile source directly.
 - All Scala code and tests that invoke Go tools must go through
   `modules/backend-go/src/main/scala/backend/go/compiler/GoToolchain.scala`. This covers `go build`, flow tests, linking, `gofmt`, and future Go tool calls. Do not spawn `go` or `gofmt` directly elsewhere.
 - Do not commit secrets.
