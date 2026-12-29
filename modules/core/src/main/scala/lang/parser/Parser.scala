@@ -7,9 +7,7 @@ import java.nio.file.Path
 
 /** Public entry points for .fz source and module loading. */
 object Parser:
-  def extensionError(path: String): String =
-    if path.endsWith(".md") then s"Markdown source '$path' is no longer supported. Migrate to .fz."
-    else s"Expected a .fz source file, got '$path'"
+  def extensionError(path: String): String = s"Expected a .fz source file, got '$path'"
 
   /** Parses Formosa source text directly into a [[ProgramDef]]. Use [[parseProgramDef(file:Path)]] to load
     * from disk and follow `@import` directives transitively.

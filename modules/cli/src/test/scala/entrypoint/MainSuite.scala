@@ -44,9 +44,9 @@ class MainSuite extends munit.FunSuite:
     assert(rendered.contains(file.toString), rendered)
     assert(!rendered.contains("java.lang"), rendered)
 
-  test("directs users of old program paths to the .fz migration"):
+  test("rejects files without the .fz extension"):
     val error = Main.validateProgramPath(Paths.get("examples", "add.md")).left.toOption.get
-    assert(error.contains("Markdown") && error.contains(".fz"), error)
+    assert(error.startsWith("Expected a .fz source file, got"), error)
 
   test("parse and test write no files"):
     val dir = Files.createTempDirectory("formosa-read-only-")
