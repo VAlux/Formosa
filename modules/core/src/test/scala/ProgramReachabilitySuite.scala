@@ -37,7 +37,7 @@ class ProgramReachabilitySuite extends munit.FunSuite:
     assertEquals(reachable.builtins.keySet, Set("usedBuiltin"))
     assertEquals(reachable.flows.keySet, Set("helper", "usedFlow"))
 
-  test("follows ${name()} references from a reachable StaticAsset to its building blocks"):
+  test("follows {{ name() }} references from a reachable StaticAsset to its building blocks"):
     val program = unwrap(Parser.parseProgramDef(
       """static asset leaf() -> body: string
         |  @content-type text/html
@@ -47,7 +47,7 @@ class ProgramReachabilitySuite extends munit.FunSuite:
         |static asset composer() -> body: string
         |  @content-type text/html
         |
-        |  <section>${leaf()}</section>
+        |  <section>{{ leaf() }}</section>
         |
         |static asset unreachableLeaf() -> body: string
         |  @content-type text/html

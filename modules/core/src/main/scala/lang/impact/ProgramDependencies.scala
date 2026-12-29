@@ -2,7 +2,7 @@ package lang.impact
 
 import lang.*
 import lang.backend.LanguageBackend
-import lang.model.{AssetReferences, FormosaType}
+import lang.model.{AssetReferences, FormosaType, GeneratedCallableDef}
 import lang.model.flow.{FlowExpr, FlowLiteral, OrderedFlow}
 import lang.parser.{Parser, RawProgramDef}
 import lang.verification.{ConfiguredVerifier, Contract}
@@ -175,13 +175,17 @@ object ProgramDependencies:
         )
       }
       p.generatedCallables.foreach { g =>
+        // An included asset is a dependency, so its content isn't part of the template.
+        val definition = g match
+          case asset: GeneratedCallableDef.Asset => asset.copy(references = Map.empty)
+          case other                             => other
         add(
           Declaration(
             call(g.name),
             "generated",
             sources.generatedCallables.get(g.name),
-            Map("definition" -> hash(g)),
-            edges("types" -> types(g.output :: g.inputs))
+            Map("definition" -> hash(definition)),
+            edges("types" -> types(g.output :: g.inputs), "assets" -> AssetReferences.extract(g).map(call))
           )
         )
       }

@@ -135,7 +135,10 @@ private[parser] final class SourceReader(src: String, path: String):
       case "block" | "effect" =>
         sys.error(s"Unsupported '$kind' declaration. Use a flow with an executable body and optional @effects.")
       case "asset" =>
-        sys.error("Use 'static asset' for literal content or '@asset' to import a file.")
+        val (name, inputs, result) = checked(parse(rest, signature(using _)), "asset signature")
+        if result.exists((_, tpe) => tpe != FormosaType.Html) then
+          sys.error(s"Asset '$name' is a template and gives html. Use 'static asset' for other literal content")
+        readTemplate(name, inputs)
       case "flow" | "builtin" | "static asset" =>
         val (name, inputs, result) = checked(parse(rest, signature(using _)), s"$kind signature")
         val output = (kind, result) match
@@ -185,6 +188,26 @@ private[parser] final class SourceReader(src: String, path: String):
       cursor += 1
     if fields.isEmpty then sys.error(s"Expected fields for struct '$name'")
     structs += StructDef(name, fields.toList)
+
+  /** Reads the literal body of an inline template. Its problems are reported later, once all structs are known. */
+  private def readTemplate(name: String, inputs: List[Port]): Unit =
+    val header = location
+    generated(name)
+    while inBody && lines(cursor).isBlank do cursor += 1
+    val start = cursor
+    val body = ListBuffer.empty[String]
+    while inBody do
+      body += indented(cursor, 2, literal = true)
+      cursor += 1
+    val content = body.reverse.dropWhile(_.isBlank).reverse.mkString("\n")
+    if content.isEmpty then
+      location = header
+      sys.error(s"Asset '$name' needs content, indented by two spaces")
+    location = start
+    if content.startsWith("@content-type ") || content.startsWith("@path ") then
+      sys.error("A template is always HTML and has no directives. Use 'static asset' for other literal content")
+    sources = sources.copy(contents = sources.contents.updated(name, SourceRef(path, start + 1, Some(3))))
+    assets += RawAssetDef(name, "inline", inputs, templated = true, content = Some(content))
 
   private case class Metadata(
       declared: Option[EffectSet],
@@ -315,5 +338,6 @@ private[parser] final class SourceReader(src: String, path: String):
         builtins += BuiltinDef(name, inputs, output, description, BuiltinParser.runtimeFamilyFor(name, values), values)
       case "static asset" =>
         sources = sources.copy(staticAssets = sources.staticAssets.updated(name, header))
+        sources = sources.copy(contents = sources.contents.updated(name, SourceRef(path, bodyStart + 1, Some(3))))
         val target = AssetParser.content(name, inputs, output, mime, directory, body.toList)
         staticAssets += StaticAssetDef(name, output, target)

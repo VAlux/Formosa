@@ -12,12 +12,16 @@ sealed trait GeneratedCallableDef derives CanEqual:
   def output: Port
 
 object GeneratedCallableDef:
+  /** @param references
+    *   complete content of the static assets that the template includes
+    */
   final case class Asset(
       name: String,
       path: String,
       content: String,
       inputs: List[Port] = Nil,
-      templated: Boolean = false
+      templated: Boolean = false,
+      references: Map[String, String] = Map.empty
   ) extends GeneratedCallableDef:
     /** A template escapes its values, so its result is safe markup. Style and script files stay text. */
     override val output: Port =

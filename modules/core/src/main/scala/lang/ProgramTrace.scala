@@ -55,8 +55,9 @@ object ProgramTrace:
     val reachableCallees =
       seenFlows.values.flatMap(OrderedFlow.getCalleeNames).toSet
 
+    val included = program.generatedCallables.filter(g => reachableCallees(g.name)).flatMap(AssetReferences.extract)
     val reachableAssets = expandStaticAssetReferences(
-      seeds = reachableCallees.flatMap(assetDefs.get),
+      seeds = (reachableCallees ++ included).flatMap(assetDefs.get),
       assetDefs = assetDefs
     )
 

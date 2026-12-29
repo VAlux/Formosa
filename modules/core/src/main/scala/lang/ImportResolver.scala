@@ -184,7 +184,8 @@ object ImportResolver:
     Result.fromDiagnostics(diagnostics.toList, ())
 
   private def materializeGeneratedCallables(raw: RawProgramDef, source: ImportSource): Result[RawProgramDef] =
-    val assetResults = raw.assets.map(asset =>
+    val (inline, imported) = raw.assets.partition(_.content.isDefined)
+    val assetResults = imported.map(asset =>
       readGeneratedFile(source, asset.path, raw.sources.generatedCallables.get(asset.name)).map(content =>
         asset.copy(content = Some(content))
       )
@@ -192,12 +193,12 @@ object ImportResolver:
     for
       assets <- Result.sequence(assetResults)
     yield
-      val files = raw.assets.flatMap { asset =>
+      val files = imported.flatMap { asset =>
         raw.sources.generatedCallables.get(asset.name).map { directive =>
           asset.name -> SourceRef(Paths.get(directive.path).resolveSibling(asset.path).normalize().toString, 1)
         }
       }
-      raw.copy(assets = assets, sources = raw.sources.copy(contents = raw.sources.contents ++ files))
+      raw.copy(assets = assets ++ inline, sources = raw.sources.copy(contents = raw.sources.contents ++ files))
 
   private def readGeneratedFile(source: ImportSource, rawPath: String, sourceRef: Option[SourceRef]): Result[String] =
     try

@@ -596,7 +596,7 @@ class LinkerBuiltinSuite extends munit.FunSuite:
         |  @content-type text/html
         |  @path web
         |
-        |  <h1>${title()}</h1>
+        |  <h1>{{ title() }}</h1>
         |
         |flow Main() -> body: string
         |  body = page()

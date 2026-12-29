@@ -106,3 +106,29 @@ class WebTemplateSuite extends munit.FunSuite:
   test("long assets keep characters outside ASCII"):
     val content = "ab" + "€😀" * 2000
     assertEquals(run("@asset a.txt as text\n\nflow Main() -> out: string\n  out = text()", "a.txt" -> content)(), content)
+
+  test("flows build pages from inline templates, and tests can call them"):
+    val source =
+      """@import std/foundation.fz
+        |
+        |asset row(title: string, n: int) -> html
+        |  <li id="row-{{ n }}">{{ title }}</li>
+        |
+        |asset page(rows: list<html>) -> html
+        |  <ul>{{ rows }}</ul>
+        |
+        |flow rows(titles: list<string>) -> out: html
+        |  var items: list<html> = []
+        |  for title in titles:
+        |    items := items + [row(title, items.length + 1)]
+        |  out = page(items)
+        |
+        |  test escapes titles
+        |    expect htmlText(rows(["<b>", "c"])) == "<ul><li id=\"row-1\">&lt;b&gt;</li><li id=\"row-2\">c</li></ul>"
+        |    expect rows([]) == trustedHtml("<ul></ul>")
+        |
+        |flow Main(title: string) -> out: html
+        |  out = rows([title])
+        |"""
+    check(source)
+    assertEquals(run(source)("a & b"), "<ul><li id=\"row-1\">a &amp; b</li></ul>")

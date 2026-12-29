@@ -84,7 +84,8 @@ object GuaranteeReporter:
         )
       }
 
-      def trusted(name: String, kind: String, inputs: List[Port], output: Port, origin: String, effects: Set[String]) =
+      def trusted(name: String, kind: String, inputs: List[Port], output: Port, origin: String, effects: Set[String],
+          dependencies: List[String] = Nil) =
         CallableReport(
           name,
           kind,
@@ -92,7 +93,7 @@ object GuaranteeReporter:
           output,
           program.sources.callable(name),
           effects.toList.sorted,
-          Nil,
+          dependencies,
           origin,
           Trusted,
           Nil,
@@ -105,7 +106,8 @@ object GuaranteeReporter:
         trusted(b.name, "builtin", b.inputs, b.output, "runtime", b.effectiveEffects)
       }
       val generated = program.generatedCallables.filter(g => called(g.name)).map { g =>
-        trusted(g.name, "generated", g.inputs, g.output, "compiler", Set.empty)
+        trusted(g.name, "generated", g.inputs, g.output, "compiler", Set.empty,
+          AssetReferences.extract(g).sorted)
       }
       val root = exported.map(_.root).orElse(main.map(_.name))
       val all = (flowReports ++ staticAssets ++ builtins ++ generated).sortBy(c => (!root.contains(c.name), c.name))

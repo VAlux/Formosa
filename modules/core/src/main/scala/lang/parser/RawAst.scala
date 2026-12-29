@@ -116,8 +116,8 @@ private[lang] object RawFlowSurfaceStmt:
   )(using val info: NodeInfo)
       extends RawFlowSurfaceStmt
 
-/** Pre-validation asset directive description. `content` is populated by [[lang.ImportResolver]] once the asset file
-  * has been read.
+/** An asset before validation. An inline template has its content from the start, and [[lang.ImportResolver]] reads the
+  * file of any other.
   */
 private[lang] case class RawAssetDef(
     name: String,

@@ -131,7 +131,7 @@ class GuaranteeReporterSuite extends munit.FunSuite:
         |  Title
         |static asset page() -> body: string
         |  @content-type text/html
-        |  <p>${title()}</p>
+        |  <p>{{ title() }}</p>
         |flow Main() -> body: string
         |  _ = nowMs()
         |  _ = encode({ price = 4 })

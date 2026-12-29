@@ -2,7 +2,7 @@ package lang.source
 
 import lang.model.GeneratedCallableDef.Asset
 import lang.model.flow.Flow.StructDef
-import lang.model.{FormosaType, Port}
+import lang.model.{AssetReferences, FormosaType, Port}
 import lang.source.TemplateScanner.Start
 
 import scala.collection.mutable.ListBuffer
@@ -31,6 +31,7 @@ object SourceTemplateEngine:
     case Text(value: String)
     case Value(path: List[String])
     case Json(path: List[String])
+    case Reference(name: String)
 
   private val pathPattern = "[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*".r
 
@@ -55,6 +56,15 @@ object SourceTemplateEngine:
           value.left.foreach(message => problems += TemplateProblem(message, offset))
           value.toOption
         token match
+          case Token.Reference(name) =>
+            asset.references.get(name) match
+              case Some(content) =>
+                // Problems inside the included asset point to the reference.
+                scanner.text(content).foreach((message, _) => problems += TemplateProblem(message, offset))
+                Some(TemplatePart.Text(content))
+              case None =>
+                problems += TemplateProblem(s"Unknown static asset '$name'", offset)
+                None
           case Token.Text(value) =>
             scanner.text(value).foreach((message, at) => problems += TemplateProblem(message, offset + at))
             Some(TemplatePart.Text(value))
@@ -118,11 +128,16 @@ object SourceTemplateEngine:
         val close = content.indexOf("}}", open)
         if close < 0 then return problem("This placeholder has no closing '}}'")
         val inner = content.substring(open + 2, close).trim
+        val reference = AssetReferences.inner.findFirstMatchIn(inner).filter(_.matched == inner).map(_.group(1))
         val path = if inner.startsWith("json ") then inner.drop(5).trim else inner
-        if !pathPattern.matches(path) then
+        if reference.isEmpty && !pathPattern.matches(path) then
           return problem(s"Expected a name such as {{ title }} or {{ user.name }}, found '$inner'")
         val names = path.split('.').toList
-        tokens += (if path eq inner then Token.Value(names) else Token.Json(names)) -> open
+        val token = reference match
+          case Some(name)              => Token.Reference(name)
+          case None if path eq inner => Token.Value(names)
+          case None                    => Token.Json(names)
+        tokens += token -> open
         idx = close + 2
     Right(tokens.toList)
 

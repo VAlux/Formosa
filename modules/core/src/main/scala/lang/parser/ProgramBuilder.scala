@@ -1,6 +1,7 @@
 package lang.parser
 
 import lang.*
+import lang.compiler.AssetInliner
 import lang.model.*
 import lang.model.flow.{Flow, OrderedFlow}
 import lang.model.flow.Flow.{CallableTest, StructDef}
@@ -78,7 +79,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
     validateBuiltins(allStructNames)
 
-    validateAssetTemplates(generatedCallables, allStructs)
+    includedAssets
+    if !brokenIncludes then validateAssetTemplates(generatedCallables, allStructs)
 
     val builtinMap = builtins.map(b => b.name -> b).toMap
 
@@ -193,6 +195,29 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     assets.flatMap(buildAssetCallable(_, allStructNames)) ++
       supportedDerives.flatMap(buildDeriveCallables)
 
+  /** Complete content of each static asset. Empty when a reference is wrong, which is reported once. */
+  private lazy val includedAssets: Map[String, String] =
+    val contents = staticAssets.map(a => a.name -> a.body.content).toMap
+    val unknown =
+      for
+        asset <- staticAssets
+        (name, offset) <- AssetReferences.positions(asset.body.content) if !contents.contains(name)
+      yield Diagnostic(
+        DiagnosticDomain.parsing,
+        s"Unknown static asset '$name' in '${asset.name}'",
+        sources.inContent(asset.name, asset.body.content, offset)
+      )
+    val order = DeclarationOrder(staticAssets.map(_.name), name => AssetReferences.extract(contents(name)))
+    val cycles = order.cycles.map { cycle =>
+      val message = s"Static assets can't include each other in a cycle: ${cycle.mkString(" -> ")}"
+      Diagnostic(DiagnosticDomain.parsing, message, sources.staticAssets.get(cycle.head))
+    }
+    diagnostics ++= unknown ++ cycles
+    brokenIncludes = unknown.nonEmpty || cycles.nonEmpty
+    if brokenIncludes then Map.empty else AssetInliner.expand(contents)
+
+  private var brokenIncludes = false
+
   private def buildAssetCallable(asset: RawAssetDef, allStructNames: Set[String]): Option[GeneratedCallableDef] =
     asset.inputs.foreach { port =>
       if port.tpe == FormosaType.Unit then
@@ -202,7 +227,9 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     }
     asset.content match
       case Some(content) =>
-        Some(GeneratedCallableDef.Asset(asset.name, asset.path, content, asset.inputs, asset.templated))
+        val used = if asset.templated then AssetReferences.extract(content).toSet else Set.empty[String]
+        val references = includedAssets.view.filterKeys(used).toMap
+        Some(GeneratedCallableDef.Asset(asset.name, asset.path, content, asset.inputs, asset.templated, references))
       case None =>
         add(
           s"Asset '${asset.name}' cannot be loaded when parsing source text without a file path",
