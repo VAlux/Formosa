@@ -46,7 +46,7 @@ Planned in [milestone 6](../roadmap/06-core-library.md).
 | `strings` | `split`, `join` | Flow, builtin | Only lines can be split today |
 | `strings` | `parseInt`, `parseLong`, `parseDouble`, `parseBool`, returning an `Option` | Builtin | Every program that reads input needs these. They wait for [milestone 3](../roadmap/03-enum-values.md). |
 | `strings` | `displayWidth`, `padCenter`, `padWith`, `formatDuration`, `zeroPad` | Flow, builtin | Padding counts code points, so wide characters break columns. The focus timer builds its clock text by hand. |
-| `maths` | `sqrt`, `floor`, `ceil`, `round`, `sin`, `cos`, `atan2`, `log`, and conversions between `int`, `long`, `float` and `double` | Builtin | **There is no conversion between whole numbers and decimals.** That was one reason to write Pong's physics in integers. |
+| `maths` | `sqrt`, `floor`, `ceil`, `round`, `sin`, `cos`, `atan2`, `log`, and conversions between `int`, `long`, `float` and `double` | Builtin | **Partly done:** `intToLong` and `longToInt` are in `std/foundation/long.fz`. **There is no conversion between whole numbers and decimals.** That was one reason to write Pong's physics in integers. |
 | `randoms` | `nextSeed(seed)`, `between(seed, low, high)`, `shuffle` | Flow | Pure, seeded numbers make games and simulations testable. Pong writes its own generator. |
 | `bits` | `bitAnd`, `bitOr`, `bitXor`, `shiftLeft`, `shiftRight` | Builtin | Bitmaps, flags and hashing |
 
