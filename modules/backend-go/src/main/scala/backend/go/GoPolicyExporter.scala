@@ -24,7 +24,8 @@ object GoPolicyExporter extends PolicyExporter:
     if id.head.isUpper || reserved(id) then s"formosa_$id" else id
 
   private def publicName(name: String): String =
-    val id = sanitizeTypeName(name)
+    // Go style for the public API: `rules.clearance` becomes `RulesClearance`.
+    val id = name.split('.').map(sanitizeTypeName).mkString
     if id.head.isUpper then id else s"Formosa$id"
 
   private def publicType(tpe: FormosaType): String = tpe match

@@ -1,0 +1,7 @@
+@module strings
+
+// Text functions. Import std/strings.fz and call them with their prefix, such as strings.length(name).
+
+builtin length(text: string) -> result: int
+  Counts Unicode code points. One visible character can consist of several, and wide characters take two
+  terminal columns.

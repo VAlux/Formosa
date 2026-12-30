@@ -150,7 +150,9 @@ private[lang] case class RawFlow(
     outputLabel: Option[String] = None
 )
 
-/** All raw definitions parsed from a single source file. No cross-definition validation has run yet. */
+/** Raw definitions from one source file or from several merged ones. Declarations have their full names, such as
+  * `strings.length`, but references are still as written. No cross-definition validation has run yet.
+  */
 private[lang] case class RawProgramDef(
     structs: List[StructDef],
     staticAssets: List[StaticAssetDef],
@@ -160,5 +162,6 @@ private[lang] case class RawProgramDef(
     derives: List[RawDeriveDef] = Nil,
     sources: ProgramSources = ProgramSources.empty,
     enums: List[FormosaType.Finite] = Nil,
-    constants: List[ConstantDef] = Nil
+    constants: List[ConstantDef] = Nil,
+    files: List[RawFile] = Nil
 )

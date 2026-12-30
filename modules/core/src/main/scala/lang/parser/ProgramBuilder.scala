@@ -3,7 +3,7 @@ package lang.parser
 import lang.*
 import lang.compiler.AssetInliner
 import lang.model.*
-import lang.model.flow.{Flow, OrderedFlow}
+import lang.model.flow.{Flow, FlowLiteral, OrderedFlow}
 import lang.model.flow.Flow.{CallableTest, StructDef}
 import lang.source.{SourceTemplateEngine, TemplateProblem}
 import lang.types.{Signature, TypeChecker, TypeTable}
@@ -19,7 +19,7 @@ import scala.util.control.NonFatal
   * `Result.fromDiagnostics` decides whether the build succeeds.
   *
   * Phases (each method below maps to one phase):
-  *   - constant names
+  *   - full names for types and asset references
   *   - struct type checks
   *   - derive validation and generated struct synthesis
   *   - generated callable expansion (assets, derive encoders/decoders)
@@ -31,35 +31,76 @@ import scala.util.control.NonFatal
   *   - flow normalization
   */
 private[parser] final class ProgramBuilder(raw: RawProgramDef):
-  import raw.{assets, builtins, constants, derives, sources}
+  import raw.{constants, derives, sources}
+
+  private val diagnostics = ListBuffer.empty[Diagnostic]
+
+  private def add(message: String, source: Option[SourceRef] = None): Unit =
+    diagnostics += Diagnostic(DiagnosticDomain.parsing, message, source)
+
+  private val modules = ModuleTable(raw.files)
+  private val constantValues = constants.map(c => c.name -> c.value).toMap
+
+  /** Resolves the names written in the file that contains `source`. */
+  private def names(source: Option[SourceRef]): NameResolver =
+    NameResolver(modules.scope(source), constantValues, (message, at) => add(message, at.orElse(source)))
+
   private val domains = raw.enums.map(e => e.id -> e).toMap
   private def resolve(tpe: FormosaType): FormosaType = tpe match
     case FormosaType.Named(name) => domains.getOrElse(name, tpe)
     case FormosaType.Array(element, size) => FormosaType.Array(resolve(element), size)
     case FormosaType.ListOf(element) => FormosaType.ListOf(resolve(element))
     case other => other
-  private def port(p: Port): Port = p.copy(tpe = resolve(p.tpe))
-  private val rawFlows = raw.rawFlows.map(f => f.copy(inputs = f.inputs.map(port), output = port(f.output)))
-  private val structs = raw.structs.map(s => s.copy(fields = s.fields.map(f => f.copy(tpe = resolve(f.tpe)))))
-
-  private val diagnostics = ListBuffer.empty[Diagnostic]
+  private def port(p: Port, source: Option[SourceRef]): Port = p.copy(tpe = names(source).tpe(p.tpe, source))
+  private val rawFlows = raw.rawFlows.map { f =>
+    def typed(p: Port): Port =
+      val named = port(p, sources.flows.get(f.name))
+      named.copy(tpe = resolve(named.tpe))
+    f.copy(inputs = f.inputs.map(typed), output = typed(f.output))
+  }
+  private val structs = raw.structs.map { s =>
+    val source = sources.structs.get(s.name)
+    s.copy(fields = s.fields.map(f => f.copy(tpe = resolve(names(source).tpe(f.tpe, source)))))
+  }
+  private val builtins = raw.builtins.map { b =>
+    val source = sources.builtins.get(b.name)
+    b.copy(inputs = b.inputs.map(port(_, source)), output = port(b.output, source))
+  }
+  private val assets = raw.assets.map { a =>
+    val source = sources.generatedCallables.get(a.name)
+    val content = if a.templated then a.content.map(fullReferences(_, source)) else a.content
+    a.copy(inputs = a.inputs.map(port(_, source)), content = content)
+  }
 
   /** Flows with an error in their body or tests. Later phases skip them. */
   private val broken = scala.collection.mutable.Set.empty[String]
 
-  private val constantValues = constants.map(c => c.name -> c.value).toMap
-  private val inliner = ConstantInliner(constantValues)
-  private val staticAssets = raw.staticAssets
+  private def staticAssetSource(name: String): Option[SourceRef] = sources.staticAssets.get(name)
+
+  /** An asset can include one from its own module without a prefix. */
+  private def fullReferences(content: String, source: Option[SourceRef]): String =
+    AssetReferences.rename(content, modules.scope(source).resolve(NameKind.Callable, _).full)
+  private val staticAssets = raw.staticAssets.map { a =>
+    val content = fullReferences(a.body.content, staticAssetSource(a.name))
+    a.copy(body = a.body.copy(content = content))
+  }
+
+  private def visibleConstants(scope: NameScope, inputs: List[Port], label: Option[String]): Map[String, FlowLiteral] =
+    val bound = inputs.map(_.name).toSet ++ label
+    scope.spellings(NameKind.Constant, constantValues, bound) -- bound
 
   private def builtinSource(name: String): Option[SourceRef] = sources.builtins.get(name)
   private def generatedSource(name: String): Option[SourceRef] = sources.generatedCallables.get(name)
   private def flowSource(name: String): Option[SourceRef] = sources.flows.get(name)
   private def structSource(name: String): Option[SourceRef] = sources.structs.get(name)
 
-  private def add(message: String, source: Option[SourceRef] = None): Unit =
-    diagnostics += Diagnostic(DiagnosticDomain.parsing, message, source)
-
   def build(): Result[ProgramDef] =
+    modules.clashes.foreach { clash =>
+      val source = clash.kind match
+        case NameKind.Type => sources.enums.get(clash.name).orElse(structSource(clash.name))
+        case _             => sources.callable(clash.name)
+      add(clash.message, source)
+    }
     validateConstants()
     validateStructFieldTypes()
     // Later phases follow struct fields, which has no end in a cycle.
@@ -199,11 +240,18 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     val contents = staticAssets.map(a => a.name -> a.body.content).toMap
     val unknown =
       for
-        asset <- staticAssets
-        (name, offset) <- AssetReferences.positions(asset.body.content) if !contents.contains(name)
+        asset <- raw.staticAssets
+        scope = modules.scope(staticAssetSource(asset.name))
+        (written, offset) <- AssetReferences.positions(asset.body.content)
+        ResolvedName(full, problem) = scope.resolve(NameKind.Callable, written)
+        // Text such as `{{ user.name() }}` can belong to a script. Only the prefix of a module makes it a reference.
+        reference = ModuleNames.moduleOf(written).forall(scope.isModule)
+        message <- problem.orElse(
+          Option.when(reference && !contents.contains(full))(s"Unknown static asset '$written' in '${asset.name}'")
+        )
       yield Diagnostic(
         DiagnosticDomain.parsing,
-        s"Unknown static asset '$name' in '${asset.name}'",
+        message,
         sources.inContent(asset.name, asset.body.content, offset)
       )
     val order = DeclarationOrder(staticAssets.map(_.name), name => AssetReferences.extract(contents(name)))
@@ -316,12 +364,24 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
   ): Unit =
     generatedCallables.foreach {
       case asset: GeneratedCallableDef.Asset if asset.templated =>
-        for
-          problems <- SourceTemplateEngine.compile(asset, allStructs).left
-          TemplateProblem(message, offset) <- problems
-        do
-          val source = sources.inContent(asset.name, asset.content, offset).orElse(generatedSource(asset.name))
+        // Checks the content as written, so that positions are right.
+        val content = raw.assets.find(_.name == asset.name).flatMap(_.content).getOrElse(asset.content)
+        def report(message: String, offset: Int): Unit =
+          val source = sources.inContent(asset.name, content, offset).orElse(generatedSource(asset.name))
           add(s"Asset '${asset.name}': $message", source)
+        val scope = modules.scope(generatedSource(asset.name))
+        val references = AssetReferences.positions(content).map { (written, offset) =>
+          (written, offset, scope.resolve(NameKind.Callable, written))
+        }
+        val hidden = references.flatMap((_, offset, name) => name.problem.map(_ -> offset))
+        hidden.foreach(report)
+        if hidden.isEmpty then
+          val included = references.flatMap((as, _, name) => asset.references.get(name.full).map(as -> _)).toMap
+          val written = asset.copy(content = content, references = included)
+          for
+            problems <- SourceTemplateEngine.compile(written, allStructs).left
+            TemplateProblem(message, offset) <- problems
+          do report(message, offset)
       case _ => ()
     }
 
@@ -330,10 +390,13 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     val placement = FlowSemanticChecker(flowSource)
     rawFlows.flatMap { rawFlow =>
       try
-        val lowered = inliner(FlowParser.toFlowSource(rawFlow))
+        val source = flowSource(rawFlow.name)
+        val scope = modules.scope(source)
+        val lowered = names(source).flow(FlowParser.toFlowSource(rawFlow))
         val misplaced = placement.check(lowered)
-        val (body, errors) = TypeChecker(table, lowered.name, mayCallItself(rawFlow)).flow(lowered)
-        val tests = body.tests.map(checkFlowTest(table, body, _))
+        val seen = table.seenBy(scope.view)
+        val (body, errors) = TypeChecker(seen, lowered.name, mayCallItself(rawFlow)).flow(lowered)
+        val tests = body.tests.map(checkFlowTest(seen, body, _))
         diagnostics ++= misplaced
         errors.foreach(e => add(e.message, e.source.orElse(flowSource(rawFlow.name))))
         val flow = body.copy(tests = tests)
@@ -342,7 +405,10 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
           Some(flow)
         else
           val label = rawFlow.outputLabel
-          val contract = FlowContracts.check(flow, rawFlow.clauses, table.structs, domains, label, constantValues)
+          val bound = flow.inputs.map(_.name).toSet ++ label
+          val enums = scope.spellings(NameKind.Type, domains, bound)
+          val visible = visibleConstants(scope, flow.inputs, label)
+          val contract = FlowContracts.check(flow, rawFlow.clauses, table.structs, enums, label, visible)
           Some(flow.copy(contract = contract))
       catch
         case error: FlowTypeError =>

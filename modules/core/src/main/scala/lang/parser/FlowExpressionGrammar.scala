@@ -194,8 +194,9 @@ private[parser] final class FlowExpressionGrammar(lines: SourceLines):
         ws.rep ~ "=>" ~/ ws.rep ~ (ifExpr | orExpr)
     ).map((at, params, body) => RawFlowExpr.Lambda(params, body)(using info(at)))
 
+  /** Arguments of a list function, or of a call with a prefix such as `strings.length(name)`. */
   private def methodArgs[$: P]: P[List[RawFlowExpr]] =
-    P("(" ~ ws.rep ~ (lambdaExpr | flowExpr).rep(sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~ ws.rep ~ ")")
+    P("(" ~ ws.rep ~ (lambdaExpr | callArg).rep(sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~ ws.rep ~ ")")
 
   /** Parses left-associative field access, indexing and list function chains such as `state.items[0].x`. */
   private def postfixExpr[$: P]: P[RawFlowExpr] =

@@ -25,6 +25,8 @@ private[parser] final class SourceReader(src: String, path: String):
   private val staticAssets = ListBuffer.empty[StaticAssetDef]
   private val builtins = ListBuffer.empty[BuiltinDef]
   private val flows = ListBuffer.empty[RawFlow]
+  private val hidden = scala.collection.mutable.Set.empty[String]
+  private var module = Option.empty[ModuleHeader]
 
   private def source(i: Int): SourceRef = SourceRef(path, i + 1, snippet = lines.lift(i))
   private def skipTrivia(): Unit =
@@ -47,7 +49,8 @@ private[parser] final class SourceReader(src: String, path: String):
         enums.toList,
         constants.toList
       )
-      Right(imports -> program)
+      val file = RawFile(path, module, ModuleNames.declared(program, hidden.toSet))
+      Right(imports -> module.fold(program)(m => ModuleNames.qualify(program, m.name)).copy(files = List(file)))
     catch
       case error: ContractTypeChecker.Error =>
         Result.failure(DiagnosticDomain.parsing, error.message, Some(error.source))
@@ -69,6 +72,10 @@ private[parser] final class SourceReader(src: String, path: String):
         case s"@import $target" if target.trim.nonEmpty =>
           if !importsOnly && !target.trim.endsWith(".fz") then sys.error(Parser.extensionError(target.trim))
           imports += ImportDirective(target.trim, source(cursor))
+        case s"@module $name" if name.trim.nonEmpty =>
+          if !importsOnly then
+            if module.isDefined then sys.error("A file can have only one '@module'")
+            module = Some(ModuleHeader(moduleName(name.trim), source(cursor)))
         case assetPattern(file, name, params) =>
           if !importsOnly then
             val ports = Option(params).map(p => checked(parse(p, portsOnly(using _)), "asset parameter list"))
@@ -81,6 +88,15 @@ private[parser] final class SourceReader(src: String, path: String):
       cursor += 1
       skipTrivia()
     imports.toList
+
+  /** The name also starts Go identifiers, so it can't contain an underscore or look like a type. */
+  private def moduleName(name: String): String =
+    if !name.matches("[a-z][a-zA-Z0-9]*") then
+      sys.error(s"Invalid module name '$name'. Use letters and digits, starting with a lowercase letter")
+    if reservedConstants(name) || FormosaType.scalarTypes.exists(_.render == name) ||
+        Set("bytes", "list", "formosa")(name)
+    then sys.error(s"'$name' has another meaning in Formosa. Use a plural such as 'strings' as a module name")
+    name
 
   private def generated(name: String): Unit =
     sources = sources.copy(generatedCallables = sources.generatedCallables.updated(name, source(location)))
@@ -101,9 +117,12 @@ private[parser] final class SourceReader(src: String, path: String):
   private def declaration(): Unit =
     val start = cursor
     location = start
-    val header = lines(start).stripTrailing
+    val line = lines(start).stripTrailing
+    val hide = line.startsWith("private ")
+    val header = if hide then line.stripPrefix("private ").trim else line
     if header.startsWith("#") then sys.error("Markdown headings are unsupported. Use .fz declarations.")
-    if header.head.isWhitespace then sys.error("Unexpected indentation. Declarations start in column one.")
+    if line.head.isWhitespace then sys.error("Unexpected indentation. Declarations start in column one.")
+    if hide && !header.startsWith("flow ") then sys.error("Only a flow can be private")
     val kind = if header.startsWith("static asset ") then "static asset" else header.takeWhile(_ != ' ')
     val rest = header.drop(kind.length).trim
     cursor += 1
@@ -145,6 +164,9 @@ private[parser] final class SourceReader(src: String, path: String):
           case ("static asset", None) => Port("body", FormosaType.String)
           case (_, Some((label, tpe))) => Port(label.getOrElse(if kind == "static asset" then "body" else name), tpe)
           case _ => sys.error(s"Expected output type for $kind '$name'")
+        if hide then
+          if name.equalsIgnoreCase("Main") then sys.error("'Main' starts the program and can't be private")
+          hidden += name
         readCallable(kind, name, inputs, output, result.flatMap(_._1))
       case _ => sys.error(s"Expected a .fz declaration, found '$header'")
 
@@ -329,8 +351,10 @@ private[parser] final class SourceReader(src: String, path: String):
         }
       case "builtin" =>
         sources = sources.copy(builtins = sources.builtins.updated(name, header))
-        val values = BuiltinParser.effectsFor(name, inputs, output, declared)
-        builtins += BuiltinDef(name, inputs, output, description, BuiltinParser.runtimeFamilyFor(name, values), values)
+        // The runtime knows a builtin by its full name.
+        val full = module.fold(name)(m => s"${m.name}.$name")
+        val values = BuiltinParser.effectsFor(full, inputs, output, declared)
+        builtins += BuiltinDef(name, inputs, output, description, BuiltinParser.runtimeFamilyFor(full, values), values)
       case "static asset" =>
         sources = sources.copy(staticAssets = sources.staticAssets.updated(name, header))
         sources = sources.copy(contents = sources.contents.updated(name, SourceRef(path, bodyStart + 1, Some(3))))

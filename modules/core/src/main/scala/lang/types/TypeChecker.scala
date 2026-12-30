@@ -411,7 +411,9 @@ final class TypeChecker(
     else
       table.callable(callee) match
         case None =>
-          unusable(s"Unknown static asset, builtin, generated callable, or flow '$callee'$place")
+          val advice = table.suggestions(callee).map(name => s"'$name'")
+          val hint = if advice.isEmpty then "" else s". Did you mean ${advice.mkString(" or ")}?"
+          unusable(s"Unknown static asset, builtin, generated callable, or flow '$callee'$place$hint")
         case Some(Signature(inputs, output)) =>
           if inputs.size != args.size then
             val needed = if inputs.size == 1 then "1 argument" else s"${inputs.size} arguments"
@@ -461,10 +463,12 @@ final class TypeChecker(
   /** The one struct with exactly these fields that accepts the values. */
   private def structLiteral(value: FlowExpr, fields: List[(String, FlowExpr)], scope: Scope): (FlowExpr, Kind) =
     val names = fields.map(_._1).toSet
-    val candidates = table.structs.values.filter(_.fields.map(_.name).toSet == names).toList.sortBy(_.name)
+    val candidates = table.literalStructs.filter(_.fields.map(_.name).toSet == names)
     def chosen(definition: StructDef, result: FlowExpr) = result -> Kind.Known(Named(definition.name))
     candidates match
-      case Nil        => failed(s"No struct has exactly the fields ${fields.map(_._1).mkString(", ")}", value)
+      case Nil =>
+        val hint = table.moduleStructs(names).headOption.fold("")(s => s" here. Write the type, such as x: $s = {...}")
+        failed(s"No struct has exactly the fields ${fields.map(_._1).mkString(", ")}$hint", value)
       case List(only) => chosen(only, structValue(value, fields, only, scope))
       case many =>
         val attempts = many.map(definition => definition -> attempt(structValue(value, fields, definition, scope)))
@@ -524,7 +528,7 @@ final class TypeChecker(
       case _ =>
         val (target, tpe) = infer(base, scope)
         def missing(message: String): Kind =
-          report(message, field.info.source)
+          report(message + localInstead(base, scope), field.info.source)
           Kind.Failed
         val result = tpe match
           case Kind.Known(_: (ListOf | Array)) if name == "length" => Kind.Known(Int32)
@@ -538,6 +542,12 @@ final class TypeChecker(
           case Kind.Known(other) => missing(s"${other.render} has no field '$name'")
           case other             => other
         Field(target, name)(using record(field, result)) -> result
+
+  /** Explains why `strings.length` doesn't mean the module. */
+  private def localInstead(base: FlowExpr, scope: Scope): String = base match
+    case Var(name) if scope.names.contains(name) && table.isModule(name) =>
+      s". '$name' is a local value here, not the module. Rename it to use the module"
+    case _ => ""
 
   // ───── list functions ──────────────────────────────────────────────────────
 
@@ -567,7 +577,11 @@ final class TypeChecker(
     def body(lambda: Lambda, value: FlowExpr): FlowExpr = Lambda(lambda.params, value)(using lambda.info)
 
     if !listFunctions.contains(name) then
-      failed(s"Unknown list function '$name'. Lists have length, ${listFunctions.mkString(", ")}", call)
+      base match
+        case Var(id) if !scope.names.contains(id) => failed(s"Unknown name or module '$id'", call)
+        case _ =>
+          val known = s"Lists have length, ${listFunctions.mkString(", ")}"
+          failed(s"Unknown list function '$name'. $known${localInstead(base, scope)}", call)
     else
       val (inferred, tpe) = infer(base, scope)
       val (target, element) = (inferred, tpe) match
@@ -868,7 +882,7 @@ object TypeChecker:
   private[types] final case class Scope(names: Map[String, Kind], recur: Option[List[(String, Kind)]] = None):
     def bind(name: String, tpe: Kind): Scope = copy(names = names.updated(name, tpe))
 
-  private val listFunctions: List[String] = List("map", "filter", "fold", "take", "drop")
+  private[lang] val listFunctions: List[String] = List("map", "filter", "fold", "take", "drop")
 
   private def matchable(tpe: FormosaType): Boolean =
     tpe == Int32 || tpe == Int64 || tpe == Float64 || tpe == Bool || tpe == FormosaType.String

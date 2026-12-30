@@ -51,7 +51,7 @@ object GuaranteeReporter:
 
       val staticAssets = program.staticAssets.filter(b => trace.staticAssets.contains(b.name)).map { asset =>
         val name = asset.name
-        val deps = AssetReferences.extract(asset.body.content)
+        val deps = AssetReferences.extract(asset.body.content).filter(trace.staticAssets.contains)
         CallableReport(name, "staticAsset", asset.inputs, asset.output, program.sources.callable(name),
           Nil, deps.sorted, "source", Unchecked, Nil, Nil, None, testsFor(Nil))
       }

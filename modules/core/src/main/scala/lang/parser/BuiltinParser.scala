@@ -17,6 +17,7 @@ private[parser] object BuiltinParser:
       "lowercase"      -> (List(Text), Text),
       "characters"     -> (List(Text), ListOf(Text)),
       "decimalValue"   -> (List(Text), Float32),
+      "strings.length" -> (List(Text), Int32),
       "trustedHtml"    -> (List(Text), Html),
       "htmlText"       -> (List(Html), Text)
     )
@@ -39,6 +40,6 @@ private[parser] object BuiltinParser:
     val families = effects.map(_.takeWhile(_ != '.')).filter(_.nonEmpty).toList.distinct
     families match
       case family :: Nil => family
-      case Nil if purePrimitive(name) => "foundation"
+      case Nil if purePrimitive(name) => ModuleNames.moduleOf(name).getOrElse("foundation")
       case Nil           => sys.error(s"Builtin '$name': cannot infer runtime family from empty effect names")
       case many          => sys.error(s"Builtin '$name': effects span multiple runtime families: ${many.sorted.mkString(", ")}")

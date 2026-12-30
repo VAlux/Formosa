@@ -14,7 +14,7 @@ import scala.util.control.NonFatal
   *   - Transitive imports (A imports B imports C)
   *   - Diamond imports (A imports B and C, both import D — D is included once)
   *   - Circular import detection (error)
-  *   - Name conflicts across files (error)
+  *   - Name conflicts across files, and two modules with one name (error)
   *
   * The `Main` flow of any imported file is silently excluded so a file can be used both stand-alone and as a library
   * without modification.
@@ -40,7 +40,8 @@ object ImportResolver:
       src <- read(entrySource, None)
       parsed <- Parser.parseRaw(src, entrySource.displayPath)
       (imports, parsedLocalRaw) = parsed
-      localRaw <- materializeGeneratedCallables(parsedLocalRaw, entrySource)
+      generated <- materializeGeneratedCallables(parsedLocalRaw, entrySource)
+      localRaw <- linkImports(generated, imports, entrySource)
       initState = MergeState(emptyRaw, Set.empty)
       afterImports <- imports.foldLeft[Result[MergeState]](Right(initState)) { (stateResult, directive) =>
         stateResult.flatMap(state =>
@@ -81,7 +82,8 @@ object ImportResolver:
       src <- read(source, Some(importedFrom.source))
       parsed <- Parser.parseRaw(src, source.displayPath)
       (importPaths, parsedLocalRaw) = parsed
-      localRaw <- materializeGeneratedCallables(parsedLocalRaw, source)
+      generated <- materializeGeneratedCallables(parsedLocalRaw, source)
+      localRaw <- linkImports(generated, importPaths, source)
       localFiltered = excludeMain(localRaw)
       newVisiting = visiting + source.id
       afterTransitive <- importPaths.foldLeft[Result[MergeState]](Right(state)) { (stateResult, directive) =>
@@ -98,6 +100,16 @@ object ImportResolver:
       ),
       includedFiles = afterTransitive.includedFiles + source.id
     )
+
+  /** Records which files the source imports, so that names can be resolved after the merge. */
+  private def linkImports(
+      raw: RawProgramDef,
+      imports: List[ImportDirective],
+      source: ImportSource
+  ): Result[RawProgramDef] =
+    Result.sequence(imports.map(resolveImport(source, _).map(_.displayPath))).map { paths =>
+      raw.copy(files = raw.files.map(_.copy(imports = paths)))
+    }
 
   /** Returns `raw` with any `Main` flow removed. */
   private def excludeMain(raw: RawProgramDef): RawProgramDef =
@@ -117,7 +129,8 @@ object ImportResolver:
       rawFlows = incoming.rawFlows ++ acc.rawFlows,
       assets = incoming.assets ++ acc.assets,
       derives = incoming.derives ++ acc.derives,
-      sources = incoming.sources ++ acc.sources
+      sources = incoming.sources ++ acc.sources,
+      files = incoming.files ++ acc.files
     )
 
   private def checkConflicts(existing: RawProgramDef, incoming: RawProgramDef, incomingPath: String): Result[Unit] =
@@ -130,6 +143,18 @@ object ImportResolver:
         _.generatedNames
       )).toSet
     val diagnostics = ListBuffer.empty[Diagnostic]
+
+    for
+      header <- incoming.files.flatMap(_.module)
+      other <- existing.files.find(_.module.exists(_.name == header.name))
+    do
+      diagnostics += Diagnostic(
+        DiagnosticDomain.importing,
+        s"Two modules have the name '${header.name}': '$incomingPath' and '${other.path}'",
+        Some(header.source)
+      )
+    // Every declaration would clash as well.
+    if diagnostics.nonEmpty then return Result.fromDiagnostics(diagnostics.toList, ())
 
     incoming.staticAssets.foreach { b =>
       if existingStaticAssetNames.contains(b.name) || existingBuiltinNames.contains(b.name) || existingFlowNames.contains(

@@ -26,6 +26,7 @@ object GoRuntimeLibrary:
     case "log"      => Set("log")
     case "process"  => Set("bytes", "os", "os/exec")
     case "random"   => Set("crypto/rand", "math/big", "time")
+    case "strings"  => Set("unicode/utf8")
     case "terminal" => Set("bufio", "fmt", "os", "os/exec", "os/signal", "strings", "sync/atomic", "syscall", "time")
     case "time"     => Set("time")
     case _           => Set.empty
@@ -38,6 +39,7 @@ object GoRuntimeLibrary:
     case "log"      => List(source("log.go"))
     case "process"  => List(source("error_code.go"), source("process.go"))
     case "random"   => List(source("random.go"))
+    case "strings"  => List(source("strings.go"))
     case "terminal" => List(source("terminal.go"))
     case "time"     => List(source("time.go"))
     case _           => Nil

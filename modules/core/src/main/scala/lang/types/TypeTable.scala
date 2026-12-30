@@ -6,12 +6,45 @@ import lang.model.{FormosaType, Port}
 
 final case class Signature(inputs: List[Port], output: Port)
 
-/** Every declared type and callable of a program after imports are merged. The checker never changes it. */
+/** How one source file sees the modules of a program.
+  *
+  * @param plain
+  *   whether the file can use a struct, given by its full name, without a module prefix
+  * @param modules
+  *   public callables and types of each imported module
+  */
+final case class ModuleView(plain: String => Boolean = _ => true, modules: Map[String, Set[String]] = Map.empty)
+
+/** Every declared type and callable of a program after imports are merged, by full name. The checker never changes it.
+  */
 final class TypeTable(
     enums: Map[String, Finite],
     val structs: Map[String, StructDef],
-    signatures: Map[String, Signature]
+    signatures: Map[String, Signature],
+    view: ModuleView = ModuleView()
 ):
+  def seenBy(file: ModuleView): TypeTable = TypeTable(enums, structs, signatures, file)
+
+  /** Structs that a literal without a type can mean. */
+  lazy val literalStructs: List[StructDef] = structs.values.filter(s => view.plain(s.name)).toList.sortBy(_.name)
+
+  /** Structs with these fields in imported modules. A literal needs a written type to use them. */
+  def moduleStructs(fields: Set[String]): List[String] =
+    structs.values
+      .filter { s =>
+        val (module, name) = s.name.splitAt(s.name.lastIndexOf('.').max(0))
+        !view.plain(s.name) && view.modules.get(module).exists(_(name.drop(1))) && s.fields.map(_.name).toSet == fields
+      }
+      .map(_.name)
+      .toList
+      .sorted
+
+  def isModule(name: String): Boolean = view.modules.contains(name)
+
+  /** Names with a prefix that `name` could stand for. */
+  def suggestions(name: String): List[String] =
+    view.modules.toList.collect { case (module, names) if names(name) => s"$module.$name" }.sorted
+
   def callable(name: String): Option[Signature] = signatures.get(name)
 
   def domain(name: String): Option[Finite] = enums.get(name)

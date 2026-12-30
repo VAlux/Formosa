@@ -23,7 +23,7 @@ object ContractTypeChecker:
     case Membership(value: Expr, names: List[String], at: Int) extends Expr(at)
     case Conditional(test: Expr, yes: Expr, no: Expr, at: Int) extends Expr(at)
 
-  private val tokens = """[a-zA-Z_][a-zA-Z_0-9]*(?:\.[a-zA-Z_][a-zA-Z_0-9]*|\[[0-9]+\])?|[0-9]+|==|!=|<=|>=|\S""".r
+  private val tokens = """[a-zA-Z_][a-zA-Z_0-9]*(?:(?:\.[a-zA-Z_][a-zA-Z_0-9]*)+|\[[0-9]+\])?|[0-9]+|==|!=|<=|>=|\S""".r
   private val operators = Operator.values.map(op => op.token -> op).toMap
 
   final case class Error(message: String, source: SourceRef) extends RuntimeException(message)
@@ -149,8 +149,9 @@ object ContractTypeChecker:
 
     def resolve(name: String, at: Int): Predicate =
       val binding = if resultAlias.contains(name) then "result" else name
-      binding.split("[.]").toList match
-        case id :: value :: Nil if domains.contains(id) && !env.contains(name) => variant(domains(id), value, at)
+      // An enum from a module has a prefix, as in `files.Kind.Folder`.
+      binding.splitAt(binding.lastIndexOf('.').max(0)) match
+        case (id, value) if domains.contains(id) && !env.contains(name) => variant(domains(id), value.drop(1), at)
         case _ => Ref(binding, reference(binding, at))
 
     def reference(name: String, at: Int): FormosaType =

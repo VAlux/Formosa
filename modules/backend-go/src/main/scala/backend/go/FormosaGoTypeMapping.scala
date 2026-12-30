@@ -82,7 +82,7 @@ object FormosaGoTypeMapping:
     "recover"
   )
 
-  def enumName(domain: FormosaType.Finite): String = s"__fm_enum_${domain.id.length}_${domain.id}"
+  def enumName(domain: FormosaType.Finite): String = s"__fm_enum_${domain.id.length}_${sanitizeToken(domain.id)}"
   def variantName(domain: FormosaType.Finite, name: String): String = s"${enumName(domain)}_$name"
 
   def mapType(formosaType: FormosaType): String = formosaType match

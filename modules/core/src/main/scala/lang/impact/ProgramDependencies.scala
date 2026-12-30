@@ -153,12 +153,13 @@ object ProgramDependencies:
       }
 
     private def staticAssets(): Unit =
+      val names = p.staticAssets.map(_.name).toSet
       p.staticAssets.foreach { b =>
         val content = b.body.content
         add(Declaration(
           call(b.name), "staticAsset", sources.staticAssets.get(b.name),
           Map("signature" -> hash((b.body.contentType, b.output)), "content" -> hash(content)),
-          edges("assets" -> AssetReferences.extract(content).map(call))
+          edges("assets" -> AssetReferences.extract(content).filter(names).map(call))
         ))
       }
 

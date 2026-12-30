@@ -38,5 +38,5 @@ class AssetInlinerSuite extends munit.FunSuite:
     assertEquals(expanded("page"), "[X]")
 
   test("other braces stay as they are"):
-    val content = "`${render()} ${a}` {{ name }} {{ call(1) }} {{}}"
+    val content = "`${render()} ${a}` {{ name }} {{ call(1) }} {{ user.name() }} {{}}"
     assertEquals(AssetInliner.expand(Map("page" -> content))("page"), content)

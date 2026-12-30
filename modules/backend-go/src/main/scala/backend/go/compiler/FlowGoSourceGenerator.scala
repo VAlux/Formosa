@@ -47,10 +47,13 @@ object FlowGoSourceGenerator:
       allFlows: Map[String, OrderedFlow],
       generatedDefs: Map[String, GeneratedCallableDef] = Map.empty
   ): Env =
+    // A local value such as `strings_length` can't hide the function of `strings.length`.
+    val callables = assets.keys ++ builtinDefs.keys ++ allFlows.keys ++ generatedDefs.keys
+    val prefixed = callables.filter(_.contains('.')).map(sanitizeName)
     Env(
       names = inputs.map(port => port.name -> s"in_${sanitizeName(port.name)}").toMap,
       types = inputs.map(port => port.name -> port.tpe).toMap,
-      usedNames = inputs.map(port => s"in_${sanitizeName(port.name)}").toSet ++ packageNames,
+      usedNames = inputs.map(port => s"in_${sanitizeName(port.name)}").toSet ++ packageNames ++ prefixed,
       structMap = structMap,
       assets = assets,
       builtinDefs = builtinDefs,

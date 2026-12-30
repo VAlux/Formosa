@@ -96,14 +96,23 @@ private[parser] final class FlowBodyParser(
 
   /** `name = value`, as opposed to an expression that contains `=` in a comparison, label or string. */
   private val assignmentStart =
-    """(?s)[A-Za-z0-9_]+[ \t]*(:[ \t]*[A-Za-z_\[][A-Za-z0-9_<>:, \t\[\]]*)?=(?!=).*""".r
+    """(?s)[A-Za-z0-9_]+[ \t]*(:[ \t]*[A-Za-z_\[][A-Za-z0-9_<>.:, \t\[\]]*)?=(?!=).*""".r
 
   private def isAssignment(text: String): Boolean = assignmentStart.matches(text)
 
-  private def parseBareCallExpr(text: String): Option[RawFlowExpr.Call] =
+  /** Whether the line is a call such as `printLine(text)` or `terminal.printLine(text)`. */
+  private def isBareCall(text: String): Boolean =
     parse(text, FlowExpressionGrammar(SourceLines.none).inlineFlowExpr(using _)) match
-      case Parsed.Success(call: RawFlowExpr.Call, _) => Some(call)
-      case _                                         => None
+      case Parsed.Success(_: RawFlowExpr.Call, _)                              => true
+      case Parsed.Success(RawFlowExpr.Method(RawFlowExpr.Var(_), _, _, _), _) => true
+      case _                                                                   => false
+
+  /** A statement with a prefix has to be a call to a module, because the result of a list function would be lost. */
+  private def asStatement(expr: RawFlowExpr): RawFlowExpr = expr match
+    case RawFlowExpr.Located(inner, lines) => RawFlowExpr.Located(asStatement(inner), lines)
+    case RawFlowExpr.Method(RawFlowExpr.Var(module), name, args, _) =>
+      RawFlowExpr.Call(s"$module.$name", args)(using expr.info)
+    case other => other
 
   private def parseLoopBindings(text: String, lineIdx: Int): List[(String, RawFlowExpr)] =
     val lines = sourceLines(text, lineIdx)
@@ -307,10 +316,10 @@ private[parser] final class FlowBodyParser(
         val (stmt, after) = parseIfStatement(line, line.content, idx + 1)
         statements = statements :+ regionStatement(line)(stmt)
         idx = after
-      else if parseBareCallExpr(line.content).nonEmpty || isMatchHeader(line.content) then
+      else if isBareCall(line.content) || isMatchHeader(line.content) then
         val (expr, after) = parseStandaloneExpr(line, idx + 1)
         if hasFollowingSibling(after, bodyIndent) then
-          statements = statements :+ RawFlowStmt.Discard(expr)(using info(idx))
+          statements = statements :+ RawFlowStmt.Discard(asStatement(expr))(using info(idx))
           idx = after
         else
           resultExpr = Some(expr)
@@ -486,9 +495,9 @@ private[parser] final class FlowBodyParser(
             val (stmt, after) = parseIfStatement(line, line.content, idx + 1)
             statements = statements :+ stmt
             idx = after
-          else if parseBareCallExpr(line.content).nonEmpty || isMatchHeader(line.content) then
+          else if isBareCall(line.content) || isMatchHeader(line.content) then
             val (expr, after) = parseStandaloneExpr(line, idx + 1)
-            statements = statements :+ RawFlowSurfaceStmt.Bind("_", expr)(using info(idx))
+            statements = statements :+ RawFlowSurfaceStmt.Bind("_", asStatement(expr))(using info(idx))
             idx = after
           else if line.content.startsWith("var ") then
             val (stmt, after) = parseMutableDecl(line, idx + 1)

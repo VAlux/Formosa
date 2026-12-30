@@ -66,7 +66,8 @@ object TestRunner extends BackendTestRunner:
         val orderedDeps = reachableFlows.toMap
         val typeSource = "types.go" -> GoSourceTemplateEngine.renderTypesFile(program.structs, program.enums)
         val flowSources = orderedDeps.values.toList.sortBy(_.name).map { flow =>
-          s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(flow.name)}.go" ->
+          // Go ignores files that end in _test.go or in the name of another platform.
+          s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(flow.name)}_flow.go" ->
             StructuredFlowGoGenerator.renderFlow(
               flow,
               assets,
