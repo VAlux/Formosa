@@ -2,8 +2,7 @@
 
 Small command-line tools and services should work without calling `curl`, `find` or a shell.
 
-**Needs** [enums with values](03-enum-values.md), because most of these functions can fail, and
-[module names](05-module-names.md). [Back to the roadmap](../../ROADMAP.md)
+**Needs** [enums with values](03-enum-values.md), because most of these functions can fail. [Back to the roadmap](../../ROADMAP.md)
 
 The full list is in [batteries included](../plans/batteries-included.md#third-everyday-programs).
 
@@ -49,8 +48,7 @@ is last because several requests at once need a rule for effects that run at the
 - Tests use temporary folders, a local server and programs that ship with the test suite. None needs the network.
 - A file name with spaces, quotes and a line break passes through `processes.run` unchanged.
 - Stopping a program during `writeSafely` leaves either the old file or the new one.
-- Build two programs from [the showcase list](../../SHOWCASE.md) that need a shell today, such as the backup keeper and the
-  uptime watcher, without one.
+- Build two programs that need a shell today without one, such as a backup tool and an uptime monitor.
 
 ## Out of scope
 

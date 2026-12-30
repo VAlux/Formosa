@@ -15,7 +15,7 @@ enum Result<T, E>
 
 **Outcome.** A missing value or a failure is part of the type, and the compiler makes the caller handle it.
 
-**Needs** [milestone 1](01-type-checker.md) and, for generic enums, [milestone 2](02-generics.md).
+**Needs** [milestone 2](02-generics.md) for generic enums. Steps 1 and 2 can start without it.
 [Back to the roadmap](../../ROADMAP.md)
 
 ## What exists today
@@ -28,8 +28,8 @@ file = fsReadText("notes.txt")
 text = file.content
 ```
 
-Enums are also barred from blocks, JSON codecs, builtins and `Main`. Programs convert them by hand. In console pong, a block
-takes three numbers instead of the game state for this reason.
+Enums are also barred from JSON codecs, builtins and `Main`. Programs convert them by hand. Console pong decodes its level names
+itself for this reason.
 
 ## The language
 
@@ -66,18 +66,16 @@ still be dropped, as today.
 
 ## Option and Result
 
-They live in `std/foundation/option.fz` and `std/foundation/result.fz` as ordinary generic enums, with flows such as these.
+They are ordinary generic enums in library files without a module name, so programs write `Option<int>`. Their functions live
+in the modules `options` and `results`.
 
 | Function | Gives |
 | --- | --- |
-| `valueOr(option, fallback)` | The value, or the fallback |
-| `isSome(option)` | Whether there is a value |
-| `mapOption(option, x => ...)` | The changed value, if there is one |
-| `okOr(result, fallback)`, `mapResult(result, x => ...)` | The same for `Result` |
-| `toResult(option, error)` | `Err(error)` when there is no value |
-
-Final names depend on [module names](05-module-names.md), which would allow `options.valueOr`. Finish that milestone before
-publishing these.
+| `options.valueOr(option, fallback)` | The value, or the fallback |
+| `options.isSome(option)` | Whether there is a value |
+| `options.map(option, x => ...)` | The changed value, if there is one |
+| `results.valueOr(result, fallback)`, `results.map(result, x => ...)` | The same for `Result` |
+| `options.toResult(option, error)` | `Err(error)` when there is no value |
 
 **No shortcut for passing errors on yet.** Several fallible steps in a row mean nested matches. Languages solve this with an
 operator such as `?`, which returns early. Flows have no early return, so this needs its own design. Collect examples from
@@ -87,17 +85,13 @@ operator such as `?`, which returns early. Flows have no early return, so this n
 
 | Place | Rule |
 | --- | --- |
-| Blocks | Allowed in inputs, outputs and tests. Go code sees one named type for each enum, with a constant or a constructor for each variant |
 | JSON, enum without values | The variant name: `"Delayed"`. An unknown name is a decoding error |
 | JSON, enum with values | `{"type": "Circle", "radius": 2.0}`. A field named `type` is therefore rejected in an enum with `@derives json` |
 | JSON, `Option<T>` in a struct field | The value itself, or `null`. A missing field also decodes as `None`. This is the one special case in the compiler |
 | `Main` | An enum without values can be an input, given by name. Its usage text lists the names |
-| Builtins | Allowed, so runtime functions can return `Result` |
+| Builtins | Allowed, so runtime functions can return `Result`. Go code sees one named type for each enum, with a constant or a constructor for each variant |
 | Exports | As today: only enums without values |
 | Proofs | Enums without values work as today. Others are reported as unsupported until [milestone 9](09-wider-proofs.md) |
-
-**The block prompt must not change for blocks without enums.** The shared prompt is part of every stored block's digest. Add the
-explanation only when a signature contains an enum, as was done for lists.
 
 ## Moving the library
 
@@ -124,20 +118,20 @@ program that uses a decoder, so do it together with that later release.
 | Step | Change | Size |
 | --- | --- | --- |
 | 1 | Enums with values in flows and tests, without type parameters | M |
-| 2 | Enums without values in blocks, JSON and `Main` | M |
+| 2 | Enums without values in builtins, JSON and `Main` | M |
 | 3 | Generic enums | S |
 | 4 | `Option`, `Result`, their functions and the rule about ignored results | S |
-| 5 | Enums with values in blocks, builtins and JSON | M |
+| 5 | Enums with values in builtins and JSON | M |
 | 6 | Impact, editor grammar and documentation | S |
 
-Steps 1 and 2 don't need milestone 2 and are useful alone.
+Steps 1 and 2 are useful alone.
 
 ## Checks
 
 - Leaving out a variant, naming it twice or binding the wrong number of fields is an error at the right line.
 - Adding a variant to an enum makes `impact` list every match that must change, as it does today.
 - Every value survives a round trip through JSON. Wrong tags, missing fields and extra variants give an error, not a crash.
-- The flight policy's proofs, export and digests are identical.
+- The flight policy's proofs and export are identical.
 - Rewrite the file handling in `leaderboard.fz`. The new version has no way to read content after a failed read.
 
 ## Decisions to confirm

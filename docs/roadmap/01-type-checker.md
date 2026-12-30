@@ -133,7 +133,7 @@ The number in brackets is the row in the tables.
 | Notation | Meaning |
 | --- | --- |
 | `Γ` | The names in scope and their types. `x :var T` marks a name declared with `var` |
-| `Δ` | The declared structs, enums, flows, blocks and builtins. It is fixed, so the rules use it without writing it |
+| `Δ` | The declared structs, enums, flows and builtins. It is fixed, so the rules use it without writing it |
 | `Γ ⊢ e ⇒ T` | **Infer:** `e` has type `T` |
 | `Γ ⊢ e ⇐ T` | **Check:** `e` is accepted where `T` is expected |
 | `Γ ⊢ {e₁ … eₙ} ⇒ T` | **Agree:** the expressions share the type `T` |
@@ -467,8 +467,6 @@ It is optional everywhere. Milestones 2 and 3 rely on it for values such as `Opt
 
 - **The checker returns the same `Flow` tree** that `EnumResolver` did, because fingerprints hash it. Types and positions travel
   beside the nodes in `NodeInfo`, outside equality and hashing.
-- **Block tests keep number literals as written.** They are part of the block digest. The checker records the wider type beside
-  the literal instead of replacing it.
 - **Report every error in one run**, not just the first one in each flow.
 
 ## Order of work
@@ -478,9 +476,9 @@ All steps are done.
 | Step | Change | Size |
 | --- | --- | --- |
 | 1 | Report a wrong number of arguments. This is a small fix that can ship alone, because a program can silently do the wrong thing today | S |
-| 2 | Record block digests and generated Go for all examples and library files. Turn the mistakes above into a test table with the expected message and line | S |
+| 2 | Record the generated Go for all examples and library files. Turn the mistakes above into a test table with the expected message and line | S |
 | 3 | Write `TypeChecker` with the rules above and use it for flows | L |
-| 4 | Use it for flow and block tests | M |
+| 4 | Use it for tests | M |
 | 5 | Carry types through the ordered form. For now, Go generation still infers its own and fails if the two disagree | M |
 | 6 | Remove the second inference and `EnumResolver` | S |
 | 7 | Bindings with a type | S |
@@ -493,7 +491,7 @@ Step 5 was the safety net. The full test suite ran with both versions active, an
 | Check | Result |
 | --- | --- |
 | `parse` reports each mistake once, at its line, also in unused flows and tests | Covered by `TypeCheckerSuite` |
-| All 46 examples and library files parse, with the same block digests and generated Go | Yes. `CheckerGoldenSuite` keeps checking the digests |
+| All 46 examples and library files parse, with the same generated Go | Yes. `CheckerGoldenSuite` keeps checking their fingerprints |
 | Go compiles random programs that follow the rules | About 3,200 flows from 40 seeds. `RandomProgramSuite` repeats a smaller run |
 | No type error comes from Go generation or the Go compiler | None in the test suites or random programs |
 | `parse examples/console-pong/main.fz` takes about as long as before | 1.60 seconds on the JVM, compared with 1.55 before |

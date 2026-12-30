@@ -3,7 +3,7 @@
 Snake, the focus timer and console pong each contain their own colors, key decoding and drawing. One shared toolkit should
 replace all three.
 
-**Needs** [enums with values](03-enum-values.md) for key events and [module names](05-module-names.md).
+**Needs** [enums with values](03-enum-values.md) for key events.
 [Back to the roadmap](../../ROADMAP.md)
 
 The full list is in [batteries included](../plans/batteries-included.md#second-a-terminal-toolkit).
@@ -44,7 +44,7 @@ enum Key
 | 4 | `canvases` | M |
 | 5 | `prompts` | M |
 
-Steps 1 and 2 need only module names, so they can ship first.
+Steps 1 and 2 need no other milestone, so they can ship now.
 
 ## Checks
 

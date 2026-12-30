@@ -20,9 +20,9 @@ model, requirements and review budget. Give both versions good tools and tests.
 | Question | Measure |
 | --- | --- |
 | Did the change work? | Acceptance failures, regressions and unintended behavior changes |
-| How much human work did it take? | Review time, interventions and time spent correcting specifications or code |
+| How much human work did it take? | Review time, interventions and time spent correcting code |
 | What did automation cost? | Elapsed time, model spend, retries and verification time |
-| Can another developer reproduce it? | Clean builds, reuse of stored code and successful proof replay |
+| Can another developer reproduce it? | Clean builds and successful proof replay |
 
 Record the initial setup separately from the recurring cost.
 
@@ -40,7 +40,7 @@ stuck.
 | 1 | Choose the application, and write the 30 changes and the hidden acceptance suite | M |
 | 2 | Build both starting versions and check them against the suite | M |
 | 3 | Run a trial with three changes to test the process | S |
-| 4 | Run all 30. Use a configured model only with the maintainer's approval and a spending limit | L |
+| 4 | Run all 30. Get the maintainer's approval and a spending limit for the agent first | L |
 | 5 | Publish the changes, results and failures | S |
 
 ## How the result changes the roadmap
@@ -53,8 +53,7 @@ stuck.
 
 **One application and one agent give a first indication, not a general conclusion.** Say so when publishing.
 
-## Decisions to confirm
+## Decision to confirm
 
-1. **Which application?** I recommend an extended flight control example. It already has policies, a data format and a user
-   interface. The risk is that Formosa was developed with it, so someone else should write the changes.
-2. **Before or after milestone 1?** Prepare it now and run it after, because missing type errors would dominate the results.
+**Which application?** I recommend an extended flight control example. It already has policies, a data format and a user
+interface. The risk is that Formosa was developed with it, so someone else should write the changes.

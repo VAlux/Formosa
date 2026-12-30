@@ -16,7 +16,7 @@ flow largest<T: Ordered>(items: list<T>, start: T) -> top: T
 
 **Outcome.** Library authors write a helper once. Callers use it like any other flow, without writing types at the call.
 
-**Needs** [milestone 1](01-type-checker.md). [Back to the roadmap](../../ROADMAP.md)
+**Needs** nothing. It builds on the finished [type checker](01-type-checker.md). [Back to the roadmap](../../ROADMAP.md)
 
 ## What exists today
 
@@ -40,7 +40,7 @@ A value of type `T` can be passed on, stored, returned and put in a list. Anythi
 | Constraint | Allows | Types |
 | --- | --- | --- |
 | None | Moving values around | All except `unit` |
-| `T: Equatable` | `==`, `!=` | Numbers, `bool`, `string`, enums, and structs, arrays and lists of these |
+| `T: Equatable` | `==`, `!=` | Numbers, `bool`, `string`, `html`, enums, and structs, arrays and lists of these |
 | `T: Ordered` | Also `<`, `<=`, `>`, `>=` | Numbers and `string` |
 | `T: Number` | Also `+`, `-`, `*`, `/`, `f"{x}"` and whole number literals that fit an `int` | `int`, `long`, `float`, `double` |
 
@@ -81,7 +81,7 @@ flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
 
 - Only a flow input can have a function type. Functions can't be stored, returned, put in a struct or bound to a name. This
   keeps them out of proofs, JSON and exports.
-- Pass `x => x > limit` or the name of a flow, block or builtin.
+- Pass `x => x > limit` or the name of a flow or builtin.
 - **Effects follow the function.** A flow's own `@effects` cover its body. A caller also has the effects of the function it
   passes, so printing inside `count` is visible in the caller's signature.
 
@@ -106,7 +106,7 @@ Everything after the new pass works as it does today, because it sees only concr
 | Names in Go | `firstOr_int` and `Pair_int_string`. If two would be equal, parsing fails and names both |
 
 Go has its own generics, but using them for flows would push type parameters into the verifier, the exporter and every future
-backend. Generic *blocks* do use them. See [milestone 4](04-generic-blocks.md).
+backend.
 
 ## Effect on other features
 
@@ -115,10 +115,9 @@ backend. Generic *blocks* do use them. See [milestone 4](04-generic-blocks.md).
 | Tests | A test on a generic flow uses ordinary values, and each test picks its own types |
 | Contracts | Not allowed on a generic flow. A contracted flow can call one, and the proof follows the concrete copy. [Milestone 9](09-wider-proofs.md) adds the rest |
 | `Main`, exported policies | Can't be generic, but can call generic flows |
-| Blocks, effects, assets, builtins | Can't be generic. They can use a type such as `Pair<int, string>` |
+| Assets, builtins | Can't be generic. They can use a type such as `Pair<int, string>` |
 | `@derives json` | Not allowed on a generic struct. An ordinary struct with a `Pair<int, string>` field works |
 | `impact` | One entry for each generic flow. Editing it affects every caller |
-| Stored blocks | Unchanged, because no existing signature contains a type parameter |
 
 ## Design
 
@@ -143,7 +142,7 @@ backend. Generic *blocks* do use them. See [milestone 4](04-generic-blocks.md).
 | 5 | Functions as inputs | M |
 | 6 | Reports, impact, editor grammar and documentation | S |
 
-Steps 1 to 4 can ship without step 5. Milestone 3 needs step 5 for functions such as `mapOption`.
+Steps 1 to 4 can ship without step 5. Milestone 3 needs step 5 for functions such as `options.map`.
 
 ## Checks
 
@@ -153,7 +152,7 @@ Steps 1 to 4 can ship without step 5. Milestone 3 needs step 5 for functions suc
   with other types and a function stored in a struct. Each error is at the right line.
 - A mistake inside a generic flow is found even if nothing calls it.
 - A lambda that prints makes its caller effectful.
-- Existing digests and generated Go are identical.
+- Existing programs keep the same fingerprints and generated Go.
 - `leaderboard.fz` uses at least one generic helper and gets shorter.
 
 ## Decisions to confirm
