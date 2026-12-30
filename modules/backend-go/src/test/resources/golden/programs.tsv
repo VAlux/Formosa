@@ -153,7 +153,7 @@ body	printBanner	4f329d63deb4f8b9
 body	quicken	dcce39f8fe39c25f
 body	rallyCall	a83f8aacd5e1add0
 body	readByte	bf356cd83b240467
-body	record	39b6af6a86c359a0
+body	record	46d6775e6768fcdd
 body	recordText	b5f6625be213ccee
 body	render	041077e67d077ba4
 body	renderGame	7b84363aae43c78e
@@ -365,7 +365,7 @@ raw	printBanner	90fad18cf7d22f65
 raw	quicken	995755c10fbd1646
 raw	rallyCall	aed34f6e5b1a612e
 raw	readByte	29e474bf680b886d
-raw	record	0dc93b54d4aa9c78
+raw	record	74c8da4e58c47ec9
 raw	recordText	13619ff860a59852
 raw	render	cf4a8f7a3e8989fc
 raw	renderGame	ff75402146340ff1

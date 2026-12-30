@@ -69,6 +69,28 @@ class GoPolicyExporterSuite extends munit.FunSuite:
         unwrap(PolicyExports.publish(bundle, base.resolve(name)))
     }
 
+  test("an exported flow and its examples can sort"):
+    temporary { base =>
+      def files(body: String, check: String) =
+        val p = unwrap(Parser.parseProgramDef(
+          s"""flow largest(n: int) -> out: int
+             |  out = list<int>[1, n, 2].sortBy(x => -x)[0]
+             |
+             |flow cmp(n: int) -> best: int
+             |  @ensures result <= n
+             |  best = $body
+             |
+             |  test case
+             |    $check
+             |""".stripMargin))
+        val out = base.resolve(s"p${body.length}")
+        unwrap(PolicyExports.publish(unwrap(PolicyExports.prepare(p, GoBackend, "cmp", "policy", None)), out))
+        Using.resource(Files.walk(out))(_.iterator.asScala.map(_.getFileName.toString).toSet)
+      assert(files("list<int>[n, 2].sortBy(x => x)[0]", "expect cmp(5) == 2")("sort.go"))
+      val helper = files("n", "expect cmp(largest(3)) == 3")
+      assert(!helper("sort.go"), helper.toString)
+    }
+
   test("a missing Go toolchain is reported without publishing"):
     temporary { base =>
       Files.writeString(base.resolve("policy.go"), "package policy")

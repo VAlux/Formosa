@@ -47,8 +47,8 @@ A value of type `T` can be passed on, stored, returned and put in a list. Anythi
 Each constraint includes the ones above it, so a parameter never needs two. The set is fixed. There are no user-defined
 constraints and no way to ask which type `T` is.
 
-This also settles two gaps that exist today. `==` on structs, arrays and lists works in tests but not in flows, and strings
-can't be ordered. Both become ordinary operator rules. Strings compare by code point.
+This also settles a gap that exists today. `==` on structs, arrays and lists works in tests but not in flows. It
+becomes an ordinary operator rule. Strings can already be ordered, by code point.
 
 ### Calls
 
@@ -135,7 +135,7 @@ backend.
 
 | Step | Change | Size |
 | --- | --- | --- |
-| 1 | `==` on structs, arrays and lists, and ordering for strings, in flows | S |
+| 1 | `==` on structs, arrays and lists in flows. Ordering for strings is done | S |
 | 2 | Generic structs | M |
 | 3 | Generic flows without constraints, the `Specializer` and their tests | L |
 | 4 | Constraints | S |

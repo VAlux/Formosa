@@ -4,7 +4,7 @@ import lang.*
 import _root_.backend.go.FormosaGoTypeMapping.{copyLists, fieldName, literalToGo, literalType, mapType, quoteGoString, sanitizeName, sanitizeTypeName, textOf}
 import lang.model.*
 import lang.model.flow.Flow.{OrderedBinding, OrderedLoopBinding, OrderedRegion, StructDef}
-import lang.model.flow.{FlowLiteral, FlowOperator, OrderedFlow}
+import lang.model.flow.{FlowExpr, FlowLiteral, FlowOperator, OrderedFlow}
 
 import java.nio.file.Path
 
@@ -67,6 +67,12 @@ object FlowGoSourceGenerator:
     var needed = Set.empty[String]
     TypeDependencies.visit(tree) { case _: OrderedAtom.Text => needed += "strconv" }
     needed
+
+  /** Whether `tree`, a flow or its tests, needs the runtime file for `sortBy`. */
+  def sorts(tree: Any): Boolean =
+    var found = false
+    TypeDependencies.visit(tree) { case _: OrderedAtom.Sorted | FlowExpr.Method(_, "sortBy", _, _, _) => found = true }
+    found
 
   def emitStatements(statements: List[OrderedStmt], env: Env): (List[String], Env) =
     statements.foldLeft((List.empty[String], env)) {
@@ -177,6 +183,7 @@ object FlowGoSourceGenerator:
     case OrderedAtom.Struct(_, tpe)    => tpe
     case OrderedAtom.Array(_, tpe)     => tpe
     case OrderedAtom.Part(target, _, _) => typeOf(target, env)
+    case OrderedAtom.Sorted(target, _)  => typeOf(target, env)
     case OrderedAtom.Field(target, name) =>
       typeOf(target, env) match
         case _: (FormosaType.ListOf | FormosaType.Array) => FormosaType.Int32
@@ -262,6 +269,8 @@ object FlowGoSourceGenerator:
         val part = if keep then "v[:n]" else "v[n:]"
         val limited = s"func(v $list, n int32) $list { n = max(0, min(n, int32(len(v)))); return $part }"
         s"$limited(${renderAtom(target, Some(actualType), env)}, ${renderAtom(count, Some(FormosaType.Int32), env)})"
+      case OrderedAtom.Sorted(target, keys) =>
+        s"__formosa_sort(${renderAtom(target, None, env)}, ${renderAtom(keys, None, env)})"
       case OrderedAtom.Index(target, index, source) =>
         typeOf(target, env) match
           case arrayType: FormosaType.Array =>

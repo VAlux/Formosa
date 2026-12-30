@@ -36,13 +36,13 @@ page covers the order and the choices that affect it.
 
 ### Sorting
 
-`sortBy` is a built-in list function beside `map` and `filter`, used as `board.entries.sortBy(e => -e.score)`. Decided on
-2026-12-30.
+`sortBy` is a built-in list function beside `map` and `filter`, used as `board.entries.sortBy(e => -e.score)`. Done on
+2026-12-30, unreleased.
 
 - The key is a number or a `string`. Items with equal keys keep their order.
-- The runtime sorts the keys and returns positions, so Go never needs to know the item type.
-- It needs neither generics nor functions as inputs, so it can ship before the rest of stage 2. Text keys need the ordering
-  of strings from step 1 of [milestone 2](02-generics.md#order-of-work).
+- The function runs once for each item, in list order. A small runtime function then sorts by the collected keys.
+- It needs neither generics nor functions as inputs, so it shipped before the rest of stage 2.
+- There is no descending order for text yet. Numbers can be negated.
 
 The alternative was a merge sort written as a generic flow. It needs no runtime code, but it would be slower and would have to
 wait for functions as inputs.
@@ -65,8 +65,8 @@ depend on this. Write a separate plan before starting.
 
 - Every function has tests for normal, empty and extreme values.
 - Rewrite console pong with stage 1. It loses its own random numbers and padding and draws the same frames.
-- Rewrite `leaderboard.fz` with stage 2. It keeps its order with `sortBy` instead of two filters.
-- Sorting 100,000 items and building a map of the same size each finish within a second.
+- Rewrite an example with stage 2. `leaderboard.fz` already keeps its order with `sortBy` instead of two filters.
+- Building a map of 100,000 items finishes within a second, as sorting a list of that size does.
 
 ## Decision to confirm
 

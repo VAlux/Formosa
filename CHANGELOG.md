@@ -21,6 +21,9 @@
 - **Breaking.** Static assets are part of the binary. Remove `@path`
 - **Breaking.** `html`, `trustedHtml` and `htmlText` are reserved names
 
+- Sort a list with `entries.sortBy(e => -e.score)`. A key is a number or string, and items with equal keys keep their order
+- Order strings with `<`, `<=`, `>` and `>=`, by Unicode code point
+
 - Give a file its own names with `@module timers`, and write `timers.start(plan)` in files that import it. Structs, enums and
   constants get the prefix too. Files without `@module` work as before
 - Include a static asset from a module with `{{ pages.styles() }}`

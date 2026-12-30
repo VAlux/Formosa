@@ -59,6 +59,8 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
     Files.writeString(context.outputDir.resolve("types.go"), types)
 
     Files.writeString(context.outputDir.resolve("failure.go"), GoRuntimeLibrary.failures)
+    if FlowGoSourceGenerator.sorts(context.flow :: context.allFlows.values.toList) then
+      Files.writeString(context.outputDir.resolve("sort.go"), GoRuntimeLibrary.sorting())
 
     val referencedCallees =
       OrderedFlow.getCalleeNames(context.flow) ++ context.allFlows.values.flatMap(OrderedFlow.getCalleeNames)

@@ -15,7 +15,6 @@ milestone. Finished work is in the [changelog](../../CHANGELOG.md).
 | --- | --- | --- | --- | --- |
 | Array updates (Pong) | `[score[0] + 1, score[1]]` works for two items and not for fifty | `{score with [i]: value}` | M | Any time |
 | Comparing structs, arrays and lists in flows | `==` works on them in tests only | Allow `==` and `!=` | S | [2](../roadmap/02-generics.md) |
-| Ordering strings | `<` accepts numbers only, so text can't be sorted | Allow it, by code point | S | [2](../roadmap/02-generics.md) |
 | Bitwise operators (Pong) | Digit bitmaps are unpacked with division and remainder | Functions such as `bitAnd` and `shiftRight` first, operators later | S | [6](../roadmap/06-core-library.md) |
 | Enums in JSON codecs, builtins and `Main` (Pong) | Levels need a hand-written decoder | Derive the text form of an enum | M | [3](../roadmap/03-enum-values.md) |
 | Optional values and errors | Every builtin has its own `ok` and `code` struct, and nothing makes you check them | Enums with payloads, giving `Option` and `Result` | L | [3](../roadmap/03-enum-values.md) |
@@ -91,7 +90,7 @@ Planned in [milestone 8](../roadmap/08-everyday-programs.md).
 
 | Module | Add | Waiting for |
 | --- | --- | --- |
-| `lists`, `maps`, `sets` | Searching, grouping and lookup. [Sorting](../roadmap/06-core-library.md#sorting) can come earlier | Generic flows |
+| `lists`, `maps`, `sets` | Searching, grouping and lookup. Lists already have `sortBy` | Generic flows |
 | `options`, `results` | Shared error handling | Enums with payloads |
 | `concurrency` | Timers, background tasks, channels | A design for effects across tasks |
 | `sqlite` | Embedded storage | A decision about dependencies outside Go's standard library |

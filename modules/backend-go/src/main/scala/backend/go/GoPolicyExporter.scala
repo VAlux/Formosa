@@ -2,9 +2,10 @@ package backend.go
 
 import backend.go.FormosaGoTypeMapping.*
 import backend.go.source.GoSourceTemplateEngine.renderGoFile
+import runtime.GoRuntimeLibrary
 import lang.*
 import lang.backend.*
-import lang.compiler.{GoToolchain, StructuredFlowGoGenerator, TestHarnessGenerator}
+import lang.compiler.{FlowGoSourceGenerator, GoToolchain, StructuredFlowGoGenerator, TestHarnessGenerator}
 import lang.model.FormosaType
 import lang.model.flow.Flow
 
@@ -109,6 +110,11 @@ object GoPolicyExporter extends PolicyExporter:
           (if deployed(name) then release else tests) += file
         }
       }
+      val (used, helpers) = names.partition(deployed)
+      if used.exists(n => !selection.replaced.contains(n) && FlowGoSourceGenerator.sorts(flows(n))) then
+        release += GeneratedFile("sort.go", GoRuntimeLibrary.sorting(pkg))
+      else if FlowGoSourceGenerator.sorts(helpers.map(flows) ++ selection.examples) then
+        tests += GeneratedFile("sort_test.go", GoRuntimeLibrary.sorting(pkg))
       if selection.examples.nonEmpty then
         val harness = TestHarnessGenerator.renderPackageTests(pkg, selection.examples, Map.empty, flows, internal)
         tests += GeneratedFile("examples_test.go", harness)

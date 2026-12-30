@@ -18,6 +18,10 @@ object GoRuntimeLibrary:
   /** Reports runtime failures without a Go trace. Every program and flow test needs this file. */
   val failures: String = GoSourceTemplateEngine.renderGoFile(Set("fmt", "os"), source("failure.go"))
 
+  /** Orders the items of a list for `sortBy`. Only programs and libraries that use it get this file. */
+  def sorting(packageName: String = "main"): String =
+    GoSourceTemplateEngine.renderGoFile(Nil, source("sort.go"), packageName)
+
   private def importsFor(family: String): Set[String] = family match
     case "foundation" => Set("strings", "strconv", "unicode/utf8")
     case "env"      => Set("os")

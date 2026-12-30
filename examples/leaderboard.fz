@@ -16,11 +16,9 @@ struct Board
   @derives json as boardToJson, boardFromJson
   entries: list<Entry>
 
-// An entry goes below earlier entries with the same score.
+// Sorting keeps the order of equal scores, so an entry goes below earlier ones.
 flow record(board: Board, entry: Entry) -> updated: Board
-  ahead = board.entries.filter(e => e.score >= entry.score)
-  behind = board.entries.filter(e => e.score < entry.score)
-  updated = {entries: (ahead + [entry] + behind).take(Places)}
+  updated = {entries: (board.entries + [entry]).sortBy(e => -e.score).take(Places)}
 
   test keeps scores in order
     first = {name: "Ada", score: 120}

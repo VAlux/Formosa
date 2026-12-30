@@ -100,7 +100,7 @@ field, argument or written type. One mistake gives one message.
 | `x[i]` | `i` is an `int` |
 | `if`, `match` | Branches share one type. The condition is `bool`, and each `case` is a literal of the matched type |
 | `loop` | The type of its `yield`, which must exist. Each `recur` argument is checked against its binding. A start value can use the bindings before it |
-| `map`, `filter`, `fold` | `filter` needs `bool`. The function in `fold` gives the type of the first value |
+| `map`, `filter`, `fold`, `sortBy` | `filter` needs `bool`. The function in `fold` gives the type of the first value. The key in `sortBy` is a number or `string` |
 
 Expressions that must share a type, such as operands, branches and items, take it from the first one that isn't only number
 literals or `[...]`. The others are checked against it. If all are number literals, the widest type wins.
@@ -190,9 +190,9 @@ Every enum match lists each variant exactly once, without `default`. Scalar matc
 
 Flow operators bind in the order unary `-`, `* / %`, `+ -`, one comparison, `not`, `and`, `or`. Operands share one type.
 A number literal takes the type of the other side or its destination. Integers wrap, and
-dividing or taking a remainder by zero gives zero for every numeric type. `+` also joins strings. `%` needs integers, ordering needs numbers, and
-equality also accepts `bool`, `string` and enums. `FlowNormalizer` folds constant arithmetic with the same rules. The
-verifier maps operators to contract terms and reports `/`, `%` and strings as unsupported.
+dividing or taking a remainder by zero gives zero for every numeric type. `+` also joins strings. `%` needs integers.
+Ordering needs numbers or strings, which compare by Unicode code point. Equality also accepts `bool`, `string` and enums.
+`FlowNormalizer` folds constant arithmetic with the same rules. The verifier maps operators to contract terms and reports `/`, `%` and strings as unsupported.
 
 `f"{won} won"` is an interpolated string in flows and flow tests. Braces hold any inline expression of type `int`,
 `long`, `float`, `double`, `bool` or `string`, including calls and nested strings. `{{` and `}}` are literal braces, and other
@@ -219,13 +219,15 @@ the body doesn't need the number. `TypeChecker` checks the bounds and records th
 `list<T>` is an immutable value of any length. `T` is any type except `unit`. `list<int>[1, 2]` is always a list. A plain
 `[1, 2]` is a list where one is expected, such as an output, argument, field or the other side of `+` or `==`. Otherwise it's a
 fixed array, and the two don't convert. `TypeChecker` settles this and records the item type in `FlowExpr.ArrayLiteral`.
-Lists have `length`, indexing, `+`, `map`, `filter`, `fold`, `take` and `drop`. `take` and `drop` limit their count to the list.
+Lists have `length`, indexing, `+`, `map`, `filter`, `fold`, `sortBy`, `take` and `drop`. `take` and `drop` limit their count
+to the list. `sortBy` orders items by the key that its function gives, smallest first. Items with equal keys keep their order.
 `for x in xs:` goes through a list or array, evaluated once. Arrays also have `length`. Flow `==` on lists isn't supported,
 but tests compare them. List functions use method syntax, so they add no names to the shared namespace.
 
 `x => value` and `(total, x) => value` are accepted only as arguments of list functions. Functions aren't values.
 `FlowNormalizer` lowers `map`, `filter`, `fold` and `for x in xs` to `OrderedStmt.Repeat`, so later stages see only loops, and
-effects in a function run in list order. The verifier rejects lists.
+effects in a function run in list order. `sortBy` collects its keys in such a loop, then `OrderedAtom.Sorted` passes them to
+`__formosa_sort` in `runtime/sort.go`. Only programs, tests and exports that sort get this file. The verifier rejects lists.
 
 Go represents a list as a slice that generated code never writes to. `__formosa_join` in `runtime/failure.go` copies the first
 list unless its end is one of the most recent join results, whose spare capacity nobody else uses. Adding items in a loop is

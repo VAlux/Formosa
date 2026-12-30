@@ -84,6 +84,8 @@ object TestRunner extends BackendTestRunner:
             GoSourceTemplateEngine.renderGeneratedCallable(generated, program.structs)
         }
         val runtime = GoRuntimeLibrary.render(builtins.values).map("runtime.go" -> _)
+        val sorting = Option.when(FlowGoSourceGenerator.sorts(orderedDeps.values.toList ++ rootFlow.tests)):
+          "sort.go" -> GoRuntimeLibrary.sorting()
         val harness = TestHarnessGenerator.renderCallableTests(
           callableName = rootFlow.name,
           tests = rootFlow.tests,
@@ -98,7 +100,7 @@ object TestRunner extends BackendTestRunner:
         Logger.info("test", s"running ${rootFlow.tests.size} test(s) for flow '${rootFlow.name}'")
         val result =
           GoToolchain.compileAndRun(
-            typeSource :: (flowSources ++ assetSources ++ generatedSources ++ runtime ++
+            typeSource :: (flowSources ++ assetSources ++ generatedSources ++ runtime ++ sorting ++
               List("failure.go" -> GoRuntimeLibrary.failures, "harness.go" -> harness)),
             GoToolchain.DefaultGoPath
           )

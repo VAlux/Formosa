@@ -631,6 +631,87 @@ class TestRunnerSuite extends munit.FunSuite:
     )
     unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
 
+  test("strings compare by code point and sortBy orders items"):
+    val file = writeTempProgram(
+      """struct Entry
+        |  name: string
+        |  score: int
+        |
+        |enum Side
+        |  Left
+        |  Right
+        |
+        |flow before(a: string, b: string) -> yes: bool
+        |  yes = a < b
+        |
+        |  test follows code points
+        |    expect before("a", "b")
+        |    expect not before("a", "a")
+        |    expect before("Z", "a")
+        |    expect before("", "a")
+        |    expect before("a", "ab")
+        |    expect before("z", "é")
+        |    expect before("\uFFFD", "😀")
+        |    expect "a" < "b"
+        |    expect "b" >= "a"
+        |
+        |flow ranked(entries: list<Entry>) -> out: list<Entry>
+        |  out = entries.sortBy(e => -e.score)
+        |
+        |  test equal keys keep their order
+        |    ada = {name: "Ada", score: 5}
+        |    alan = {name: "Alan", score: 9}
+        |    grace = {name: "Grace", score: 5}
+        |    entries = list<Entry>[grace, alan, ada]
+        |    expect ranked(entries) == [alan, grace, ada]
+        |    expect ranked(entries.sortBy(e => e.name)) == [alan, ada, grace]
+        |    expect entries == [grace, alan, ada]
+        |    expect ranked([]) == []
+        |    expect ranked([ada]) == [ada]
+        |
+        |flow cmp(xs: list<int>) -> out: list<int>
+        |  slices = xs.sortBy(x => x)
+        |  out = slices
+        |
+        |  test names of Go packages stay usable
+        |    expect cmp([3, -1, 2]) == [-1, 2, 3]
+        |
+        |flow number(side: Side) -> n: int
+        |  n =
+        |    side match
+        |      case Left: 1
+        |      case Right: 0
+        |
+        |flow kinds(n: int) -> out: string
+        |  words = ["b", "é", "", "a"].sortBy(w => w).fold("", (text, w) => f"{text}{w},")
+        |  decimals = [2.5, -1, 0].sortBy(d => d).map(d => f"{d}").fold("", (text, d) => f"{text}{d},")
+        |  longs = list<long>[5000000000, 1].sortBy(l => l)[0]
+        |  sides = list<Side>[Side.Left, Side.Right].sortBy(s => number(s))[0] == Side.Right
+        |  nested = list<list<int>>[[1, 2], [3]].sortBy(row => row.length)[0][0]
+        |  same = [3, 1, 2].sortBy(_ => n)[0]
+        |  out = f"{words} {decimals} {longs} {sides} {nested} {same}"
+        |
+        |  test every key type
+        |    expect kinds(0) == ",a,b,é, -1,0,2.5, 1 true 3 3"
+        |
+        |flow many(count: int) -> ok: bool
+        |  var xs = list<int>[]
+        |  var seed = 7
+        |  for _ in 0..count:
+        |    seed := seed * 1103515245 + 12345
+        |    xs := xs + [seed]
+        |  sorted = xs.sortBy(x => x)
+        |  var good = sorted.length == count
+        |  for i in 1..count:
+        |    good := good and sorted[i - 1] <= sorted[i]
+        |  ok = good
+        |
+        |  test a long list
+        |    expect many(100000)
+        |""".stripMargin
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
   test("list failures show values and source lines"):
     def failure(body: String): String =
       val file = writeTempProgram(s"flow item(xs: list<string>, i: int) -> out: string\n  out = xs[i]\n\n  test case\n    $body\n")

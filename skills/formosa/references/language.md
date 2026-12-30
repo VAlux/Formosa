@@ -139,10 +139,13 @@ flow countdown(from: int) -> steps: list<int>
 
 - `[1, 2]` is a list where one is expected: an output, argument, struct field, or the other side of `+` or `==`. In a plain
   binding it's a fixed array, so write `xs = list<int>[1, 2]`. An empty list in a binding also needs its type.
-- Available: `xs + ys`, `xs[i]`, `xs.length`, `map`, `filter`, `fold(start, (total, x) => ...)`, `take(n)`, `drop(n)`. There is no
-  sort or search. Write them with these functions.
+- Available: `xs + ys`, `xs[i]`, `xs.length`, `map`, `filter`, `fold(start, (total, x) => ...)`, `sortBy(x => key)`,
+  `take(n)`, `drop(n)`. There is no search. Write it with these functions.
+- `sortBy` puts the smallest key first. A key is a number or `string`. Items with equal keys keep their order, so sort by the
+  second key first: `entries.sortBy(e => e.name).sortBy(e => -e.score)`. Negate a number for the highest first. The smallest
+  `int` has no positive counterpart, so `-x` leaves it first.
 - An index out of range stops the program. `take` and `drop` accept any count.
-- Functions such as `x => x + 1` hold one inline expression and work only as arguments of `map`, `filter` and `fold`. Call a
+- Functions such as `x => x + 1` hold one inline expression and work only as arguments of `map`, `filter`, `fold` and `sortBy`. Call a
   helper flow for longer logic, and use `for` for actions without a result.
 - `==` between lists works in tests only. Lists can't be `Main` inputs, and flows that use them can't be proven.
 
@@ -195,7 +198,8 @@ flow twice(n: int) -> answer: int
   (`== != < <= > >=`), then `not`, `and`, `or`. Comparisons cannot be chained. Both sides must have the same type.
   A number literal takes the type of the other side. Convert other values with `intToLong` or `longToInt`.
   Integers wrap. Dividing or taking a remainder by zero gives zero. `==` and `!=` also work on `bool`, `string` and
-  enums, as in `phase == Phase.Focus`. `+` also joins strings.
+  enums, as in `phase == Phase.Focus`. `<`, `<=`, `>` and `>=` also order strings by code point, so `"Z" < "a"`. `+` also joins
+  strings.
 - Put values into text with `f"{won} won of {played}"`. Braces accept any inline expression that gives a number, `bool` or
   `string`, such as `f"{padLeft(name, 8)}: {score + 1}"`. Convert an enum with `match` first. Write `{{` and `}}` for braces.
   Decimals have no exponent, so `2.0` prints as `2`. For fixed widths use `padLeft` or `padRight`.

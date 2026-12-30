@@ -52,6 +52,26 @@ class ListSuite extends munit.FunSuite:
     assertEquals(shown, (Some(ListOf(Int32)), Some(Int32)))
     assertEquals(program.orderedFlows.head.statements.count(_.isInstanceOf[OrderedStmt.Repeat]), 2)
 
+  test("sortBy keeps the list type and collects its keys in one loop"):
+    val program = parse(
+      """struct Entry
+        |  name: string
+        |  score: int
+        |
+        |flow ranked(entries: list<Entry>) -> out: list<Entry>
+        |  out = entries.sortBy(e => e.name).sortBy(e => -e.score)
+        |"""
+    )
+    val statements = program.orderedFlows.head.statements
+    assertEquals(statements.count(_.isInstanceOf[OrderedStmt.Repeat]), 2)
+    assert(statements.last.toString.contains("Sorted("), statements.last.toString)
+    val message = "The function in 'sortBy' must give a number or string, found"
+    rejects("  out = xs.sortBy(x => x > 1)", s"$message bool", output = "list<int>")
+    rejects("  out = xs.sortBy(x => pair)", s"$message [int: 2]", output = "list<int>")
+    rejects("  out = xs.sortBy(x => x)[0] + text", "found int and string")
+    rejects("  out = xs.sortBy(n)", "'sortBy' needs a function such as 'x => ...'", output = "list<int>")
+    rejects("  out = xs.sortBy()", "'sortBy' needs one argument, found 0 argument(s)", output = "list<int>")
+
   test("function parameters hide constants and outer names"):
     def source(name: String) =
       s"const x = 9\n\nflow run(xs: list<int>) -> out: list<int>\n  out = xs.map($name => $name + 1)\n"
@@ -78,7 +98,7 @@ class ListSuite extends munit.FunSuite:
     rejects("  out = xs", "Output 'out' has type int, found list<int>", None)
 
   test("rejects malformed calls of list functions"):
-    rejects("  out = xs.sort()", "Unknown list function 'sort'. Lists have length, map, filter, fold, take, drop")
+    rejects("  out = xs.sort()", "Unknown list function 'sort'. Lists have length, map, filter, fold, sortBy, take, drop")
     rejects("  out = xs.size", "list<int> has no field 'size'", None)
     rejects("  out = n.take(1)", "'take' needs a list, found int")
     rejects("  out = xs.map(n).length", "'map' needs a function such as 'x => ...'")

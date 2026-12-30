@@ -259,8 +259,8 @@ object FlowNormalizer:
       def element = result match
         case FormosaType.ListOf(t) => Some(t)
         case _                     => None
-      def join(list: String, item: OrderedAtom): OrderedAtom =
-        OrderedAtom.Binary(FlowOperator.Add, OrderedAtom.Var(list), OrderedAtom.Array(List(item), result))
+      def join(list: String, item: OrderedAtom, tpe: FormosaType = result): OrderedAtom =
+        OrderedAtom.Binary(FlowOperator.Add, OrderedAtom.Var(list), OrderedAtom.Array(List(item), tpe))
       (name, args) match
         case ("take" | "drop", List(count)) =>
           val (targetPrefix, items) = normalizeAtom(target, env)
@@ -280,6 +280,16 @@ object FlowNormalizer:
               OrderedBlock(statements :+ choice, List(OrderedAtom.Var(kept)))
           val start = OrderedLoopBinding(collected, OrderedAtom.Array(Nil, result))(using result)
           (prefix :+ itemLoop(items, item, itemType(target), List(start), iteration), OrderedAtom.Var(collected))
+        case ("sortBy", List(FlowExpr.Lambda(List(param), body))) =>
+          // The function runs once for each item, in list order. The backend only sorts the collected keys.
+          val (prefix, items) = evaluateOnce(target, env)
+          val (keys, item) = (freshTemp(), named(param))
+          val tpe = FormosaType.ListOf(typeOf(body))
+          val (statements, key) = normalizeAtom(body, scoped(param, item, env))
+          val start = OrderedLoopBinding(keys, OrderedAtom.Array(Nil, tpe))(using tpe)
+          val iteration = OrderedBlock(statements, List(join(keys, key, tpe)))
+          val loop = itemLoop(items, item, itemType(target), List(start), iteration)
+          (prefix :+ loop, OrderedAtom.Sorted(items, OrderedAtom.Var(keys)))
         case ("fold", List(initial, FlowExpr.Lambda(List(total, param), body))) =>
           val (prefix, items) = evaluateOnce(target, env)
           val (initialPrefix, first) = normalizeAtom(initial, env)

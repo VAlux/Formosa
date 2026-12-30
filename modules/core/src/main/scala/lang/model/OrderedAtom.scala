@@ -28,6 +28,9 @@ object OrderedAtom:
   /** The first `count` items of a list, or the items after them when `keep` is false. `count` is limited to the list. */
   final case class Part(target: OrderedAtom, count: OrderedAtom, keep: Boolean) extends OrderedAtom
 
+  /** The items of a list ordered by `keys`, a list with one key for each item. Items with equal keys keep their order. */
+  final case class Sorted(target: OrderedAtom, keys: OrderedAtom) extends OrderedAtom
+
   /** Zero-based array indexing after normalization has hoisted both target and index to atoms. `source` is reported
     * when the index is out of range.
     */

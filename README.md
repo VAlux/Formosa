@@ -396,7 +396,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | Group related fields | `struct` with typed fields | [Focus timer state](examples/focus-timer/timer.fz) |
 | Repeat work | `var`, `while` and `:=` | [Focus timer loop](examples/focus-timer/main.fz) |
 | Count through numbers | `for x in 0..10:` | [Console pong court](examples/console-pong/view.fz) |
-| Keep any number of values | `list<int>` with `map`, `filter`, `fold` and `for x in xs:` | [Leaderboard](examples/leaderboard.fz) |
+| Keep any number of values | `list<int>` with `map`, `filter`, `fold`, `sortBy` and `for x in xs:` | [Leaderboard](examples/leaderboard.fz) |
 | Read input or print text | Import terminal functions | [Focus timer](examples/focus-timer/main.fz) |
 | Describe a side effect | `flow` with inferred or declared `@effects` | [Console snake](examples/console-snake.fz) |
 | Split a program into files | `@import` with a relative path | [Grade calculator](examples/grades.fz) |
@@ -446,6 +446,7 @@ Write `private flow` for a helper that only its own file can use. Files without 
 | Read one item or the length | `scores[0]`, `scores.length` |
 | Change or select items | `scores.map(x => x * 2)`, `scores.filter(x => x > 10)` |
 | Combine all items | `scores.fold(0, (sum, x) => sum + x)` |
+| Sort by a number or text | `entries.sortBy(e => e.name)`, or `entries.sortBy(e => -e.score)` for the highest first |
 | Keep or skip the first items | `scores.take(3)`, `scores.drop(1)` |
 | Run steps for each item | `for x in scores:` |
 

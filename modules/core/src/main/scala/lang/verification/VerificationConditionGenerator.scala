@@ -257,7 +257,7 @@ private[verification] final class VerificationConditionGenerator(
           case FlowOperator.Ge  => Operator.Ge
           case FlowOperator.Div | FlowOperator.Mod => unsupported(target.name, s"operator '${op.token}'")
         Binary(term, left, right)
-      case OrderedAtom.Array(_, _: FormosaType.ListOf) | _: OrderedAtom.Part => unsupported(target.name, "lists")
+      case OrderedAtom.Array(_, _: FormosaType.ListOf) | _: OrderedAtom.Part | _: OrderedAtom.Sorted => unsupported(target.name, "lists")
       case _ => unsupported(target.name, s"only int, long, bool and enum values are supported, found $value")
 
     private def read(items: List[Predicate], index: Predicate): Predicate =

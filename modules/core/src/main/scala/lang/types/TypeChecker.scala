@@ -617,6 +617,16 @@ final class TypeChecker(
             val wanted = Want(Bool, found => s"The function in 'filter' must give bool, found $found")
             give(target, List(body(lambda, check(lambda.body, wanted, inner))), same)
           }
+        case ("sortBy", List(f)) =>
+          function(f, List(element)).fold(give(target, args, Kind.Failed)) { (lambda, inner) =>
+            val (key, found) = infer(lambda.body, inner)
+            found match
+              case Kind.Known(t) if FlowOperator.Lt.resultType(t).isLeft =>
+                val message = s"The function in 'sortBy' must give a number or string, found ${t.render}"
+                report(message, lambda.body.info.source.orElse(call.info.source))
+              case _ => ()
+            give(target, List(body(lambda, key)), same)
+          }
         case ("fold", List(start, f)) =>
           val (initial, first) = want match
             case Some(wanted) => check(start, wanted, scope) -> Kind.Known(wanted.tpe)
@@ -882,7 +892,7 @@ object TypeChecker:
   private[types] final case class Scope(names: Map[String, Kind], recur: Option[List[(String, Kind)]] = None):
     def bind(name: String, tpe: Kind): Scope = copy(names = names.updated(name, tpe))
 
-  private[lang] val listFunctions: List[String] = List("map", "filter", "fold", "take", "drop")
+  private[lang] val listFunctions: List[String] = List("map", "filter", "fold", "sortBy", "take", "drop")
 
   private def matchable(tpe: FormosaType): Boolean =
     tpe == Int32 || tpe == Int64 || tpe == Float64 || tpe == Bool || tpe == FormosaType.String
