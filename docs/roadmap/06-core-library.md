@@ -36,15 +36,16 @@ page covers the order and the choices that affect it.
 
 ### Sorting
 
-I recommend a built-in list function beside `map` and `filter`, used as `board.entries.sortBy(e => -e.score)`.
+`sortBy` is a built-in list function beside `map` and `filter`, used as `board.entries.sortBy(e => -e.score)`. Decided on
+2026-12-30.
 
 - The key is a number or a `string`. Items with equal keys keep their order.
 - The runtime sorts the keys and returns positions, so Go never needs to know the item type.
 - It needs neither generics nor functions as inputs, so it can ship before the rest of stage 2. Text keys need the ordering
   of strings from step 1 of [milestone 2](02-generics.md#order-of-work).
 
-A merge sort written as a generic flow would need no runtime code. It would be slower, and it has to wait for functions as
-inputs.
+The alternative was a merge sort written as a generic flow. It needs no runtime code, but it would be slower and would have to
+wait for functions as inputs.
 
 ### Maps need a decision
 
@@ -67,8 +68,7 @@ depend on this. Write a separate plan before starting.
 - Rewrite `leaderboard.fz` with stage 2. It keeps its order with `sortBy` instead of two filters.
 - Sorting 100,000 items and building a map of the same size each finish within a second.
 
-## Decisions to confirm
+## Decision to confirm
 
-1. **Is `sortBy` a built-in list function or a generic flow?** I recommend the built-in function, for the reasons above.
-2. **Do map entries keep insertion order or sort by key?** I recommend insertion order, which most people know from JSON and
-   scripting languages.
+**Do map entries keep insertion order or sort by key?** I recommend insertion order, which most people know from JSON and
+scripting languages.
