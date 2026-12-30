@@ -184,7 +184,7 @@ object TestHarnessGenerator:
         equality.copy(condition = s"!(${equality.condition})")
       case TestCompareOp.Lt | TestCompareOp.Lte | TestCompareOp.Gt | TestCompareOp.Gte =>
         tpe match
-          case FormosaType.Int32 | FormosaType.Int64 | FormosaType.Float32 | FormosaType.Float64 =>
+          case FormosaType.Int32 | FormosaType.Int64 | FormosaType.Float32 | FormosaType.Float64 | FormosaType.String =>
             val symbol = op match
               case TestCompareOp.Lt  => "<"
               case TestCompareOp.Lte => "<="
@@ -193,7 +193,7 @@ object TestHarnessGenerator:
               case _                 => sys.error("unreachable")
             RenderedCondition(s"(($lhsSrc) $symbol ($rhsSrc))", Set.empty)
           case other =>
-            sys.error(s"Ordering assertions require a numeric scalar type, got '${other.render}'")
+            sys.error(s"Ordering assertions require a number or string, got '${other.render}'")
 
   private def renderTestFunction(
       callableName: String,

@@ -20,6 +20,9 @@ enum FlowOperator(val token: String) derives CanEqual:
   def arithmetic: Boolean = ordinal <= Sub.ordinal
   private def equality: Boolean = this == Eq || this == Ne
 
+  /** Numbers, and strings by Unicode code point. */
+  private def ordering: Boolean = !arithmetic && !equality
+
   /** Type of the result, or the reason why this operator rejects the operand type. */
   def resultType(operand: FormosaType): Either[String, FormosaType] =
     val integer = operand == Int32 || operand == Int64
@@ -29,13 +32,14 @@ enum FlowOperator(val token: String) derives CanEqual:
       case Mod     => integer
       case Eq | Ne => numeric || operand == Bool || operand == FormosaType.String || operand == FormosaType.Html ||
         operand.isInstanceOf[FormosaType.Finite]
-      case _       => numeric
+      case _       => numeric || ordering && operand == FormosaType.String
     if accepted then Right(if arithmetic then operand else Bool)
     else
       val supported = this match
         case Mod           => "int and long"
         case Add           => "numbers, string and lists"
         case _ if equality => "numbers, bool, string, html and enums"
+        case _ if ordering => "numbers and string"
         case _             => "numbers"
       Left(s"Operator '$token' supports $supported, found ${operand.render}")
 
