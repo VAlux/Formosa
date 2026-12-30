@@ -30,8 +30,8 @@ Keep contracts and executable tests on pure flows. Isolate I/O in callers.
 ## Source syntax
 
 Use `.fz` for programs and imports. Declarations start in column one with `const`, `enum`, `struct`,
-`builtin`, `flow`, `asset` or `static asset`. Indent bodies by two spaces per level. Metadata precedes
-the body. Named `test <name>` cases follow the body at the same indentation with assertions one level
+`builtin`, `flow`, `asset` or `static asset`. `private` can precede `flow`. Indent bodies by two spaces per level. Metadata
+precedes the body. Named `test <name>` cases follow the body at the same indentation with assertions one level
 deeper. Standalone `//` comments are allowed outside literal assets. See [README.md](README.md).
 
 Struct literals (including JSON-style keys) and array literals can span lines in flows and tests,
@@ -65,6 +65,7 @@ The source language currently supports these major concepts:
 - fixed-size homogeneous arrays, and lists of any length
 - typed scalars like `int`, `long`, `float`, `double`, `string`, `bool`, `html` and `unit`
 - imports via top-level `@import`, including bundled `std/...` modules
+- module names via top-level `@module strings`, so that importers write `strings.length(name)`
 - file-backed `@asset` prelude directives for serving real HTML, CSS, and JavaScript from Formosa. With inputs, the file
   is a template
 - struct-local `@derives <format> as <encoder>[, <decoder>]` directives for deterministic codec callables; `json`
@@ -142,13 +143,40 @@ styles, comments, tag names, attributes without quotes, `style`, `srcset`, `srcd
 point to the placeholder, in the source or in the template file. A link that a value starts can be relative or use `http`,
 `https` or `mailto`. Any other becomes `#` at run time.
 
+## Modules
+
+`@module strings` names a file. Its flows, builtins, structs, enums, constants, assets and derived functions then have
+full names such as `strings.length`. Files without `@module` share one namespace, as they always did.
+
+- **Inside the module**, own names need no prefix. They win over shared names from imported files.
+- **An importer always writes the prefix**, also in types (`list<files.Stat>`) and contracts. `case` lines and `in {...}` take
+  plain variants, as for any enum. An importer sees the modules that it imports itself, plus those that an imported file without
+  `@module` collects. A module sees shared names only from files that it imports.
+- **A local value hides a module** with the same name. The checker says so when the prefix was probably meant.
+- **A `private flow`** is visible only in its file. `private` also works in files without `@module`, but the name must still be
+  unique there.
+- **Assets can use static assets of a module** with `{{ pages.styles() }}`. In a static asset, text such as
+  `{{ user.name() }}` stays as it is unless a module `user` is loaded.
+- **Two loaded modules can't have one name.** A module name has letters and digits and starts with a lowercase letter.
+- **Adding a declaration to a module can't break an importer.** A struct value without a written type therefore never means a
+  struct that needs a prefix. Names in the shared namespace can't start with a module's name and an underscore, because Go
+  code uses `strings_length`. An enum can't have the name of an imported module.
+
+`SourceReader` puts the module in front of declared names, so merging, reports, `impact` and `--flow` all use full names.
+References stay as written until `NameResolver` looks them up in the `NameScope` of their file. The type checker, contracts and
+backends see only full names. Exported policies join the parts in Go style, such as `RulesClearance`.
+
+**Put new library functions only in named modules.** `std/strings.fz` is the first. A pure
+builtin such as `strings.length` is listed in `BuiltinParser` and implemented in `go/runtime/strings.go`. The older `std/foundation` files keep
+their names until an announced release removes them.
+
 ## Constants
 
 `const Limit = 28000` names one number, string, `true` or `false` literal. Expressions, types and enum variants aren't
-accepted as values. Constants share the namespace of other declarations and are imported with them. Inputs, outputs and local
-bindings hide a constant with the same name.
+accepted as values. Constants follow the [module rules](#modules) of other declarations and are imported with
+them. Inputs, outputs and local bindings hide a constant with the same name.
 
-`ConstantInliner` replaces uses with the literal before `TypeChecker` runs, so the type follows each context exactly as a
+`NameResolver` replaces uses with the literal before `TypeChecker` runs, so the type follows each context exactly as a
 literal does. `ContractTypeChecker` does the same in contracts, which accept only whole numbers and Booleans. Later stages,
 including proofs, see the resolved values. Impact analysis tracks constant uses. Constants cannot appear in case patterns, array sizes or contract indexes.
 

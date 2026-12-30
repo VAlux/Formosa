@@ -31,7 +31,8 @@ flow Main(items: int, price: int) -> total: int
 ```
 
 Start declarations in column one. Indent by **two spaces** per level. Put imports first, metadata before
-the body and named tests after it. Declare helper flows before their callers. Give executable programs
+the body and named tests after it. Call a file that starts with `@module strings` with its prefix, as in
+`strings.length(name)`. Declare helper flows before their callers. Give executable programs
 one `flow Main` with scalar CLI inputs. Assign the named output in each value-producing flow.
 Use `-> unit` for actions. Write calls in parameter order. Use operators for arithmetic and comparisons,
 such as `(a + 1) * b` and `a >= b`. Both sides need the same type.

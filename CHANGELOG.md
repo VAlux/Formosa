@@ -21,6 +21,12 @@
 - **Breaking.** Static assets are part of the binary. Remove `@path`
 - **Breaking.** `html`, `trustedHtml` and `htmlText` are reserved names
 
+- Give a file its own names with `@module timers`, and write `timers.start(plan)` in files that import it. Structs, enums and
+  constants get the prefix too. Files without `@module` work as before
+- Include a static asset from a module with `{{ pages.styles() }}`
+- Hide helpers from other files with `private flow`
+- Count the characters of a text with `strings.length(text)` from `std/strings.fz`, the first library file with a module name
+
 - Check the type of every expression in `parse`, and report all mistakes at once with their lines. Before, many appeared only
   when building or testing, at the wrong line or as a Go error
 - Write the type of a local value with `names: list<string> = []` or `var total: long = 0`

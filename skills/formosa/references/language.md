@@ -26,8 +26,9 @@ flow canEdit(role: Access) -> allowed: bool
 ## Files and types
 
 - Put `@import lib/prices.fz` or `@import std/foundation.fz` on its own line without quotes, before declarations.
-  Local paths are relative to the importing file. Imports are transitive and share one namespace. A module
-  included twice is loaded once. Avoid cycles and duplicate names. Imported `Main` flows are dropped.
+  Local paths are relative to the importing file. A file
+  included twice is loaded once. Avoid cycles. Imported `Main` flows are dropped.
+- Files without `@module` share one namespace, also through other imports, so avoid duplicate names. See [Modules](#modules).
 - Write each signature and each ordinary expression on one line. Indent with spaces. Standalone `//` lines
   are comments in code. Inside a literal asset they become content.
 - Use identifiers like `Order`, `pricePerItem` and `total_1`. Avoid language keywords and `_` for names.
@@ -59,6 +60,49 @@ flow selected(order: Order) -> price: int
 flow Main(regular: int, sale: int, useSale: bool) -> price: int
   price = selected({prices: [regular, sale], discounted: useSale})
 ```
+
+## Modules
+
+Start a file with `@module` to give its names a prefix. Use a plural, such as `prices`, because a local value named `price`
+would hide a module `price`.
+
+```fz
+@module prices
+@import std/foundation/int.fz
+
+const Highest = 10000
+
+struct Quote
+  net: int
+  tax: int
+
+private flow limited(net: int) -> n: int
+  n = clamp(net, 0, Highest)
+
+flow quote(net: int, rate: int) -> q: Quote
+  q = {net: limited(net), tax: limited(net) * rate / 100}
+```
+
+A file with `@import prices.fz` then calls `prices.quote(100, 20)`. Library modules work the same way:
+
+```fz
+@import std/strings.fz
+
+flow fits(name: string) -> ok: bool
+  ok = strings.length(name) <= 20
+
+  test counts characters
+    expect fits("Žofie")
+```
+
+- Write the prefix for flows, structs, enums and constants, also in types and contracts: `list<prices.Quote>`,
+  `prices.Highest`, `files.Kind.Folder`. The file itself needs no prefix.
+- Import each module in the file that uses it. Only a file without `@module` passes on the modules that it imports.
+- Only a `flow` can be `private`. Other files can't use it.
+- Include a static asset from a module with `{{ prices.styles() }}`.
+- Give a struct value from a module a type, as in `q: prices.Quote = {net: 1, tax: 0}`.
+- Use the full name on the command line, as in `formosa verify main.fz --flow prices.quote`.
+- A name in a file without `@module` can't start with a loaded module's name and an underscore, such as `prices_total`.
 
 ## Lists
 
@@ -120,7 +164,8 @@ flow raise(level: int, step: int) -> next: int
 
 - The value is one literal, not an expression. Write `2 * MaxLevel` where you need it.
 - A number behaves like the literal, so the same constant fits an `int` or a `long`. Contracts accept whole numbers and Booleans.
-- Inputs, outputs and local bindings hide a constant with the same name. Other declarations can't share its name.
+- Inputs, outputs and local bindings hide a constant with the same name. Other declarations of the same file or shared
+  namespace can't have its name.
 - Use literals in `case` patterns, array sizes and contract indexes.
 
 ## Executable examples

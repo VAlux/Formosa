@@ -2,6 +2,9 @@
 
 Library functions get a prefix, such as `strings.length(name)`. The library can then grow without breaking programs.
 
+**Done** 2026-12-30, unreleased. See `CAPABILITIES.md` for the rules as built. Blocks were replaced by flows in the meantime, so
+`private block`, `implement` and block digests no longer apply. `strings.length` is a pure builtin.
+
 **Needs** the name lookup from [milestone 1](01-type-checker.md). [Back to the roadmap](../../ROADMAP.md)
 
 ## The problem today
@@ -48,8 +51,8 @@ flow fits(name: string) -> ok: bool
 
 ## Design
 
-- The parser already reads `strings.length(name)` as a method call. The type checker decides whether `strings` is a value or a
-  module. Types with a prefix need a small grammar change.
+- The parser already reads `strings.length(name)` as a method call. `NameResolver` decides whether `strings` is a value or a
+  module, before the type checker runs. Types with a prefix need a small grammar change.
 - The full name, such as `strings.length`, identifies a declaration in the checker, reports, `impact`, `--flow` and
   `implement strings.length=file.go`.
 - **Generated Go joins both parts**, as in `strings_length`. All blocks link into one Go package, so short names would clash there.
@@ -78,7 +81,9 @@ flow fits(name: string) -> ok: bool
 - Adding a function to a module can't break any program that imports it.
 - All existing examples build unchanged with the same digests.
 
-## Decisions to confirm
+## Decisions
+
+Both recommendations were followed.
 
 1. **Should the library or the importer choose the prefix?** I recommend the library. All programs then read the same way, and
    stored blocks don't depend on who imports them. `@import file.fz as name` can follow if two modules ever clash.

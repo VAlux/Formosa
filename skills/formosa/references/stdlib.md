@@ -1,8 +1,18 @@
 # Standard library
 
-Import the module with `@import` and its exact path. Call functions without a module prefix. The
-compiler includes the sources. To inspect declarations, parse a small
+Import the module with `@import` and its exact path. Call functions from the modules in the next section with their prefix, and
+all others without one. The compiler includes the sources. To inspect declarations, parse a small
 `.fz` file that imports the module and read the signatures, descriptions and effects in the output.
+
+## Modules with a prefix
+
+New functions are added here. They can't clash with names in your program.
+
+| Import | Call | Return |
+| --- | --- | --- |
+| `std/strings.fz` | `strings.length(text)` | int, the number of Unicode code points |
+
+An accent can be a code point of its own, and wide characters take two terminal columns.
 
 ## Pure foundation
 
@@ -29,7 +39,7 @@ compiler includes the sources. To inspect declarations, parse a small
 Use operators for arithmetic and comparisons, including string equality. `between`, `clamp` and `clampLong` include
 the endpoints and normalize reversed bounds. `longToInt` returns the nearest int for values outside the range.
 Padding counts Unicode code points, which can differ from display width. `lineAt` returns an empty string when out
-of range, so loop up to `lineCount`.
+of range, so loop up to `lineCount`. Use `strings.length` instead of `stringLength` in new code.
 
 ## Runtime
 

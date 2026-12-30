@@ -13,10 +13,10 @@ done too. Generic types build on it, and the library needs generic types.
 | # | Milestone | Result | Needs | Size | Status |
 | --- | --- | --- | --- | --- | --- |
 | 1 | [Complete type checker](docs/roadmap/01-type-checker.md) | `parse` reports every type error, at its line | | L | **Done** 2026-12-28, unreleased |
-| 2 | [Generic flows and structs](docs/roadmap/02-generics.md) | One `firstOr` or `Pair` for every type | 1 | L | Planned |
+| 2 | [Generic flows and structs](docs/roadmap/02-generics.md) | One `firstOr` or `Pair` for every type | 1 | L | Next |
 | 3 | [Enums with values](docs/roadmap/03-enum-values.md) | `Option` and `Result`, written in Formosa | 1, 2 | L | Planned |
 | 4 | [Generic blocks](docs/roadmap/04-generic-blocks.md) | One implementation of a function such as sorting | 2 | M | Planned |
-| 5 | [Module names](docs/roadmap/05-module-names.md) | `strings.length` can't clash with your own `length` | 1 | M | Next |
+| 5 | [Module names](docs/roadmap/05-module-names.md) | `strings.length` can't clash with your own `length` | 1 | M | **Done** 2026-12-30, unreleased |
 | 6 | [Core library](docs/roadmap/06-core-library.md) | Numbers, text, lists and maps without copied helpers | 5, later 2 to 4 | L | Planned |
 | 7 | [Terminal toolkit](docs/roadmap/07-terminal-toolkit.md) | Shared colors, keys and drawing | 3, 5 | M | Planned |
 | 8 | [Everyday programs](docs/roadmap/08-everyday-programs.md) | Files, arguments, HTTP and processes without a shell | 3, 5 | L | Planned |
@@ -28,8 +28,8 @@ Sizes compare milestones with each other. They aren't time estimates.
 ### Recommended order
 
 1. **Milestone 1.** Done. Every other language change depends on it.
-2. **Milestone 5.** This is next. Do it early. Each library function added to the one shared namespace can break existing programs.
-3. **Milestones 2, 3 and 4.** Together they turn the type system from built-in cases into something the library can use.
+2. **Milestone 5.** Done. New library functions go into named modules, so they can't break programs.
+3. **Milestones 2, 3 and 4.** Milestone 2 is next. Together they turn the type system from built-in cases into something the library can use.
 4. **Milestone 6, then 7 and 8.** The two toolkits don't depend on each other.
 
 Milestones 9 and 10 run alongside. Start the study before the library grows, so that it can show what the library changes.

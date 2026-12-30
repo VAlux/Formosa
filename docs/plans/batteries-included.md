@@ -21,7 +21,7 @@ milestone. Finished work is in the [changelog](../../CHANGELOG.md).
 | Optional values and errors | Every builtin has its own `ok` and `code` struct, and nothing makes you check them | Enums with payloads, giving `Option` and `Result` | L | [3](../roadmap/03-enum-values.md) |
 | Optional and named `Main` arguments (Pong) | `formosa run main.fz` prints a usage line because both arguments are required | Default values, `--flags` and generated help | M | [8](../roadmap/08-everyday-programs.md) |
 | Loops in tests (Pong) | `expect` works only at the top level of a test, so checks over many seeds need extra flows | Allow it in loops, or add property tests with `forall seed: int` | M | Any time |
-| One shared namespace | Two imported modules can't use the same name, so every library addition can break programs | Module prefixes such as `string.length`. **Do this before the library grows much.** | M | [5](../roadmap/05-module-names.md) |
+| One shared namespace | Two imported modules can't use the same name, so every library addition can break programs | **Done, unreleased.** Module prefixes such as `strings.length` | M | [5](../roadmap/05-module-names.md) |
 
 ### Gaps in proofs
 

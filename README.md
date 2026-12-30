@@ -400,6 +400,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | Read input or print text | Import terminal functions | [Focus timer](examples/focus-timer/main.fz) |
 | Describe a side effect | `flow` with inferred or declared `@effects` | [Console snake](examples/console-snake.fz) |
 | Split a program into files | `@import` with a relative path | [Grade calculator](examples/grades.fz) |
+| Give a file its own names | `@module timers`, then `timers.start(plan)` | [Focus timer rules](examples/focus-timer/timer.fz) |
 | Build pages from values | `asset` templates, which escape text and return `html` | [Todo list](examples/http-todo.fz) |
 | Serve HTML, CSS and JavaScript | `@asset` for files or `static asset` for literal text | [Flight control UI](examples/flight-control-system/ui.fz) |
 
@@ -418,6 +419,18 @@ corner: Point = {x: 0, y: 0}
 `parse` checks every flow and test, including those that `Main` doesn't use. Number types never convert on their own, so use `intToLong` or `longToInt`. Flows and structs can use ones declared later in the file.
 
 **Constants.** Write `const Limit = 28000` at the top level to name a number, string, `true` or `false`. Use the name in flows, contracts and tests, also from files that import it. A number takes the type it needs, just like a literal.
+
+**Modules.** Start a file with `@module timers` to keep its names apart from yours. Files that import it write the prefix, and the file itself doesn't.
+
+```fz
+@import std/strings.fz
+@import timer.fz
+
+flow title(name: string, timer: timers.Timer) -> s: string
+  s = if strings.length(name) <= 20 then name else "Focus"
+```
+
+Write `private flow` for a helper that only its own file can use. Files without `@module` share one namespace, so each name can exist only once.
 
 **Text.** Join strings with `+`, or write `f"{won} won of {played}"` to put values into text. Braces accept any expression that gives a number, `bool` or `string`. Write `{{` and `}}` for literal braces. Strings without the `f` stay as written.
 
