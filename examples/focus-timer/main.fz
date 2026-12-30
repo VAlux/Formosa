@@ -31,8 +31,8 @@ flow logSession(minutes: int) -> saved: bool
   written = fsAppendText("focus-log.txt", entry)
   saved = written.ok
 
-flow runTimer(plan: Plan) -> completed: int
-  var t = startTimer(plan)
+flow runTimer(plan: timers.Plan) -> completed: int
+  var t = timers.start(plan)
   var today = countToday()
   var saved = true
   var last = nowMs()
@@ -42,25 +42,25 @@ flow runTimer(plan: Plan) -> completed: int
     key = readKey(100)
     now = nowMs()
     // A long gap means the computer slept. Count at most five seconds of it.
-    ticked = tick(plan, t, longToInt(clampLong(now - last, 0, 5000)))
+    ticked = timers.tick(plan, t, longToInt(clampLong(now - last, 0, 5000)))
     last := now
     if ticked.completed > t.completed:
       saved := logSession(plan.focusMs / 60000)
       today := countToday()
     if ticked.phase != t.phase:
       terminalWrite("\u0007")
-    t := pressKey(plan, ticked, key)
+    t := timers.press(plan, ticked, key)
     // Redraw on a key, on a new second, and once a second while paused to follow window resizes.
-    seconds = secondsLeft(t.remainingMs)
+    seconds = timers.secondsLeft(t.remainingMs)
     if key >= 0 or seconds != shown or idle >= 10:
-      terminalWrite(render(plan, t, terminalSize(), today, saved))
+      terminalWrite(frames.render(plan, t, terminalSize(), today, saved))
       shown := seconds
       idle := 0
     else:
       idle := idle + 1
   completed = t.completed
 
-flow runFullScreen(plan: Plan) -> unit
+flow runFullScreen(plan: timers.Plan) -> unit
   terminalEnableRaw()
   // Use the alternate screen and hide the cursor.
   terminalWrite("\u001b[?1049h\u001b[?25l")
@@ -72,6 +72,6 @@ flow runFullScreen(plan: Plan) -> unit
 flow Main(focus: int, shortBreak: int, longBreak: int) -> unit
   size = terminalSize()
   if size.ok:
-    runFullScreen(makePlan(focus, shortBreak, longBreak))
+    runFullScreen(timers.makePlan(focus, shortBreak, longBreak))
   else:
     printLine("The focus timer needs a terminal with a keyboard.")

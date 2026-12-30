@@ -21,8 +21,10 @@ one-line view. Time stops counting while the computer sleeps. It needs macOS or 
 
 ## How it is built
 
-- `timer.fz` has the phase, countdown and key rules, with tests. The rule for the next phase has contracts.
-- `view.fz` builds each frame as one string, including the digits, colors and layout.
+- `timer.fz` is the module `timers`. It has the phase, countdown and key rules, with tests. The rule for the next phase
+  has contracts.
+- `view.fz` is the module `frames`. It builds each frame as one string, including the digits, colors and layout. Everything
+  except `frames.render` is private.
 - `main.fz` handles the terminal, clock and log.
 
 Check it with `formosa test main.fz` and `formosa verify main.fz`. The proofs cover the order of phases and have no

@@ -1,3 +1,4 @@
+@module timers
 @import std/foundation/int.fz
 
 // Timer rules. Everything here is pure.
@@ -19,7 +20,7 @@ struct Timer
   paused: bool
   running: bool
 
-flow minutesToMs(minutes: int) -> ms: int
+private flow minutesToMs(minutes: int) -> ms: int
   ms = clamp(minutes, 1, 180) * 60000
 
   test keeps lengths between one minute and three hours
@@ -37,7 +38,7 @@ flow phaseMs(plan: Plan, phase: Phase) -> ms: int
       case ShortBreak: plan.shortMs
       case LongBreak: plan.longMs
 
-flow nextPhase(phase: Phase, longDue: bool) -> next: Phase
+private flow nextPhase(phase: Phase, longDue: bool) -> next: Phase
   @ensures phase != Phase.Focus implies result == Phase.Focus
   @ensures phase == Phase.Focus and longDue implies result == Phase.LongBreak
   @ensures phase == Phase.Focus and not longDue implies result == Phase.ShortBreak
@@ -47,31 +48,31 @@ flow nextPhase(phase: Phase, longDue: bool) -> next: Phase
       case ShortBreak: Phase.Focus
       case LongBreak: Phase.Focus
 
-flow startTimer(plan: Plan) -> timer: Timer
+flow start(plan: Plan) -> timer: Timer
   timer = {phase: Phase.Focus, completed: 0, remainingMs: plan.focusMs, paused: false, running: true}
 
-flow finishPhase(plan: Plan, t: Timer) -> next: Timer
+private flow finishPhase(plan: Plan, t: Timer) -> next: Timer
   completed = if t.phase == Phase.Focus then t.completed + 1 else t.completed
   phase = nextPhase(t.phase, completed % 4 == 0)
   next = {t with phase: phase, completed: completed, remainingMs: phaseMs(plan, phase), paused: false}
 
   test every fourth session earns a long break
     plan = makePlan(25, 5, 15)
-    start = startTimer(plan)
-    third = finishPhase(plan, {start with completed: 2})
+    timer = start(plan)
+    third = finishPhase(plan, {timer with completed: 2})
     expect third.phase == Phase.ShortBreak
-    fourth = finishPhase(plan, {start with completed: 3})
+    fourth = finishPhase(plan, {timer with completed: 3})
     expect fourth.phase == Phase.LongBreak
     expect fourth.completed == 4
     expect fourth.remainingMs == 900000
 
-flow skipPhase(plan: Plan, t: Timer) -> next: Timer
+private flow skipPhase(plan: Plan, t: Timer) -> next: Timer
   phase = nextPhase(t.phase, false)
   next = {t with phase: phase, remainingMs: phaseMs(plan, phase), paused: false}
 
   test a skipped session does not count
     plan = makePlan(25, 5, 15)
-    skipped = skipPhase(plan, {startTimer(plan) with completed: 3, paused: true})
+    skipped = skipPhase(plan, {start(plan) with completed: 3, paused: true})
     expect skipped.phase == Phase.ShortBreak
     expect skipped.completed == 3
     expect not skipped.paused
@@ -82,18 +83,18 @@ flow tick(plan: Plan, t: Timer, elapsed: int) -> next: Timer
 
   test counts down and changes phase at zero
     plan = makePlan(25, 5, 15)
-    start = startTimer(plan)
-    expect tick(plan, start, 100).remainingMs == 1499900
-    expect tick(plan, start, 1500000).phase == Phase.ShortBreak
+    timer = start(plan)
+    expect tick(plan, timer, 100).remainingMs == 1499900
+    expect tick(plan, timer, 1500000).phase == Phase.ShortBreak
 
   test a paused timer never changes phase
     plan = makePlan(25, 5, 15)
-    held = tick(plan, {startTimer(plan) with remainingMs: 50, paused: true}, 5000)
+    held = tick(plan, {start(plan) with remainingMs: 50, paused: true}, 5000)
     expect held.remainingMs == 50
     expect held.phase == Phase.Focus
 
 // Space or p pauses, s skips, r restarts the phase, q quits.
-flow pressKey(plan: Plan, t: Timer, key: int) -> next: Timer
+flow press(plan: Plan, t: Timer, key: int) -> next: Timer
   toggled = {t with paused: not t.paused}
   next =
     key match
@@ -106,12 +107,12 @@ flow pressKey(plan: Plan, t: Timer, key: int) -> next: Timer
 
   test keys
     plan = makePlan(25, 5, 15)
-    start = tick(plan, startTimer(plan), 100)
-    expect pressKey(plan, start, 32).paused
-    expect not pressKey(plan, pressKey(plan, start, 32), 112).paused
-    expect pressKey(plan, start, 114).remainingMs == 1500000
-    expect not pressKey(plan, start, 113).running
-    expect pressKey(plan, start, -1) == start
+    timer = tick(plan, start(plan), 100)
+    expect press(plan, timer, 32).paused
+    expect not press(plan, press(plan, timer, 32), 112).paused
+    expect press(plan, timer, 114).remainingMs == 1500000
+    expect not press(plan, timer, 113).running
+    expect press(plan, timer, -1) == timer
 
 // Round up so that a phase opens on its full length and only shows 0:00 when it ends.
 flow secondsLeft(ms: int) -> seconds: int
