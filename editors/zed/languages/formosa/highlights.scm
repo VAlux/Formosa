@@ -1,9 +1,9 @@
 (identifier) @variable
-["const" "enum" "struct" "builtin" "flow" "static" "asset" "as"
+["const" "enum" "struct" "builtin" "flow" "static" "asset" "as" "private"
  "var" "while" "for" "if" "then" "else" "match" "case" "default" "loop"
  "do" "yield" "recur" "with" "expect" (test_keyword)] @keyword
 
-["@import" "@asset" "@derives" "@effects" "@content-type"
+["@module" "@import" "@asset" "@derives" "@effects" "@content-type"
  "@requires" "@ensures" "@invariant" "@decreases" "@proof"] @attribute
 
 (signature name: (identifier) @function)
@@ -11,7 +11,7 @@
 (call (identifier) @function)
 (method_call method: (identifier) @function)
 (lambda_parameter (identifier) @variable)
-(asset_reference (identifier) @function)
+(asset_reference name: (identifier) @function)
 (parameter (identifier) @variable)
 (named_argument (identifier) @variable)
 (field (identifier) @property)
@@ -22,7 +22,8 @@
 (variant (identifier) @constant)
 (case_clause (identifier) @constant)
 (struct_declaration (identifier) @type)
-(named_type) @type
+(named_type (identifier) @type)
+(module_statement name: (identifier) @type)
 (primitive_type) @type
 (list_type ["list<" ">"] @type)
 

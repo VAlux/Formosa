@@ -41,11 +41,20 @@ static void spaces(TSLexer *l) {
     while (l->lookahead == ' ' || l->lookahead == '\t') advance(l);
 }
 
+static void name(TSLexer *l) {
+    while (letter(l->lookahead) || (l->lookahead >= '0' && l->lookahead <= '9')) advance(l);
+}
+
 // Reads what follows two braces. Static assets have references only, so anything else there is text.
 static int placeholder(TSLexer *l, bool template) {
     spaces(l);
     if (!letter(l->lookahead)) return -1;
-    while (letter(l->lookahead) || (l->lookahead >= '0' && l->lookahead <= '9')) advance(l);
+    name(l);
+    // A reference can have the prefix of a module.
+    if (l->lookahead == '.') {
+        advance(l);
+        if (letter(l->lookahead)) name(l);
+    }
     spaces(l);
     if (l->lookahead != '(') return template ? PLACEHOLDER : -1;
     advance(l);

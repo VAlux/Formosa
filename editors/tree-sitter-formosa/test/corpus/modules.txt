@@ -1,0 +1,114 @@
+==================
+Module names and private declarations
+==================
+
+@module texts
+@import std/strings.fz
+
+private flow trimmed(text: string) -> s: string
+  s = text
+
+static asset site() -> string
+  @content-type text/css
+  {{ pages.theme() }}
+
+asset frame(user: pages.User) -> html
+  {{ pages.header() }}{{ user.name }}
+
+private flow wrap(kind: files.Kind) -> spans: list<texts.Span>
+  private = strings.length("a")
+  span: texts.Span = {size: private}
+  terminal.write(texts.Title)
+  spans = list<texts.Span>[span]
+
+---
+
+(source_file
+  (module_statement
+    (identifier))
+  (import_statement
+    (path))
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (identifier)
+      (primitive_type))
+    (assignment
+      (identifier)
+      (identifier)))
+  (static_asset
+    (signature
+      (identifier)
+      (parameters)
+      (primitive_type))
+    (asset_metadata
+      (metadata_value))
+    (asset_reference
+      (reference_start)
+      (identifier)
+      (identifier)))
+  (asset_template
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (identifier)
+            (identifier))))
+      (primitive_type))
+    (asset_reference
+      (reference_start)
+      (identifier)
+      (identifier))
+    (placeholder
+      (placeholder_start)
+      (identifier)
+      (identifier)))
+  (flow_declaration
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (identifier)
+            (identifier))))
+      (identifier)
+      (list_type
+        (named_type
+          (identifier)
+          (identifier))))
+    (assignment
+      (identifier)
+      (method_call
+        (identifier)
+        (identifier)
+        (string)))
+    (assignment
+      (identifier)
+      (named_type
+        (identifier)
+        (identifier))
+      (record
+        (field_value
+          (identifier)
+          (identifier))))
+    (method_call
+      (identifier)
+      (identifier)
+      (access
+        (identifier)
+        (identifier)))
+    (assignment
+      (identifier)
+      (array
+        (list_type
+          (named_type
+            (identifier)
+            (identifier)))
+        (identifier)))))

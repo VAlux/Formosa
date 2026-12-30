@@ -346,7 +346,18 @@
   {
     "type": "asset_reference",
     "named": true,
-    "fields": {},
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": true,
@@ -2474,6 +2485,22 @@
     }
   },
   {
+    "type": "module_statement",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "named_argument",
     "named": true,
     "fields": {},
@@ -2577,7 +2604,7 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": true,
       "types": [
         {
@@ -2865,6 +2892,10 @@
         },
         {
           "type": "import_statement",
+          "named": true
+        },
+        {
+          "type": "module_statement",
           "named": true
         },
         {
@@ -3394,6 +3425,10 @@
     "named": false
   },
   {
+    "type": "@module",
+    "named": false
+  },
+  {
     "type": "@proof",
     "named": false
   },
@@ -3562,6 +3597,10 @@
     "named": true
   },
   {
+    "type": "private",
+    "named": false
+  },
+  {
     "type": "recur",
     "named": false
   },
@@ -3575,11 +3614,11 @@
   },
   {
     "type": "string",
-    "named": false
+    "named": true
   },
   {
     "type": "string",
-    "named": true
+    "named": false
   },
   {
     "type": "struct",

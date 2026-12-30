@@ -19,11 +19,12 @@ module.exports = grammar({
   conflicts: $ => [[$._expression, $.lambda_parameter]],
   rules: {
     source_file: $ => repeat(choice(
-      $._newline, $._comment_line, $.import_statement, $.asset_import,
+      $._newline, $._comment_line, $.module_statement, $.import_statement, $.asset_import,
       $.constant_declaration, $.enum_declaration, $.struct_declaration, $.builtin_declaration, $.flow_declaration, $.static_asset, $.asset_template,
     )),
     comment: _ => /\/\/[^\r\n]*/,
     _comment_line: $ => line($, $.comment),
+    module_statement: $ => line($, seq('@module', field('name', $.identifier))),
     import_statement: $ => line($, seq('@import', $.path)),
     asset_import: $ => line($, seq('@asset', $.path, 'as', field('name', $.identifier), optional($.parameters))),
     path: _ => /[^ \t\r\n]+/,
@@ -42,19 +43,19 @@ module.exports = grammar({
     parameter: $ => seq($.identifier, ':', $._type),
     _type: $ => choice($.primitive_type, $.named_type, $.array_type, $.list_type),
     primitive_type: _ => choice('int', 'long', 'float', 'double', 'bytes', 'bool', 'string', 'html', 'unit'),
-    named_type: $ => $.identifier,
+    named_type: $ => seq($.identifier, optional(seq('.', $.identifier))),
     array_type: $ => seq('[', $._type, ':', $.number, ']'),
     // One token with the bracket, because `list` is also an ordinary name.
     list_type: $ => seq('list<', $._type, '>'),
 
     builtin_declaration: $ => seq('builtin', $.signature, $._newline,
       optional(suite($, choice($.metadata, $.description)))),
-    flow_declaration: $ => seq('flow', $.signature, $._newline,
+    flow_declaration: $ => seq(optional('private'), 'flow', $.signature, $._newline,
       suite($, choice($.metadata, $.contract, $._statement, $.test_section))),
     static_asset: $ => seq('static', 'asset', $.signature, $._literal_newline,
       seq($._indent, repeat(seq($._asset_directive, $.asset_metadata, $._literal_newline)),
         repeat1(seq(repeat1(choice($.asset_text, $.asset_reference)), $._literal_newline)), $._dedent)),
-    asset_reference: $ => seq($.reference_start, $.identifier, '(', ')', '}}'),
+    asset_reference: $ => seq($.reference_start, optional(seq($.identifier, '.')), field('name', $.identifier), '(', ')', '}}'),
     asset_template: $ => seq('asset', $.signature, $._literal_newline,
       seq($._indent, repeat1(seq(repeat1(choice($.asset_text, $.asset_reference, $.placeholder)), $._literal_newline)), $._dedent)),
     // An input can have the name json too.
