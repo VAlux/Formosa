@@ -3,6 +3,8 @@
 Formosa's goal is that the thirtieth change to a program takes less work and keeps its guarantees. This milestone tests that
 claim and publishes the result, whatever it is.
 
+**Status: not started.** It can start now.
+
 **Needs** nothing. Prepare it now, before choosing what to improve next. [Back to the roadmap](../../ROADMAP.md)
 
 ## The comparison

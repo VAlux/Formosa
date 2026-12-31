@@ -15,6 +15,8 @@ enum Result<T, E>
 
 **Outcome.** A missing value or a failure is part of the type, and the compiler makes the caller handle it.
 
+**Status: not started.**
+
 **Needs** [milestone 2](02-generics.md) for generic enums. Steps 1 and 2 can start without it.
 [Back to the roadmap](../../ROADMAP.md)
 

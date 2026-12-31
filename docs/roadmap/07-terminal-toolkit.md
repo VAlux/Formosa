@@ -3,6 +3,8 @@
 Snake, the focus timer and console pong each contain their own colors, key decoding and drawing. One shared toolkit should
 replace all three.
 
+**Status: not started.** Steps 1 and 2 can start now.
+
 **Needs** [enums with values](03-enum-values.md) for key events.
 [Back to the roadmap](../../ROADMAP.md)
 

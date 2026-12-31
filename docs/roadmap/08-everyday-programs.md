@@ -2,6 +2,8 @@
 
 Small command-line tools and services should work without calling `curl`, `find` or a shell.
 
+**Status: not started.**
+
 **Needs** [enums with values](03-enum-values.md), because most of these functions can fail. [Back to the roadmap](../../ROADMAP.md)
 
 The full list is in [batteries included](../plans/batteries-included.md#third-everyday-programs).

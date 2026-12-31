@@ -3,6 +3,9 @@
 Programs shouldn't need their own helpers for numbers, text and collections. Console pong still writes its own random number
 generator and centers text by padding it to fixed widths.
 
+**Status: in progress.** Conversion between `int` and `long` is released. `strings.length` and `sortBy` are done on `master`
+but not yet released. The rest is open.
+
 **Needs** nothing for stage 1. Stage 2 needs [generics](02-generics.md) and [enums with values](03-enum-values.md).
 [Back to the roadmap](../../ROADMAP.md)
 

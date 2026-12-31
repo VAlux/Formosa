@@ -10,16 +10,18 @@ make Formosa practical for whole programs. Generic types come first, because muc
 
 | # | Milestone | Result | Needs | Size | Status |
 | --- | --- | --- | --- | --- | --- |
-| 2 | [Generic flows and structs](docs/roadmap/02-generics.md) | One `firstOr` or `Pair` for every type | | L | Next |
-| 3 | [Enums with values](docs/roadmap/03-enum-values.md) | `Option` and `Result`, written in Formosa | 2 | L | Planned |
-| 6 | [Core library](docs/roadmap/06-core-library.md) | Numbers, text, lists and maps without copied helpers | Stage 2 needs 2 and 3 | L | Stage 1 can start now |
-| 7 | [Terminal toolkit](docs/roadmap/07-terminal-toolkit.md) | Shared colors, keys and drawing | Keys need 3 | M | Styles can start now |
-| 8 | [Everyday programs](docs/roadmap/08-everyday-programs.md) | Files, arguments, HTTP and processes without a shell | 3 | L | Planned |
-| 9 | [Wider proofs](docs/roadmap/09-wider-proofs.md) | Division, struct results and ordinary loops in proofs | Later steps need 2 and 3 | L | Can start now |
-| 10 | [Maintenance study](docs/roadmap/10-maintenance-study.md) | Evidence that Formosa saves work over 30 changes | | M | Can start now |
+| 2 | [Generic flows and structs](docs/roadmap/02-generics.md) | One `firstOr` or `Pair` for every type | | L | Not started, next |
+| 3 | [Enums with values](docs/roadmap/03-enum-values.md) | `Option` and `Result`, written in Formosa | 2 | L | Not started |
+| 4 | Generic blocks | One implementation of a function such as sorting | | M | **Dropped** 2026-12-30. Flows replaced blocks, and sorting is built in as `sortBy` |
+| 5 | [Module names](docs/roadmap/05-module-names.md) | `strings.length` can't clash with your own `length` | | M | **Done** 2026-12-30, unreleased |
+| 6 | [Core library](docs/roadmap/06-core-library.md) | Numbers, text, lists and maps without copied helpers | Stage 2 needs 2 and 3 | L | In progress. Stage 1 is partly done |
+| 7 | [Terminal toolkit](docs/roadmap/07-terminal-toolkit.md) | Shared colors, keys and drawing | Keys need 3 | M | Not started. Styles can start now |
+| 8 | [Everyday programs](docs/roadmap/08-everyday-programs.md) | Files, arguments, HTTP and processes without a shell | 3 | L | Not started |
+| 9 | [Wider proofs](docs/roadmap/09-wider-proofs.md) | Division, struct results and ordinary loops in proofs | Later steps need 2 and 3 | L | Not started. Can start now |
+| 10 | [Maintenance study](docs/roadmap/10-maintenance-study.md) | Evidence that Formosa saves work over 30 changes | | M | Not started. Can start now |
 
-Sizes compare milestones with each other. They aren't time estimates. Milestones keep their numbers, so finished and dropped
-ones leave gaps.
+Sizes compare milestones with each other. They aren't time estimates. Milestones keep their numbers.
+Milestone 1 is under [Completed](#completed).
 
 ### Recommended order
 

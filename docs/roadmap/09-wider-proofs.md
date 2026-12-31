@@ -3,6 +3,8 @@
 Proofs work well where they apply. All 11 contracted flows in console pong are proven without assumptions. This milestone makes
 proofs apply to more of an ordinary program.
 
+**Status: not started.** Steps 1 and 2 can start now.
+
 **Needs** nothing for the first steps. Later steps need [generics](02-generics.md) and
 [enums with values](03-enum-values.md). [Back to the roadmap](../../ROADMAP.md)
 

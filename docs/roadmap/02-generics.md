@@ -16,6 +16,8 @@ flow largest<T: Ordered>(items: list<T>, start: T) -> top: T
 
 **Outcome.** Library authors write a helper once. Callers use it like any other flow, without writing types at the call.
 
+**Status: not started.** This is the next milestone. Ordering for strings, part of step 1, was done on 2026-12-30.
+
 **Needs** nothing. It builds on the finished [type checker](01-type-checker.md). [Back to the roadmap](../../ROADMAP.md)
 
 ## What exists today
