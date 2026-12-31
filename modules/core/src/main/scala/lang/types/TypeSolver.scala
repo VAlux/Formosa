@@ -26,5 +26,7 @@ final class TypeSolver(params: List[String]):
 
   def open: List[String] = params.filterNot(found.contains)
 
+  def get(name: String): Option[FormosaType] = found.get(name)
+
   /** One type for each parameter. */
   def solution: Option[List[FormosaType]] = Option.when(open.isEmpty)(params.map(found))

@@ -3,6 +3,7 @@ package entrypoint
 import config.FormosaConfig
 import entrypoint.CliContext.*
 import backend.go.GoBackend
+import lang.types.Need
 import lang.backend.{LanguageBackend, PolicyBundle, PolicyExports}
 import lang.*
 import lang.compiler.Builder
@@ -285,6 +286,11 @@ object Main:
 
       if program.flows.nonEmpty then
         program.flows.foreach(flow => Logger.info("parse", flow.show()))
+      program.source.flows.filter(_.params.nonEmpty).foreach { flow =>
+        val needs = program.source.needs.get(flow.name).fold("")(n => s"\n  needs=${Need.render(n)}")
+        Logger.info("parse", s"Generic flow: ${flow.name}<${flow.params.mkString(", ")}>$needs")
+      }
+      if program.flows.nonEmpty then
         program.orderedFlows.foreach(flow => Logger.debug("parse-anf", flow.show()))
     }
 

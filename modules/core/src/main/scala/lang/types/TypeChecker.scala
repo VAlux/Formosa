@@ -119,9 +119,12 @@ final class TypeChecker(
     case IfThenElse(_, yes, no)                      => widest(List(yes, no))
     case _                                           => None
 
+  /** From the narrowest to the widest. */
+  private val numbers = List(Int32, Int64, Float32, Float64)
+
   private def widest(values: List[FlowExpr]): Option[FormosaType] =
     val types = values.map(literalNumber)
-    Option.when(types.forall(_.isDefined))(types.flatten.maxBy(List(Int32, Int64, Float32, Float64).indexOf(_)))
+    Option.when(types.forall(_.isDefined))(types.flatten.maxBy(numbers.indexOf(_)))
 
   private def brackets(value: FlowExpr): Boolean = value match
     case ArrayLiteral(_, None, _) => true
@@ -131,7 +134,14 @@ final class TypeChecker(
   private def open(value: FlowExpr): Boolean = brackets(value) || literalNumber(value).isDefined
 
   private def fits(value: FlowExpr, tpe: FormosaType): Boolean =
-    (numeric(tpe) && literalNumber(value).isDefined) || (brackets(value) && !numeric(tpe))
+    literalNumber(value).exists(holds(tpe, _)) || (brackets(value) && !numeric(tpe))
+
+  /** Whether number literals of type `found` can be a `tpe`. Every number type can hold an `int` literal, so a type
+    * parameter accepts one.
+    */
+  private def holds(tpe: FormosaType, found: FormosaType): Boolean = tpe match
+    case _: Param => found == Int32
+    case _        => numeric(tpe)
 
   // ───── agreement ───────────────────────────────────────────────────────────
 
@@ -206,6 +216,7 @@ final class TypeChecker(
     value match
       case Literal(literal) if numeric(literalType(literal)) && accepts(want.tpe, literal) =>
         Literal(FlowOperator.widen(literal, want.tpe).getOrElse(literal))
+      case Literal(literal: FlowLiteral.Int32) if want.tpe.isInstanceOf[Param] => Literal(literal)
       case StructLiteral(fields) =>
         table.struct(want.tpe) match
           case Some(definition) => structValue(value, fields, definition, want.tpe, scope)
@@ -239,7 +250,7 @@ final class TypeChecker(
       case Yield(inner) => Yield(check(inner, want, scope))
       case Binary(op, left, right, source) if pushes(op, left, right, want.tpe) =>
         Binary(op, check(left, want, scope), check(right, want, scope), source)
-      case Negate(arg, source) if numeric(want.tpe) && literalNumber(arg).isDefined =>
+      case Negate(arg, source) if literalNumber(arg).exists(holds(want.tpe, _)) =>
         Negate(check(arg, want, scope), source)
       case Method(target, name @ ("map" | "fold"), args, _, _) =>
         val (result, tpe) = method(value.asInstanceOf[Method], Some(want), scope)
@@ -251,8 +262,8 @@ final class TypeChecker(
 
   /** Whether the operands can be checked against the expected result, because both have its type. */
   private def pushes(op: FlowOperator, left: FlowExpr, right: FlowExpr, tpe: FormosaType): Boolean =
-    val literals = literalNumber(left).isDefined && literalNumber(right).isDefined && numeric(tpe)
-    op.arithmetic && op.resultType(tpe).isRight && (literals || tpe.isInstanceOf[ListOf])
+    val literals = widest(List(left, right)).exists(holds(tpe, _))
+    op.arithmetic && table.supports(tpe, Use.Operator(op)) && (literals || tpe.isInstanceOf[ListOf])
 
   /** The only place that compares two types. They have to be equal, so there are no hidden conversions. */
   private def switch(value: FlowExpr, want: Want, scope: Scope): FlowExpr =
@@ -295,7 +306,7 @@ final class TypeChecker(
         val typed = parts.map(infer(_, scope))
         val types = typed.zip(parts).flatMap {
           case ((_, Kind.Known(t)), part) =>
-            if !numeric(t) && t != Bool && t != FormosaType.String then
+            if !table.supports(t, Use.Text) then
               report(
                 s"f\"...\" accepts numbers, bool and string in braces, found ${t.render}" +
                   hint(t, FormosaType.String),
@@ -357,7 +368,7 @@ final class TypeChecker(
       case Negate(arg, source) =>
         val (inner, tpe) = infer(arg, scope)
         tpe match
-          case Kind.Known(t) if !numeric(t) =>
+          case Kind.Known(t) if !table.supports(t, Use.Negate) =>
             failed(s"Operator '-' supports numbers, found ${t.render}", value)
           case _ => give(tpe)(Negate(inner, source))
       case IfThenElse(cond, yes, no) =>
@@ -398,8 +409,8 @@ final class TypeChecker(
         give(Kind.Never)(Recur(checked))
 
   private def resultOf(op: FlowOperator, operand: FormosaType): Either[String, FormosaType] =
-    if !op.equality then op.resultType(operand)
-    else if table.equatable(operand) then Right(Bool)
+    if table.supports(operand, Use.Operator(op)) then Right(if op.arithmetic then operand else Bool)
+    else if !op.equality then op.resultType(operand)
     else
       val reason = operand match
         case Bytes | FormosaType.Unit => ""
@@ -475,7 +486,7 @@ final class TypeChecker(
           val example = FormosaType.substitute(output.tpe, sample.toMap).render
           s"$problem. Write it on the binding, such as x: $example = ..."
       val expected = want.map(w => table.resolve(output.tpe) -> w.tpe)
-      val (checked, types) = solve(params, slots, expected, unsolved, call.info.source, scope)
+      val (checked, types) = solve(callee, params, slots, expected, unsolved, call.info.source, scope)
       val tpe = types match
         case Some(found) => kind(FormosaType.substitute(output.tpe, params.zip(found).toMap))
         case None        => Kind.Failed
@@ -526,7 +537,7 @@ final class TypeChecker(
     val written = Applied(definition.name, definition.params.map(_ => Int32)).render
     val unsolved = (param: String) =>
       s"Can't tell which type '$param' of '${definition.name}' is. Write the type, such as x: $written = {...}"
-    val (checked, types) = solve(definition.params, slots, None, unsolved, value.info.source, scope)
+    val (checked, types) = solve(definition.name, definition.params, slots, None, unsolved, value.info.source, scope)
     val tpe = types.fold(Kind.Failed)(args => Kind.Known(Applied(definition.name, args)))
     StructLiteral(fields.map(_._1).zip(checked))(using record(value, tpe)) -> tpe
 
@@ -536,6 +547,11 @@ final class TypeChecker(
   private def flexible(value: FlowExpr): Boolean = value match
     case StructLiteral(_)             => true
     case ArrayLiteral(items, None, _) => items.forall(flexible)
+    case _                            => literalNumber(value).isDefined
+
+  /** Whether `value` consists only of number literals, also inside brackets. */
+  private def numberItems(value: FlowExpr): Boolean = value match
+    case ArrayLiteral(items, None, _) => items.forall(numberItems)
     case _                            => literalNumber(value).isDefined
 
   /** Whether `value` consists only of empty brackets, which show no type. */
@@ -554,6 +570,8 @@ final class TypeChecker(
     * Values that show their own type come first, then the expected type, and then literals. Every value is finally
     * checked against its complete type.
     *
+    * @param user
+    *   name of the flow or struct with the parameters
     * @param expected
     *   a type with parameters, and what the context needs it to be
     * @param unsolved
@@ -562,6 +580,7 @@ final class TypeChecker(
     *   the checked values, and the types unless there was a mistake
     */
   private def solve(
+      user: String,
       params: List[String],
       slots: List[Slot],
       expected: Option[(FormosaType, FormosaType)],
@@ -575,32 +594,52 @@ final class TypeChecker(
     val declared = slots.map(s => if kind(s.declared) == Kind.Failed then None else Some(table.resolve(s.declared)))
     val open = slots.zipWithIndex.filter((_, i) => declared(i).exists(FormosaType.params(_).nonEmpty))
 
-    /** Learns from the type of brackets or a literal. The final check looks at its items again. */
-    def look(slot: Slot, i: Int): Unit =
+    /** Learns from the type of brackets or a literal, or gives the reasons why it has none. The final check looks at
+      * its items again.
+      */
+    def learn(slot: Slot, i: Int, solver: TypeSolver): List[TypeError] =
       val ((_, tpe), problems) = attempt(infer(slot.value, scope))
       tpe match
         case Kind.Known(found) if problems.isEmpty => solver.solve(declared(i).get, asLists(declared(i).get, found))
-        case _ =>
-          errors ++= problems
-          done = done.updated(i, slot.value -> Kind.Failed)
+        case _                                     => ()
+      problems
+
+    def look(slot: Slot, i: Int): Unit =
+      val problems = learn(slot, i, solver)
+      if problems.nonEmpty then
+        errors ++= problems
+        done = done.updated(i, slot.value -> Kind.Failed)
 
     val (later, first) = open.partition((slot, _) => flexible(slot.value))
     first.foreach { (slot, i) =>
-      if brackets(slot.value) then look(slot, i)
-      else
-        val (result, tpe) = infer(slot.value, scope)
-        done = done.updated(i, result -> tpe)
-        tpe match
-          case Kind.Known(found) => solver.solve(declared(i).get, found)
-          case _                 => ()
+      // A value whose type is already settled is checked at the end, where it can use that type.
+      if solver.isOpen(declared(i).get) then
+        if brackets(slot.value) then look(slot, i)
+        else
+          val (result, tpe) = infer(slot.value, scope)
+          done = done.updated(i, result -> tpe)
+          tpe match
+            case Kind.Known(found) => solver.solve(declared(i).get, found)
+            case _                 => ()
     }
     expected.foreach(solver.solve)
+    val (plain, structs) = later.filterNot((slot, _) => empty(slot.value)).partition((slot, _) => numberItems(slot.value))
+    def waiting(slots: List[(Slot, Int)]) = slots.filter((_, i) => solver.isOpen(declared(i).get))
+    // One struct can show what another one leaves out, so only those that stay open have to be complete.
+    waiting(structs).foreach((slot, i) => learn(slot, i, solver))
+    waiting(structs).foreach(look)
     // Numbers that share a parameter agree on the widest type.
-    later
-      .filter((slot, i) => declared(i).get.isInstanceOf[Param] && literalNumber(slot.value).isDefined)
-      .groupBy((_, i) => declared(i).get)
-      .foreach((param, same) => widest(same.map(_._1.value)).foreach(solver.solve(param, _)))
-    later.foreach((slot, i) => if solver.isOpen(declared(i).get) && !empty(slot.value) then look(slot, i))
+    val suggestions = waiting(plain).map { (slot, i) =>
+      val own = TypeSolver(params)
+      learn(slot, i, own)
+      own
+    }
+    solver.open.foreach { name =>
+      val types = suggestions.flatMap(_.get(name))
+      val best = if types.forall(numeric) then types.maxByOption(numbers.indexOf(_)) else types.headOption
+      best.foreach(solver.solve(Param(name), _))
+    }
+    waiting(plain).foreach(look)
 
     if errors.size == before then solver.open.headOption.foreach(name => report(unsolved(name), source))
     val checked = slots.zipWithIndex.map { (slot, i) =>
@@ -611,6 +650,10 @@ final class TypeChecker(
         case (None, Some(t))                => check(slot.value, Want(t, slot.say(t.render)), scope)
         case (None, None)                   => tolerate(slot.value, scope)
     }
+    if errors.size == before then
+      params.zip(solver.solution.getOrElse(Nil)).find((_, tpe) => holdsUnit(tpe)).foreach { (name, _) =>
+        report(s"'$user' can't use unit as '$name'", source)
+      }
     checked -> solver.solution.filter(_ => errors.size == before)
 
   private def fieldMessage(name: String, tpe: FormosaType): String => String =
@@ -786,7 +829,7 @@ final class TypeChecker(
           function(f, List(element)).fold(give(target, args, Kind.Failed)) { (lambda, inner) =>
             val (key, found) = infer(lambda.body, inner)
             found match
-              case Kind.Known(t) if FlowOperator.Lt.resultType(t).isLeft =>
+              case Kind.Known(t) if !table.supports(t, Use.SortKey) =>
                 val message = s"The function in 'sortBy' must give a number or string, found ${t.render}"
                 report(message, lambda.body.info.source.orElse(call.info.source))
               case _ => ()

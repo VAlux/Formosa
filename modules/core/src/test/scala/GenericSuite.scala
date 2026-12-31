@@ -151,9 +151,13 @@ class GenericSuite extends munit.FunSuite:
     assertEquals(copies("  x = firstOr([], 0)"), List("<int>"))
     assertEquals(copies("  x = firstOr([n], 0)"), List("<long>"))
     assertEquals(copies("  x = firstOr([1, 2], 2.5)"), List("<double>"))
+    assertEquals(copies("  x = firstOr([1.5], 0)"), List("<double>"))
+    assertEquals(copies("  x = firstOr(longs, [1, 2].fold(0, (a, b) => a))"), List("<long>"))
     assertEquals(copies("  x = firstOr([[]], names)"), List("<list<string>>"))
     assertEquals(copies("  x = firstOr([], {x: 1, y: 2})"), List("<Point>"))
     assertEquals(copies("  x = firstOr([{first: n, second: names}], {first: 0, second: []})"),
+      List("<Pair<long, list<string>>>"))
+    assertEquals(copies("  x = firstOr([{first: 0, second: []}], {first: n, second: names})"),
       List("<Pair<long, list<string>>>"))
     assertEquals(copies("  x = firstOr([firstOr(names, \"a\")], firstOr([], \"b\"))"), List("<string>"))
 
@@ -252,3 +256,115 @@ class GenericSuite extends munit.FunSuite:
     val source = program("flow run() -> out: int\n  out = firstOr([], 1)").source
     assertEquals(source.flows.map(_.name), List("firstOr", "run"))
     assertEquals(source.structs.map(s => s.name -> s.params).head, "Pair" -> List("A", "B"))
+
+  // Operators on type parameters.
+
+  private val ordered =
+    """struct Blob
+      |  data: bytes
+      |
+      |flow largest<T>(items: list<T>, start: T) -> best: T
+      |  best = items.fold(start, (best, x) => if x > best then x else best)
+      |
+      |flow top<T>(items: list<T>, start: T) -> r: T
+      |  r = largest(items, start)
+      |
+      |flow peak<T>(items: list<T>, start: T) -> r: T
+      |  r = top(items, start)
+      |
+      |flow same<T>(a: T, b: T) -> r: bool
+      |  r = a == b
+      |
+      |flow sameLists<T>(a: T, b: T) -> r: bool
+      |  held: Pair<list<T>, int> = {first: [a], second: 1}
+      |  r = held == {first: [b], second: 1}
+      |
+      |flow rest<T>(a: T, b: T) -> r: T
+      |  r = a % b
+      |
+      |flow text<T>(x: T) -> r: string
+      |  r = f"{x}"
+      |
+      |flow sorted<T>(xs: list<T>) -> r: list<T>
+      |  r = xs.sortBy(x => x)
+      |
+      |flow minus<T>(x: T) -> r: T
+      |  r = -x
+      |
+      |flow next<T>(x: T) -> r: T
+      |  r = x + 1
+      |
+      |flow zero<T>(xs: list<T>) -> r: T
+      |  r = 1 - 1
+      |
+      |flow several<T>(a: T, b: T) -> r: bool
+      |  r = a + b > a and a < b
+      |
+      |""".stripMargin
+
+  /** Errors of calls with a point, a struct with bytes, and ordinary values in scope. */
+  private def calls(line: String): List[String] =
+    val inputs = "p: Point, blob: Blob, xs: list<int>, names: list<string>, d: double, n: int"
+    errors(s"${ordered}flow run($inputs) -> out: int\n  x = $line\n  out = 1").map(_._1)
+
+  test("operators on a type parameter are checked at the call"):
+    val fine = List(
+      "largest(xs, 0)", "largest(names, \"\")", "top(names, \"\")", "peak(xs, 1)", "same(p, p)", "same(xs, [1])",
+      "sameLists(p, p)", "rest(n, 2)", "text(n)", "text(true)", "text(names[0])", "sorted(xs)", "minus(n)",
+      "minus(d)", "next(n)", "next(d)", "zero(xs)", "several(n, 1)"
+    )
+    fine.foreach(line => assertEquals(calls(line), Nil, line))
+
+  test("a type that lacks an operator is reported"):
+    val wrong = List(
+      "largest([p], p)" -> "'largest' uses '>' on T, but Point doesn't support it",
+      "top([p], p)" -> "'top' uses '>' on T through 'largest', but Point doesn't support it",
+      "peak([p], p)" -> "'peak' uses '>' on T through 'largest', but Point doesn't support it",
+      "same(blob, blob)" -> "'same' uses '==' on T, but Blob doesn't support it",
+      "sameLists(blob, blob)" ->
+        "'sameLists' uses '==' on Pair<list<T>, int>, but Pair<list<Blob>, int> doesn't support it",
+      "rest(d, 2)" -> "'rest' uses '%' on T, but double doesn't support it",
+      "text(p)" -> "'text' uses 'f\"...\"' on T, but Point doesn't support it",
+      "sorted([p])" -> "'sorted' uses 'sortBy' on T, but Point doesn't support it",
+      "minus(names[0])" -> "'minus' uses '-' on T, but string doesn't support it",
+      "next(names[0])" -> "'next' uses a whole number as T, but string can't hold it",
+      "zero(names)" -> "'zero' uses '-' on T, but string doesn't support it",
+      "several(p, p)" -> "'several' uses '>' on T, but Point doesn't support it"
+    )
+    wrong.foreach((line, message) => assertEquals(calls(line), List(message), line))
+
+  test("needs are checked in tests and at the place of the call"):
+    assertEquals(
+      errors(
+        ordered + "flow run(p: Point) -> out: Point\n  out = largest([p], p)\n\n" +
+          "  test compares\n    expect minus(\"a\") == \"a\""
+      ).map(_._1),
+      List(
+        "'largest' uses '>' on T, but Point doesn't support it",
+        "Test 'compares': 'minus' uses '-' on T, but string doesn't support it"
+      )
+    )
+
+  test("a generic flow reports what no type can give"):
+    def body(text: String) = errors(s"${ordered}flow run<T>(x: T, xs: list<T>) -> out: T\n  $text").map(_._1)
+    assertEquals(body("out = x + 5000000000"), List("Both sides of '+' must have the same type, found T and long"))
+    assertEquals(body("out = x + 1.5"), List("Both sides of '+' must have the same type, found T and double"))
+    assertEquals(body("out = \"a\"").size, 1)
+    assertEquals(body("y = largest([xs], xs)\n  out = x"),
+      List("'largest' uses '>' on T, but list<T> doesn't support it"))
+    assertEquals(body("var total: T = 0\n  for y in xs:\n    total := total + y * 2\n  out = total"), Nil)
+    assertEquals(body("var out = 0\n  for y in xs:\n    out := out + y\n  _ = xs"), Nil)
+
+  test("needs have a short form"):
+    val source = program(ordered + "flow run() -> out: int\n  out = 1").source
+    def shown(name: String) = lang.types.Need.render(source.needs.getOrElse(name, Nil))
+    assertEquals(shown("several"), "T: >, +, <")
+    assertEquals(shown("top"), "T: >")
+    assertEquals(shown("next"), "T: +, whole numbers")
+    assertEquals(shown("sameLists"), "Pair<list<T>, int>: ==")
+    assertEquals(shown("firstOr"), "")
+
+  test("a type parameter can't become unit"):
+    val source = "builtin log(x: int) -> unit\n  @effects log.write\n  func log(x int) {}\n\n" +
+      "flow run() -> out: int\n  @effects log.write\n  x = firstOr([], log(1))\n  out = 1"
+    assertEquals(errors(source).map(_._1), List("'firstOr' can't use unit as 'T'"))

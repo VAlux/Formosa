@@ -1,5 +1,6 @@
 package lang
 
+import lang.types.Need
 import lang.model.*
 import lang.model.flow.*
 import lang.model.flow.Flow.StructDef
@@ -26,5 +27,12 @@ final case class ProgramDef(
 
 /** Checked declarations as they were written. A generic flow or struct appears once here, while [[ProgramDef]] has a
   * concrete copy for each set of types in use.
+  *
+  * @param needs
+  *   what each generic flow needs from its types, by name
   */
-final case class SourceDefs(flows: List[Flow] = Nil, structs: List[StructDef] = Nil)
+final case class SourceDefs(
+    flows: List[Flow] = Nil,
+    structs: List[StructDef] = Nil,
+    needs: Map[String, List[Need]] = Map.empty
+)

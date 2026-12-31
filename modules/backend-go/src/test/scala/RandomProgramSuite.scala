@@ -13,6 +13,7 @@ import scala.util.Random
 class RandomProgramSuite extends munit.FunSuite:
   private val seed = sys.env.get("FORMOSA_RANDOM_SEED").fold(20261228L)(_.toLong)
   private val flowCount = 80
+  private val genericCount = 16
 
   private val declarations =
     """enum Color
@@ -48,6 +49,52 @@ class RandomProgramSuite extends munit.FunSuite:
   private def maker(tpe: String): String = s"make${types.indexOf(tpe)}"
 
   private def element(list: String): String = list.stripPrefix("list<").stripSuffix(">")
+
+  private val genericResults = List("T", "bool", "string", "list<T>")
+
+  /** Generic flows with operators on `T`. Each of them accepts every number type, and can call earlier ones. */
+  private def genericFlows(random: Random): List[String] =
+    def pick[A](items: A*): A = items(random.nextInt(items.size))
+    List.tabulate(genericCount) { i =>
+      def call(result: String, depth: Int): Option[String] =
+        val earlier = (0 until i).filter(j => genericResults(j % genericResults.size) == result)
+        Option.when(earlier.nonEmpty)(s"g${pick(earlier*)}(${value(depth)}, ${value(depth)}, ${list(depth)})")
+      // Each value shows that it is a T. A number alone would be an int.
+      def value(depth: Int): String =
+        if depth <= 0 then pick("a", "b")
+        else
+          val next = depth - 1
+          random.nextInt(6) match
+            case 0 => s"(${value(next)} ${pick("+", "-", "*", "/")} ${value(next)})"
+            case 1 => s"(${value(next)} ${pick("+", "-", "*", "/")} ${random.nextInt(9)})"
+            case 2 => s"-(${value(next)})"
+            case 3 => s"(if ${bool(next)} then ${value(next)} else ${pick(value(next), "(2 - 1)")})"
+            case 4 => s"${list(next)}.fold(${value(next)}, (total, x) => total + x * ${value(next)})"
+            case _ => call("T", next).getOrElse(value(next))
+      def bool(depth: Int): String =
+        val next = depth - 1
+        random.nextInt(4) match
+          case 0 if depth > 0 => call("bool", next).getOrElse("a == b")
+          case 1 if depth > 0 => s"(${list(next)} == ${list(next)})"
+          case _              => s"(${value(next)} ${pick("<", "<=", ">", ">=", "==", "!=")} ${value(next)})"
+      def list(depth: Int): String =
+        val next = depth - 1
+        if depth <= 0 then "xs"
+        else
+          random.nextInt(5) match
+            case 0 => s"list<T>[${value(next)}, 1]"
+            case 1 => s"(${list(next)} + [${value(next)}])"
+            case 2 => s"${list(next)}.sortBy(x => x * ${value(next)})"
+            case 3 => s"${list(next)}.map(x => x + ${value(next)})"
+            case _ => call("list<T>", next).getOrElse("xs")
+      val result = genericResults(i % genericResults.size)
+      val body = result match
+        case "T"      => value(3)
+        case "bool"   => bool(3)
+        case "string" => s"f\"{(${value(2)})}\""
+        case _        => list(3)
+      s"flow g$i<T>(a: T, b: T, xs: list<T>) -> out: $result\n  out = $body\n"
+    }
 
   /** @param known whether the context supplies the type. Otherwise the expression has to show it. */
   private final class Writer(random: Random, calls: Map[String, List[String]]):
@@ -99,6 +146,10 @@ class RandomProgramSuite extends munit.FunSuite:
             calls
               .getOrElse(tpe, Nil)
               .map(name => () => s"$name(${next("Nested")}, ${next("long")}, ${next("list<int>")})") ++
+            generic(tpe).map { (name, t) => () =>
+              // The first value shows the type, and the others follow it.
+              s"$name(${next(t, typed = false)}, ${next(t)}, list<$t>[${next(t)}])"
+            } ++
             structs.toList.sortBy(_._1).flatMap { (struct, fields) =>
               fields.collect { case (field, `tpe`) => () => s"${next(struct, typed = false)}.$field" }
             } ++
@@ -143,6 +194,16 @@ class RandomProgramSuite extends munit.FunSuite:
             )
         val text = pick(composed)()
         text
+
+    /** Generic flows that can give this type, with the type for `T`. */
+    private def generic(tpe: String): List[(String, String)] =
+      val result = if numbers.contains(tpe) then "T" else if tpe.startsWith("list<") then "list<T>" else tpe
+      val argument = result match
+        case "T"       => Some(tpe)
+        case "list<T>" => Some(element(tpe)).filter(numbers.contains)
+        case _         => Some(pick(numbers))
+      val names = (0 until genericCount).filter(i => genericResults(i % genericResults.size) == result).map(i => s"g$i")
+      if names.isEmpty then Nil else argument.map(pick(names) -> _).toList
 
     /** Statements at an indentation of two spaces, and the names that they leave in scope. */
     def statements(scope: Map[String, String], count: Int): (List[String], Map[String, String]) =
@@ -210,7 +271,7 @@ class RandomProgramSuite extends munit.FunSuite:
         case _                          => "1"
       s"flow ${maker(tpe)}() -> out: $tpe\n  out = $value\n"
     }
-    declarations + makers.mkString("\n") + "\n" + flows.mkString("\n") +
+    declarations + genericFlows(random).mkString("\n") + "\n" + makers.mkString("\n") + "\n" + flows.mkString("\n") +
       "\nflow keep(x: int) -> out: int\n  out = x\n\n" + tests.mkString("\n")
 
   private def compile(p: ProgramDef): GoToolchain.CompileResult =
@@ -225,6 +286,7 @@ class RandomProgramSuite extends munit.FunSuite:
     val shared = List(
       "types.go" -> GoSourceTemplateEngine.renderTypesFile(p.structs, p.enums),
       "failure.go" -> GoRuntimeLibrary.failures,
+      "sort.go" -> GoRuntimeLibrary.sorting(),
       "harness.go" -> harness
     )
     GoToolchain.compileAndRun(shared ++ rendered, GoToolchain.DefaultGoPath)

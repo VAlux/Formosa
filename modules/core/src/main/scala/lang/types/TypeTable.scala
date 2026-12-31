@@ -2,7 +2,9 @@ package lang.types
 
 import lang.model.FormosaType.*
 import lang.model.flow.Flow.StructDef
+import lang.model.flow.FlowOperator
 import lang.model.{FormosaType, Port}
+import lang.types.TypeError.numeric
 
 final case class Signature(inputs: List[Port], output: Port, params: List[String] = Nil)
 
@@ -73,6 +75,17 @@ final class TypeTable(
     case Array(element, _) => equatable(element)
     case ListOf(element)   => equatable(element)
     case _                 => struct(tpe).forall(_.fields.forall(f => equatable(resolve(f.tpe))))
+
+  /** Whether values of the type can be used this way. A type parameter allows everything here, because each call checks
+    * the type that it stands for.
+    */
+  def supports(tpe: FormosaType, use: Use): Boolean = (tpe, use) match
+    case (_: Param, _)                          => true
+    case (_, Use.Operator(op)) if op.equality   => equatable(tpe)
+    case (_, Use.Operator(op))                  => op.resultType(tpe).isRight
+    case (_, Use.SortKey)                       => FlowOperator.Lt.resultType(tpe).isRight
+    case (_, Use.Text)                          => numeric(tpe) || tpe == Bool || tpe == FormosaType.String
+    case (_, Use.Negate | Use.WholeNumber)      => numeric(tpe)
 
   /** Name of the first type in `tpe` that has no declaration. */
   def undeclared(tpe: FormosaType): Option[String] = tpe match

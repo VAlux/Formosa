@@ -6,7 +6,7 @@ import lang.model.*
 import lang.model.flow.{Flow, FlowLiteral, OrderedFlow}
 import lang.model.flow.Flow.{CallableTest, StructDef}
 import lang.source.{SourceTemplateEngine, TemplateProblem}
-import lang.types.{ConcreteStructs, Signature, Specialized, Specializer, TypeChecker, TypeTable}
+import lang.types.{ConcreteStructs, Signature, Specialized, Specializer, TypeChecker, TypeNeeds, TypeTable}
 import lang.verification.{ContractTypeChecker, FlowContracts}
 
 import scala.collection.mutable.ListBuffer
@@ -171,6 +171,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     val writtenTypes = (writtenStructs ++ derivedResultStructs).map(s => s.name -> s).toMap
     val table = TypeTable(domains, writtenTypes, signatures)
     val checked = lowerRawFlows(table, allStructMap)
+    val (needs, unmet) = TypeNeeds(table, checked).check()
+    unmet.foreach(e => add(e.message, e.source))
     val flowsWithEffects = inferFlowEffects(checked, builtinMap)
 
     validateFlowTests(flowsWithEffects)
@@ -186,7 +188,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       ProgramDef(
         finalStructs, staticAssets, builtins, generatedCallables, flows, orderedFlows,
         sources.copy(flows = sources.flows ++ origins.flatMap((copy, f) => flowSource(f).map(copy -> _))), raw.enums,
-        constants, SourceDefs(flowsWithEffects, writtenStructs ++ derivedResultStructs), genericTests
+        constants, SourceDefs(flowsWithEffects, writtenStructs ++ derivedResultStructs, needs), genericTests
       )
     )
 

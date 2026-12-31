@@ -106,3 +106,39 @@ class GenericGoSuite extends munit.FunSuite:
     val message = render(expectFailure(TestRunner.run(Core(GoBackend))(program)))
     assert(message.contains("Flow tests failed for 'same'"), message)
     assert(message.contains("actual   1"), message)
+
+  test("operators on a type parameter match those of concrete types"):
+    run("main.fz" ->
+      """flow largest<T>(items: list<T>, start: T) -> best: T
+        |  best = items.fold(start, (best, x) => if x > best then x else best)
+        |
+        |flow quotient<T>(a: T, b: T) -> r: T
+        |  r = a / b
+        |
+        |flow half<T>(a: T) -> r: T
+        |  r = a * (1 / 2) + 3
+        |
+        |flow ints(a: int, b: int) -> r: int
+        |  r = quotient(a, b)
+        |
+        |flow plainInts(a: int, b: int) -> r: int
+        |  r = a / b
+        |
+        |flow floats(a: float, b: float) -> r: float
+        |  r = quotient(a, b)
+        |
+        |flow plainFloats(a: float, b: float) -> r: float
+        |  r = a / b
+        |
+        |  test matches
+        |    expect largest([1, 5, 3], 0) == 5
+        |    expect largest([1.5, 0.5], 0) == 1.5
+        |    expect largest(["b", "c"], "a") == "c"
+        |    expect ints(7, 2) == 3
+        |    expect ints(7, 0) == plainInts(7, 0)
+        |    expect floats(7, 2) == 3.5
+        |    expect floats(7, 0) == plainFloats(7, 0)
+        |    expect half(4) == 3
+        |    expect half(4.0) == 5.0
+        |"""
+    )

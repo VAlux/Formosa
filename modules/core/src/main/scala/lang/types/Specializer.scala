@@ -102,7 +102,9 @@ final class Specializer(structs: ConcreteStructs, limit: Int = 10000):
     def fields(values: List[(String, FlowExpr)]) = values.map((name, e) => name -> expr(e))
     value match
       case Var(name)            => Var(name)
-      case Literal(literal)     => Literal(literal)
+      case Literal(literal) =>
+        // A whole number as a `T` becomes a literal of the actual type.
+        Literal(summon[NodeInfo].tpe.flatMap(FlowOperator.widen(literal, _)).getOrElse(literal))
       case Call(id, name, args) =>
         val callee = if value.info.types.isEmpty then name else copy(name, value.info.types.map(tpe), value.info.source)
         Call(id, callee, args.map(expr))
