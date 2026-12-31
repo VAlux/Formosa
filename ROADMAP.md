@@ -36,7 +36,7 @@ Milestones 9 and 10 run alongside. Start the study before the library grows, so 
 | --- | --- |
 | Write types in every signature. Infer them only inside bodies. | Errors stay close to the mistake, and signatures already need types |
 | Generate one concrete copy of a generic flow for each set of types | Go generation, proofs and reports keep working on concrete types |
-| Offer a small, fixed set of constraints such as `T: Ordered` | Covers sorting and arithmetic without user-defined type classes |
+| Infer what a generic flow needs from `T`, and check it at each call. Have no named constraints | Signatures stay short, and there are no type classes to learn |
 | Don't add dependent types, higher-kinded types or general subtyping | Contracts already describe values, and these would make errors harder to read |
 | Write the library in Formosa. Use a builtin only when a flow can't do the job or would be too slow | Flows can be read, tested and proven. Builtins are trusted |
 

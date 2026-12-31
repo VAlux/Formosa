@@ -10,7 +10,7 @@ struct Pair<A, B>
 flow firstOr<T>(items: list<T>, fallback: T) -> item: T
   item = if items.length > 0 then items[0] else fallback
 
-flow largest<T: Ordered>(items: list<T>, start: T) -> top: T
+flow largest<T>(items: list<T>, start: T) -> top: T
   top = items.fold(start, (best, x) => if x > best then x else best)
 ```
 
@@ -35,19 +35,31 @@ names.
 - Use a generic struct with all its types, such as `Pair<int, string>`. `Pair` alone isn't a type.
 - A type argument can be any type except `unit`.
 
-### Constraints
+### What a body needs from `T`
 
-A value of type `T` can be passed on, stored, returned and put in a list. Anything more needs a constraint.
+Signatures say only `<T>`. The compiler works out from the body what `T` must support, and checks it at each call.
 
-| Constraint | Allows | Types |
-| --- | --- | --- |
-| None | Moving values around | All except `unit` |
-| `T: Equatable` | `==`, `!=` | Numbers, `bool`, `string`, `html`, enums, and structs, arrays and lists of these |
-| `T: Ordered` | Also `<`, `<=`, `>`, `>=` | Numbers and `string` |
-| `T: Number` | Also `+`, `-`, `*`, `/`, `f"{x}"` and whole number literals that fit an `int` | `int`, `long`, `float`, `double` |
+| The body uses | The type must be |
+| --- | --- |
+| Nothing but moving values around | Anything except `unit` |
+| `==`, `!=` | A number, `bool`, `string`, `html`, an enum, or a struct, array or list of these |
+| `<`, `<=`, `>`, `>=`, or a `sortBy` key | A number or `string` |
+| Other operators | A type that the operator accepts, as in ordinary flows. `+` also joins strings and lists |
+| `f"{x}"` | A number, `bool` or `string` |
+| A whole number literal as a `T`, which must fit an `int` | A number |
 
-Each constraint includes the ones above it, so a parameter never needs two. The set is fixed. There are no user-defined
-constraints and no way to ask which type `T` is.
+```text
+'largest' uses '>' on T, but Point doesn't support it
+```
+
+- The error is at the call, never inside the generic flow. If `top` passes its own `T` to `largest`, then `top` has the same need.
+- `T` has no fields, items or `match`, because no type argument could make them valid for every caller. Using them is an error in
+  the generic flow.
+- `formosa parse` shows the needs of each generic flow.
+
+**There are no named constraints**, built in or defined by users. They would add names to learn and signatures to keep in step with
+bodies, for a few library helpers. When a flow needs behavior that operators don't cover, pass a function. The cost is that a new
+operator in a body can break a caller, which the build reports at that call.
 
 This also settles a gap that exists today. `==` on structs, arrays and lists works in tests but not in flows. It
 becomes an ordinary operator rule. Strings can already be ordered, by code point.
@@ -89,12 +101,12 @@ flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
 
 ## How it works
 
-**Check once, then copy.** The checker verifies a generic flow a single time, with `T` as an unknown type that only supports
-its constraint. An error in a generic flow is therefore always reported in that flow, never in the code that calls it. A new
-pass then makes one concrete copy for each set of types that the program uses.
+**Check once, then copy.** The checker verifies a generic flow a single time, with `T` as an unknown type, and records what the
+body needs from it. Mistakes that don't depend on `T` are reported in that flow. A type that doesn't meet a need is reported at the
+call. A new pass then makes one concrete copy for each set of types that the program uses.
 
 ```text
-checked program → Specializer → concrete flows and structs → effects → normalization → Go and proofs
+checked program → needs → Specializer → concrete flows and structs → effects → normalization → Go and proofs
 ```
 
 Everything after the new pass works as it does today, because it sees only concrete types.
@@ -125,10 +137,11 @@ backend.
 
 | Where | Change |
 | --- | --- |
-| `FormosaType` | `Param(name, constraint)`, type arguments on `Named`, and `Function(inputs, output)` |
+| `FormosaType` | `Param(name)`, type arguments on `Named`, and `Function(inputs, output)` |
 | `ParserKit` | Type parameters in signatures, struct headers and written types |
 | `TypeTable` | Struct fields with the type arguments filled in |
 | `TypeChecker` | Solves parameters at a call by matching types exactly. There is no subtyping, so this is a small, local step |
+| `TypeNeeds` (new, `core/lang/types`) | Passes needs from a flow to its callers and checks them where the types are known |
 | `Specializer` (new, `core/lang/types`) | Makes the concrete copies |
 | Go backend | Go names for concrete structs. Equality for structs with lists, reusing the version in `TestHarnessGenerator` |
 | `ProgramDef` | Keeps the generic definitions next to the concrete copies, for display and impact |
@@ -139,8 +152,8 @@ backend.
 | --- | --- | --- |
 | 1 | `==` on structs, arrays and lists in flows. Ordering for strings is done | S |
 | 2 | Generic structs | M |
-| 3 | Generic flows without constraints, the `Specializer` and their tests | L |
-| 4 | Constraints | S |
+| 3 | Generic flows that only move values, the `Specializer` and their tests | L |
+| 4 | Operators on `T`, with needs checked at calls | M |
 | 5 | Functions as inputs | M |
 | 6 | Reports, impact, editor grammar and documentation | S |
 
@@ -150,20 +163,21 @@ Steps 1 to 4 can ship without step 5. Milestone 3 needs step 5 for functions suc
 
 - A generic flow and its hand-written copies for `int`, `string` and a struct give the same results and the same Go code apart
   from names.
-- Each rule has a rejected program: a missing constraint, an unsolved parameter, two types for one parameter, a recursive call
+- Each rule has a rejected program: a type that lacks an operator, an unsolved parameter, two types for one parameter, a recursive call
   with other types and a function stored in a struct. Each error is at the right line.
 - A mistake inside a generic flow is found even if nothing calls it.
 - A lambda that prints makes its caller effectful.
 - Existing programs keep the same fingerprints and generated Go.
 - `leaderboard.fz` uses at least one generic helper and gets shorter.
 
-## Decisions to confirm
+## Decisions
 
-1. **Are `Equatable`, `Ordered` and `Number` the right names?** Shorter options are `Eq`, `Ord` and `Num`. I recommend the full
-   words, since people read `.fz` files as specifications.
-2. **Should type parameters have to be capitalized?** I recommend yes, so that `T` can't look like a value or a built-in type.
+Confirmed on 2026-12-31.
+
+1. **No named constraints**, built in or user-defined. The first design had `Equatable`, `Ordered` and `Number`.
+2. **Type parameters start with a capital letter**, so that `T` can't look like a value or a built-in type.
 
 ## Out of scope
 
-User-defined constraints, type parameters with defaults, generic constants, functions as ordinary values, and recursive
+Named constraints, type parameters with defaults, generic constants, functions as ordinary values, and recursive
 structs. Recursive data has little use until flows can recurse without a proof annotation.
