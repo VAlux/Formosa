@@ -3,12 +3,13 @@ package lang.parser
 import lang.*
 import lang.compiler.AssetInliner
 import lang.model.*
-import lang.model.flow.{Flow, FlowLiteral, OrderedFlow}
-import lang.model.flow.Flow.{CallableTest, StructDef}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, FlowStmt, OrderedFlow}
+import lang.model.flow.Flow.{CallableTest, FlowBinding, LoopBinding, StructDef}
 import lang.source.{SourceTemplateEngine, TemplateProblem}
 import lang.types.{ConcreteStructs, Signature, Specialized, Specializer, TypeChecker, TypeNeeds, TypeTable}
 import lang.verification.{ContractTypeChecker, FlowContracts}
 
+import scala.collection.mutable
 import scala.collection.mutable.ListBuffer
 import scala.util.control.NonFatal
 
@@ -185,7 +186,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
     val Specialized(flows, genericTests, origins) = specialize(flowsWithEffects)
     val finalStructs = structs ++ derivedResultStructs ++ concrete.copies
-    if diagnostics.isEmpty then validateGeneratedNames(finalStructs, flows)
+    if diagnostics.isEmpty then validateGeneratedNames(finalStructs, flows, genericTests)
     val orderedFlows = normalizeFlows(flows)
     validateFlowPortTypes(flowsWithEffects, writtenTypes.keySet)
 
@@ -250,18 +251,41 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       add(s"Type parameter '$name' has the same name as another declaration", source)
     }
 
-  /** Go names join the parts of `Pair<int, string>` with underscores, so another declaration can have the same one. */
-  private def validateGeneratedNames(allStructs: List[StructDef], flows: List[Flow]): Unit =
-    validateGeneratedNames(allStructs.map(_.name) ++ raw.enums.map(_.id), structSource)
-    val others = staticAssets.map(_.name) ++ builtins.map(_.name) ++ assets.map(_.name) ++ derives.flatMap(_.generatedNames)
-    validateGeneratedNames(others ++ flows.map(_.name), name => sources.callable(name))
+  /** Go names join the parts of `Pair<int, string>` with underscores, so another name can be the same. Types, callables
+    * and values share the names there.
+    */
+  private def validateGeneratedNames(structs: List[StructDef], flows: List[Flow], tested: List[Flow]): Unit =
+    val types = (structs.map(_.name) ++ raw.enums.map(_.id)).distinct
+    val callables = (staticAssets.map(_.name) ++ builtins.map(_.name) ++ assets.map(_.name) ++
+      derives.flatMap(_.generatedNames) ++ flows.map(_.name)).distinct
+    val declared = types.map(name => name -> structSource(Flow.declaredName(name))) ++
+      callables.map(name => name -> sources.callable(Flow.declaredName(name)))
+    declared.groupBy((name, _) => Flow.joinedName(name)).values
+      .filter(same => same.size > 1 && same.exists((name, _) => Flow.isCopy(name))).foreach { same =>
+        val List((first, original), (second, source)) = same.sortBy((name, _) => !Flow.isCopy(name)).take(2): @unchecked
+        add(s"'$first' and '$second' have the same name in generated code", source.orElse(original))
+      }
 
-  private def validateGeneratedNames(names: List[String], declared: String => Option[SourceRef]): Unit =
-    names.distinct.groupBy(ProgramBuilder.joined).values.filter(same => same.size > 1 && same.exists(Flow.isCopy)).foreach {
-      same =>
-        val List(first, second) = same.sortBy(!Flow.isCopy(_)).take(2): @unchecked
-        val source = List(second, first).map(Flow.declaredName).flatMap(declared(_)).headOption
-        add(s"'$first' and '$second' have the same name in generated code", source)
+    val copiedTypes = types.filter(Flow.isCopy)
+    (flows ++ tested).foreach { flow =>
+      val tests = flow.tests.flatMap(_.statements)
+      val called = flow.statements.flatMap(CalleeCollector.collectStmtCallees) ++
+        flow.tests.flatMap(CalleeCollector.collectTestCallees)
+      val copies = (called.filter(Flow.isCopy) ++ copiedTypes).map(name => Flow.joinedName(name) -> name).toMap
+      val values = mutable.LinkedHashMap.empty[String, Option[SourceRef]]
+      def value(name: String, source: Option[SourceRef]) = if !values.contains(name) then values(name) = source
+      if copies.nonEmpty then
+        val place = flowSource(flow.name).orElse(flowSource(Flow.declaredName(flow.name)))
+        (flow.output :: flow.inputs).foreach(p => value(p.name, place))
+        TypeDependencies.visit((flow.statements, tests)) {
+          case stmt @ FlowStmt.Let(FlowBinding(name, _, _)) => value(name, stmt.info.source.orElse(place))
+          case FlowStmt.For(name, _, _, _, _, _)            => value(name, place)
+          case FlowExpr.Lambda(params, _)                   => params.foreach(value(_, place))
+          case LoopBinding(name, _, _)                      => value(name, place)
+        }
+        values.foreach { (name, source) =>
+          copies.get(name).foreach(copy => add(s"'$name' and '$copy' have the same name in generated code", source))
+        }
     }
 
   private def validateStructFieldTypes(): Unit =
@@ -597,7 +621,4 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     s"${format.token.toUpperCase} derive"
 
 private[parser] object ProgramBuilder:
-  /** Letters and digits of a name joined with underscores, as in generated code. */
-  private def joined(name: String): String = name.replace("#", "_f").split("[^A-Za-z0-9_]+").mkString("_")
-
   def build(raw: RawProgramDef): Result[ProgramDef] = ProgramBuilder(raw).build()

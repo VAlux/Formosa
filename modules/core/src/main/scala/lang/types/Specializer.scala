@@ -23,14 +23,14 @@ import scala.collection.mutable
 final case class Specialized(flows: List[Flow], tests: List[Flow], origins: Map[String, String])
 
 /** Makes one copy of a generic flow for each set of types that a program uses. A flow that takes functions also gets one
-  * copy for each set of functions. The copy contains their bodies, and the values that they use become inputs. The flows are checked and don't call each
-  * other in a cycle, so there is an end to the copies.
+  * copy for each set of functions. The copy contains their bodies, and the values that they use become inputs. The flows
+  * are checked and don't call each other in a cycle, so there is an end to the copies.
   *
   * @param limit
-  *   number of copies that stops the build, because the number can double with each call
+  *   number of copies, and of characters in the name of a type, that stops the build. Both can double with each call
   */
 final class Specializer(structs: ConcreteStructs, limit: Int = 10000):
-  private final case class Excess(callee: String, source: Option[SourceRef]) extends RuntimeException
+  private final case class Excess(message: String, source: Option[SourceRef]) extends RuntimeException
 
   private var templates = Map.empty[String, Flow]
   private val origins = mutable.LinkedHashMap.empty[String, String]
@@ -43,7 +43,7 @@ final class Specializer(structs: ConcreteStructs, limit: Int = 10000):
   private val withFunctions = mutable.Map.empty[(String, List[Any]), String]
   private val counts = mutable.Map.empty[String, Int].withDefaultValue(0)
 
-  /** Every name in the program. A new name is none of them, so it can't hide a value. */
+  /** Every name of a value, flow or struct as in generated code. A new name is none of them, so it hides nothing. */
   private val reserved = mutable.Set.empty[String]
   private var inlined = 0
 
@@ -64,10 +64,12 @@ final class Specializer(structs: ConcreteStructs, limit: Int = 10000):
 
   def run(flows: List[Flow]): Either[TypeError, Specialized] =
     templates = flows.filter(_.isTemplate).map(f => f.name -> f).toMap
+    reserved ++= (flows.map(_.name) ++ structs.simple.map(_.name)).map(Flow.joinedName)
     flows.foreach { f =>
       reserved += f.output.name ++= f.inputs.map(_.name)
       TypeDependencies.visit((f.statements, f.tests)) {
         case Var(name)                => reserved += name
+        case Call(_, name, _)         => reserved += Flow.joinedName(name)
         case Lambda(params, _)        => reserved ++= params
         case FlowBinding(name, _, _)  => reserved += name
         case LoopBinding(name, _, _)  => reserved += name
@@ -83,18 +85,34 @@ final class Specializer(structs: ConcreteStructs, limit: Int = 10000):
       while waiting.nonEmpty do copies += waiting.dequeue()()
       Right(Specialized(simple ++ copies.result(), tests, origins.toMap))
     catch
-      case Excess(callee, source) =>
-        Left(TypeError(s"'$callee' needs more than $limit copies for different types or functions", source))
+      case Excess(message, source) => Left(TypeError(message, source))
 
   /** A call to the copy that `call` needs. */
   private def copied(call: Call, original: Flow)(using NodeInfo): FlowExpr =
     val args = original.inputs.zip(call.args)
     val functions = args.collect { case (Port(name, _: FormosaType.Function), value) => name -> functionValue(value) }
     val captured = functions.flatMap(_._2.captured).distinctBy(_._1).map((name, t) => name -> structs.concrete(t))
-    val name = copy(original, call.info.types.map(tpe), functions, captured, call.info.source)
+    val types = call.info.types.map(FormosaType.substitute(_, origin.types))
+    if types.exists(tooLong) then
+      throw Excess(s"'${original.name}' needs a type whose name has more than $limit characters", call.info.source)
+    val name = copy(original, types.map(structs.concrete), functions, captured, call.info.source)
     val rest = args.collect { case (Port(_, t), value) if !t.isInstanceOf[FormosaType.Function] => expr(value) }
     val extra = captured.map((name, t) => Var(name)(using NodeInfo(call.info.source, Some(t))))
     Call(callId(call.callId), name, rest ++ extra)
+
+  /** Whether the name of a type is over the limit. Stops counting there, because the parts can be shared many times. */
+  private def tooLong(value: FormosaType): Boolean =
+    def left(limit: Int, tpe: FormosaType): Int =
+      if limit < 0 then limit
+      else
+        tpe match
+          case FormosaType.Applied(name, args)   => args.foldLeft(limit - name.length)(left)
+          case FormosaType.Function(inputs, out) => (out :: inputs).foldLeft(limit)(left)
+          case FormosaType.Array(element, _)     => left(limit, element)
+          case FormosaType.ListOf(element)       => left(limit, element)
+          case FormosaType.Named(name)           => limit - name.length
+          case _                                 => limit - 1
+    left(limit, value) < 0
 
   /** The function that an argument stands for. */
   private def functionValue(value: FlowExpr): FunctionValue = value match
@@ -114,7 +132,8 @@ final class Specializer(structs: ConcreteStructs, limit: Int = 10000):
     val base = if args.isEmpty then callee else FormosaType.Applied(callee, args).render
     def add(name: String): String =
       if !origins.contains(name) then
-        if origins.size >= limit then throw Excess(callee, source)
+        if origins.size >= limit then
+          throw Excess(s"'$callee' needs more than $limit copies for different types or functions", source)
         origins(name) = callee
         waiting += { () =>
           taken = mutable.Set.empty

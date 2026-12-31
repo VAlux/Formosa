@@ -230,10 +230,10 @@ flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
 
 After checking, `Specializer` makes a concrete copy for each set of types, such as `count<int>`, and `ConcreteStructs` does the same
 for structs. A copy with functions contains their bodies, gets the values that they use as extra inputs, and has a number, as in
-`count<int>#1`. The build stops after 10,000 copies. Effects of copies, normalization, proofs and Go see only copies, so no
+`count<int>#1`. The build stops after 10,000 copies, or at a type whose name has over 10,000 characters. Effects of copies, normalization, proofs and Go see only copies, so no
 `Param`, `Applied` or `Function` type reaches them. `ProgramDef.source` keeps the declarations as written, for `parse` and
-`impact`, where a generic flow is one entry. In Go the names are `count_int_f1` and `Pair_int_string`. If two names become equal,
-`parse` reports both.
+`impact`, where a generic flow is one entry. In Go the names are `count_int__f1` and `Pair_int_string`. If two names become equal,
+`parse` reports both, also when one is a local value that would hide the copy.
 
 ### Struct updates and statements
 

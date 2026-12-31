@@ -1,5 +1,6 @@
 package lang.compiler
 
+import _root_.backend.go.FormosaGoTypeMapping
 import _root_.backend.go.source.GoSourceTemplateEngine
 import entrypoint.Core
 import lang.*
@@ -69,7 +70,7 @@ object TestRunner extends BackendTestRunner:
         val typeSource = "types.go" -> GoSourceTemplateEngine.renderTypesFile(program.structs, program.enums)
         val flowSources = orderedDeps.values.toList.sortBy(_.name).map { flow =>
           // Go ignores files that end in _test.go or in the name of another platform.
-          s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(flow.name)}_flow.go" ->
+          FormosaGoTypeMapping.fileName(flow.name, "flow") ->
             StructuredFlowGoGenerator.renderFlow(
               flow,
               assets,
@@ -82,7 +83,7 @@ object TestRunner extends BackendTestRunner:
         }
         val assetSources = GoSourceTemplateEngine.renderStaticAssets(program.staticAssets)
         val generatedSources = generatedMap.values.toList.sortBy(_.name).map { generated =>
-          s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(generated.name)}_generated.go" ->
+          FormosaGoTypeMapping.fileName(generated.name, "generated") ->
             GoSourceTemplateEngine.renderGeneratedCallable(generated, program.structs)
         }
         val runtime = GoRuntimeLibrary.render(builtins.values).map("runtime.go" -> _)

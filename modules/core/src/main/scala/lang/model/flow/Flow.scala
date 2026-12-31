@@ -39,6 +39,9 @@ object Flow:
   /** Name of the declaration that a concrete copy such as `Pair<int, string>` or `count<int>#1` comes from. */
   def declaredName(copy: String): String = copy.takeWhile(c => c != '<' && c != '#')
 
+  /** Letters and digits of a name joined with underscores, as in generated code. */
+  def joinedName(name: String): String = name.replace("#", "_f").split("[^A-Za-z0-9_]+").mkString("_")
+
   /** Whether the name belongs to a concrete copy. */
   def isCopy(name: String): Boolean = declaredName(name) != name
 

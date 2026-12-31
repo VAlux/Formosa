@@ -5,6 +5,7 @@ import lang.backend.{ProgramLinker, ToolResult}
 import lang.compiler.GoToolchain.CompileResult
 import lang.model.flow.OrderedFlow
 import lang.model.FormosaType
+import _root_.backend.go.FormosaGoTypeMapping
 import _root_.backend.go.source.GoSourceTemplateEngine
 import runtime.GoRuntimeLibrary
 
@@ -79,7 +80,7 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
         context.generatedDefs,
         checkIndexes = true
       )
-      Files.writeString(context.outputDir.resolve(s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(name)}_flow.go"), source)
+      Files.writeString(context.outputDir.resolve(FormosaGoTypeMapping.fileName(name, "flow")), source)
     }
 
     val mainGo = StructuredFlowGoGenerator.renderMain(
@@ -98,7 +99,7 @@ class Linker(goPath: String = GoToolchain.DefaultGoPath) extends ProgramLinker:
 
     context.generatedDefs.foreach { case (name, generated) =>
       val source = GoSourceTemplateEngine.renderGeneratedCallable(generated, context.structs)
-      Files.writeString(context.outputDir.resolve(s"${_root_.backend.go.FormosaGoTypeMapping.sanitizeName(name)}_generated.go"), source)
+      Files.writeString(context.outputDir.resolve(FormosaGoTypeMapping.fileName(name, "generated")), source)
     }
 
     val binFile = context.outputDir.resolve(context.artifactName)

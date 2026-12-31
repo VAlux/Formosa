@@ -494,3 +494,29 @@ class GenericSuite extends munit.FunSuite:
       List("Recursive calls to flow 'a' are unsupported"))
     assertEquals(errors(functions + "flow a(f: (int) -> int) -> out: int\n  @ensures result == 1\n  out = 1").map(_._1),
       List("A flow with a function input can't have contracts yet"))
+
+  test("reports a value or flow whose generated name is that of a copy"):
+    val mk = """struct Pair<A, B>
+               |  first: A
+               |  second: B
+               |
+               |flow mk<A, B>(a: A, b: B) -> r: Pair<A, B>
+               |  r = {first: a, second: b}
+               |
+               |""".stripMargin
+    def message(body: String) = render(expectFailure(Parser.parseProgramDef(mk + body)))
+    val hidden = message("flow use(n: int) -> r: int\n  mk_int_string = n\n" +
+      "  other = mk(mk_int_string, \"b\")\n  r = other.first\n")
+    assert(hidden.contains("'mk_int_string' and 'mk<int, string>' have the same name in generated code"), hidden)
+    val both = message("flow Pair<A>(a: A, b: A) -> r: Pair<A, A>\n  r = {first: a, second: b}\n\n" +
+      "flow Pair_int(n: int) -> r: int\n  r = Pair(n, n).first\n")
+    assert(both.contains("have the same name in generated code"), both)
+    unwrap(Parser.parseProgramDef(mk + "flow use(mk_int_string: int) -> r: int\n  r = mk(mk_int_string, 2).first\n\n" +
+      "flow other() -> r: string\n  r = mk(1, \"a\").second\n"))
+
+  test("stops at a type that grows with each call"):
+    val flows = (1 to 40).map(i => s"flow f$i<T>(x: T) -> r: int\n  r = f${i + 1}({a: x, b: x})\n").mkString("\n")
+    val grows = "struct Two<A, B>\n  a: A\n  b: B\n\n" + flows +
+      "\nflow f41<T>(x: T) -> r: int\n  r = 1\n\nflow start() -> r: int\n  r = f1(1)\n"
+    val text = render(expectFailure(Parser.parseProgramDef(grows)))
+    assert(text.contains("needs a type whose name has more than 10000 characters"), text)

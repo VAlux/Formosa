@@ -233,3 +233,43 @@ class GenericGoSuite extends munit.FunSuite:
     ))
     val message = render(expectFailure(TestRunner.run(Core(GoBackend))(program)))
     assert(message.contains("reached effectful flow"), message)
+
+  test("names of inputs in a copy don't hide flows"):
+    run("main.fz" ->
+      """flow ap<A, B>(x: A, f: (A) -> B) -> r: B
+        |  r = f(x)
+        |
+        |flow x_1(v: int) -> r: int
+        |  r = v + 1
+        |
+        |flow both() -> r: int
+        |  r = ap(3, x => x_1(x) + x_1(x))
+        |
+        |  test calls the flow
+        |    expect both() == 8
+        |""")
+
+  test("long type names still give files that can be written"):
+    val long = "ApplicationConfigurationForEveryEnvironment"
+    run("main.fz" ->
+      s"""struct Pair<A, B>
+         |  a: A
+         |  b: B
+         |
+         |struct $long
+         |  a: int
+         |
+         |flow pair<A, B>(a: A, b: B) -> r: Pair<A, B>
+         |  r = {a: a, b: b}
+         |
+         |flow nested(n: int) -> r: int
+         |  c: $long = {a: n}
+         |  one = pair(c, c)
+         |  two = pair(one, one)
+         |  three = pair(two, two)
+         |  four = pair(two, 1)
+         |  r = three.b.a.b.a + four.a.a.a.a
+         |
+         |  test reads through every level
+         |    expect nested(4) == 8
+         |""")

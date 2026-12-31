@@ -5,6 +5,7 @@ import lang.model.flow.Flow
 import lang.model.flow.Flow.{StructDef}
 import lang.model.flow.FlowLiteral
 import lang.model.flow.FlowLiteral.*
+import versioning.Fingerprint
 
 /** Shared mapping utilities for translating Formosa types, names, and literals to Go representations. */
 object FormosaGoTypeMapping:
@@ -109,6 +110,12 @@ object FormosaGoTypeMapping:
     if goKeywords.contains(sanitized) || predeclared.contains(sanitized) || sanitized.startsWith("__fm_enum_") then
       s"formosa_$sanitized"
     else sanitized
+
+  /** Name of the Go file for a callable. The name of a copy can be longer than the 255 characters of a file name. */
+  def fileName(callable: String, suffix: String): String =
+    val name = sanitizeName(callable)
+    val short = if name.length <= 150 then name else s"${name.take(130)}_${Fingerprint.digest(callable).take(16)}"
+    s"${short}_$suffix.go"
 
   def sanitizeTypeName(name: String): String =
     exportIdentifier(sanitizeName(name))
@@ -270,9 +277,9 @@ object FormosaGoTypeMapping:
     s""""$escaped""""
 
   private def sanitizeToken(name: String): String =
-    // A concrete copy such as `Pair<int, string>` becomes `Pair_int_string`, and `count<int>#1` becomes `count_int_f1`.
+    // A concrete copy such as `Pair<int, string>` becomes `Pair_int_string`, and `count<int>#1` becomes `count_int__f1`.
     val base =
-      if Flow.isCopy(name) then name.replace("#", "_f").split("[^a-zA-Z0-9_]+").mkString("_") else name.replaceAll("[^a-zA-Z0-9_]", "_")
+      if Flow.isCopy(name) then Flow.joinedName(name) else name.replaceAll("[^a-zA-Z0-9_]", "_")
     val nonEmpty = if base.isEmpty then "formosa" else base
     if nonEmpty.headOption.exists(_.isDigit) then s"formosa_$nonEmpty" else nonEmpty
 
