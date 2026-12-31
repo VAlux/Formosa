@@ -1,6 +1,6 @@
 import _root_.backend.go.GoBackend
 import entrypoint.Core
-import lang.compiler.TestRunner
+import lang.compiler.{StructuredFlowGoGenerator, TestRunner}
 import lang.parser.Parser
 import testsupport.TestSupport.*
 
@@ -43,3 +43,66 @@ class GenericGoSuite extends munit.FunSuite:
         |    expect text(value) == "{\"label\":\"a\",\"size\":{\"first\":3,\"second\":\"b\"}}"
         |    expect decode(text(value)).value == value
         |""")
+
+  test("a generic flow gives the same Go as a copy written by hand"):
+    val body = "  item = if items.length > 0 then items[items.length - 1] else fallback"
+    val types = List("int", "string", "Point")
+    val copies = types.map(t => s"flow last_$t(items: list<$t>, fallback: $t) -> item: $t\n$body\n")
+    def uses(name: String => String) =
+      types.map(t => s"flow use$t(items: list<$t>, x: $t) -> item: $t\n  item = ${name(t)}(items, x)\n")
+    val point = "struct Point\n  x: int\n\n"
+    val generic = s"flow last<T>(items: list<T>, fallback: T) -> item: T\n$body\n"
+    def go(flows: List[String], names: List[String]): List[String] =
+      val program = unwrap(Parser.parseProgramDef(point + flows.mkString("\n")))
+      val ordered = program.orderedFlows.map(f => f.name -> f).toMap
+      names.map(n => StructuredFlowGoGenerator.renderFlow(ordered(n), Map.empty, Map.empty, ordered, program.structs))
+    assertEquals(
+      go(generic :: uses(_ => "last"), types.map(t => s"last<$t>") ++ types.map(t => s"use$t")),
+      go(copies ++ uses(t => s"last_$t"), types.map(t => s"last_$t") ++ types.map(t => s"use$t"))
+    )
+
+  test("runs generic flows and their tests, also from a module"):
+    run(
+      "main.fz" ->
+        """@import lists.fz
+          |
+          |flow names(xs: list<string>) -> out: string
+          |  out = lists.firstOr(xs, "none") + lists.firstOr(["b"], "c")
+          |
+          |  test uses the library
+          |    expect names([]) == "noneb"
+          |    expect lists.firstOr([], 3) == 3
+          |""",
+      "lists.fz" ->
+        """@module lists
+          |
+          |struct Pair<A, B>
+          |  first: A
+          |  second: B
+          |
+          |private flow pick<T>(found: bool, a: list<T>, b: T) -> out: T
+          |  out = if found then a[0] else b
+          |
+          |flow firstOr<T>(items: list<T>, fallback: T) -> item: T
+          |  item = pick(items.length > 0, items, fallback)
+          |
+          |  test each test picks its types
+          |    expect firstOr([1, 2], 0) == 1
+          |    expect firstOr([], "a") == "a"
+          |    p: Pair<int, string> = {first: 1, second: "x"}
+          |    expect firstOr([p], p) == p
+          |"""
+    )
+
+  test("a failing test of a generic flow is reported"):
+    val program = unwrap(Parser.parseProgramDef(
+      """flow same<T>(x: T) -> out: T
+        |  out = x
+        |
+        |  test fails
+        |    expect same(1) == 2
+        |""".stripMargin
+    ))
+    val message = render(expectFailure(TestRunner.run(Core(GoBackend))(program)))
+    assert(message.contains("Flow tests failed for 'same'"), message)
+    assert(message.contains("actual   1"), message)

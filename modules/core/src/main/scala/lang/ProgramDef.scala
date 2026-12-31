@@ -7,7 +7,8 @@ import lang.model.flow.Flow.StructDef
 /** Complete parsed and normalized program model.
   *
   * `flows` is the source-facing structured AST and is the default representation for developer-facing inspection.
-  * `orderedFlows` is the ANF-like semantic/codegen IR used by code generation.
+  * `orderedFlows` is the ANF-like semantic/codegen IR used by code generation. Both contain only concrete types.
+  * `genericTests` has a flow without a body for each generic flow that has tests.
   */
 final case class ProgramDef(
     structs: List[StructDef] = Nil,
@@ -19,7 +20,8 @@ final case class ProgramDef(
     sources: ProgramSources = ProgramSources.empty,
     enums: List[FormosaType.Finite] = Nil,
     constants: List[ConstantDef] = Nil,
-    source: SourceDefs = SourceDefs()
+    source: SourceDefs = SourceDefs(),
+    genericTests: List[Flow] = Nil
 )
 
 /** Checked declarations as they were written. A generic flow or struct appears once here, while [[ProgramDef]] has a

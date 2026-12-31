@@ -16,7 +16,7 @@ private[parser] object FlowLowering:
 
   def toFlowSource(raw: RawFlow): Flow =
     val lowering = new Lowering(raw)
-    Flow(raw.name, raw.inputs, raw.output, lowering.statements, raw.tests, raw.declaredEffects)
+    Flow(raw.name, raw.inputs, raw.output, lowering.statements, raw.tests, raw.declaredEffects, params = raw.params)
 
   /** Lowers one part of a test body. The parts share a scope, so later assertions see updates made by `:=`.
     *

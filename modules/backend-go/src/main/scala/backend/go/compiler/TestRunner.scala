@@ -14,7 +14,7 @@ import scala.collection.mutable
 object TestRunner extends BackendTestRunner:
   override def run(core: Core)(program: ProgramDef): Result[Unit] =
     // Imported foundation flows are shared with every application. Check their own examples in the stdlib suite.
-    val testedFlows = program.flows.filter { flow =>
+    val testedFlows = (program.flows ++ program.genericTests).filter { flow =>
       flow.tests.nonEmpty && !program.sources.flows.get(flow.name).exists(ref => StdlibBundle.isStdImport(ref.path))
     }
     if testedFlows.isEmpty then
@@ -23,7 +23,7 @@ object TestRunner extends BackendTestRunner:
 
     val diagnostics = collection.mutable.ListBuffer.empty[Diagnostic]
 
-    val sourceFlowMap = program.flows.map(flow => flow.name -> flow).toMap
+    val sourceFlowMap = (program.genericTests ++ program.flows).map(flow => flow.name -> flow).toMap
     val orderedFlowMap = program.orderedFlows.map(flow => flow.name -> flow).toMap
     val assets = program.staticAssets.map(asset => asset.name -> asset).toMap
     val builtinMap = program.builtins.map(builtin => builtin.name -> builtin).toMap
@@ -45,8 +45,10 @@ object TestRunner extends BackendTestRunner:
             )
             if sourceFlow.effectiveEffects.nonEmpty then
               sys.error(s"Flow test '${rootFlow.name}' reached effectful flow '$flowName'")
-            val orderedFlow = orderedFlowMap.getOrElse(flowName, sys.error(s"Missing ordered flow for '$flowName'"))
-            reachableFlows += flowName -> orderedFlow
+            // A generic flow has no body of its own. Its tests call the copies that they need.
+            if !program.genericTests.contains(sourceFlow) then
+              reachableFlows += flowName ->
+                orderedFlowMap.getOrElse(flowName, sys.error(s"Missing ordered flow for '$flowName'"))
             val directCallees =
               sourceFlow.statements.flatMap(Parser.collectStmtCallees).toSet ++
                 (if includeTests then sourceFlow.tests.flatMap(Parser.collectTestCallees).toSet else Set.empty[String])

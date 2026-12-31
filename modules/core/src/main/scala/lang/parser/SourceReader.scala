@@ -112,7 +112,7 @@ private[parser] final class SourceReader(src: String, path: String):
     P(ident ~ ws.rep ~ "=" ~ ws.rep ~ (boolLiteral | numberLiteral | stringLiteral.map(FlowLiteral.Str(_))) ~ End)
   private def effects[$: P] = P(capabilityName.rep(1, sep = ws.rep ~ "," ~ ws.rep) ~ End).map(_.toSet)
   private def signature[$: P] =
-    P(ident ~ ws.rep ~ portList ~ ws.rep ~ ("->" ~ ws.rep ~ outputSpec).? ~ End)
+    P(ident ~ typeParams.?.map(_.getOrElse(Nil)) ~ ws.rep ~ portList ~ ws.rep ~ ("->" ~ ws.rep ~ outputSpec).? ~ End)
 
   private def declaration(): Unit =
     val start = cursor
@@ -155,12 +155,16 @@ private[parser] final class SourceReader(src: String, path: String):
       case "block" | "effect" =>
         sys.error(s"Unsupported '$kind' declaration. Use a flow with an executable body and optional @effects.")
       case "asset" =>
-        val (name, inputs, result) = checked(parse(rest, signature(using _)), "asset signature")
+        val (name, params, inputs, result) = checked(parse(rest, signature(using _)), "asset signature")
+        if params.nonEmpty then sys.error(onlyGeneric)
         if result.exists((_, tpe) => tpe != FormosaType.Html) then
           sys.error(s"Asset '$name' is a template and gives html. Use 'static asset' for other literal content")
         readTemplate(name, inputs)
       case "flow" | "builtin" | "static asset" =>
-        val (name, inputs, result) = checked(parse(rest, signature(using _)), s"$kind signature")
+        val (name, params, inputs, result) = checked(parse(rest, signature(using _)), s"$kind signature")
+        if params.nonEmpty && kind != "flow" then sys.error(onlyGeneric)
+        if params.nonEmpty && name.equalsIgnoreCase("Main") then sys.error("Main can't have type parameters")
+        checkParams(params)
         val output = (kind, result) match
           case ("static asset", None) => Port("body", FormosaType.String)
           case (_, Some((label, tpe))) => Port(label.getOrElse(if kind == "static asset" then "body" else name), tpe)
@@ -168,7 +172,7 @@ private[parser] final class SourceReader(src: String, path: String):
         if hide then
           if name.equalsIgnoreCase("Main") then sys.error("'Main' starts the program and can't be private")
           hidden += name
-        readCallable(kind, name, inputs, output, result.flatMap(_._1))
+        readCallable(kind, name, params, inputs, output, result.flatMap(_._1))
       case _ => sys.error(s"Expected a .fz declaration, found '$header'")
 
   /** Words with a meaning in expressions or contracts. */
@@ -194,6 +198,8 @@ private[parser] final class SourceReader(src: String, path: String):
     if !text.matches("[a-zA-Z_][a-zA-Z_0-9]*") || Set("true", "false", "unit", "and", "or", "not")(text) then
       sys.error(s"Invalid enum identifier '$text'")
     text
+
+  private val onlyGeneric = "Only a flow or struct can have type parameters"
 
   private def checkParams(params: List[String]): Unit =
     params.find(!_.head.isUpper).foreach { name =>
@@ -329,6 +335,7 @@ private[parser] final class SourceReader(src: String, path: String):
   private def readCallable(
       kind: String,
       name: String,
+      params: List[String],
       inputs: List[Port],
       output: Port,
       outputLabel: Option[String]
@@ -355,7 +362,7 @@ private[parser] final class SourceReader(src: String, path: String):
         flows += located(bodyStart) {
           val text = FlowLine.joinLiterals(body.toVector).mkString("\n")
           FlowBodyParser.parse(name, inputs, output, text, declared, i => Some(source(bodyStart + i)))
-            .copy(tests = tests, clauses = clauses, outputLabel = outputLabel)
+            .copy(tests = tests, clauses = clauses, outputLabel = outputLabel, params = params)
         }
       case "builtin" =>
         sources = sources.copy(builtins = sources.builtins.updated(name, header))

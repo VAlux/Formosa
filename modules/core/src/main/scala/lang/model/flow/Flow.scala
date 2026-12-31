@@ -7,6 +7,12 @@ import lang.model.test.TestStmt
 import shared.Show
 import lang.verification.Contract
 
+/** Declaration with type parameters. A case class has them as its last field, so that fingerprints can leave them out
+  * where there are none.
+  */
+trait Generic:
+  def params: List[String]
+
 /** Source-flow AST boundary.
   *
   * This is the primary expression-oriented representation parsed from user code. It preserves source order and
@@ -20,8 +26,9 @@ final case class Flow(
     tests: List[CallableTest] = Nil,
     declaredEffects: Option[EffectSet] = None,
     inferredEffects: EffectSet = EffectSet.empty,
-    contract: Contract = Contract()
-):
+    contract: Contract = Contract(),
+    params: List[String] = Nil
+) extends Generic:
   /** Effective effect contract used by validation and developer-facing rendering. */
   def effectiveEffects: EffectSet = declaredEffects.getOrElse(inferredEffects)
 
@@ -69,7 +76,7 @@ object Flow:
     * @param params
     *   type parameters, which only a declaration as written has
     */
-  final case class StructDef(name: String, fields: List[FieldDef], params: List[String] = Nil)
+  final case class StructDef(name: String, fields: List[FieldDef], params: List[String] = Nil) extends Generic
 
   private def renderLiteral(literal: FlowLiteral): String = literal match
     case FlowLiteral.Int32(value)   => value.toString

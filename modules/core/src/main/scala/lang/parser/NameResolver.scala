@@ -30,6 +30,7 @@ private[parser] final class NameResolver(
   private type Bound = Set[String]
 
   private var owner = ""
+  private var typeNames = List.empty[String]
   private var calls = 0
 
   private def full(kind: NameKind, written: String, source: Option[SourceRef]): String =
@@ -42,7 +43,7 @@ private[parser] final class NameResolver(
     * @param params
     *   type parameters of the declaration that contains the type
     */
-  def tpe(value: FormosaType, source: Option[SourceRef], params: List[String] = Nil): FormosaType =
+  def tpe(value: FormosaType, source: Option[SourceRef], params: List[String] = typeNames): FormosaType =
     def in(inner: FormosaType) = tpe(inner, source, params)
     def count(n: Int) = if n == 1 then "1 type" else s"$n types"
     value match
@@ -71,8 +72,12 @@ private[parser] final class NameResolver(
 
   def flow(value: Flow): Flow =
     owner = value.name
+    typeNames = value.params
     val bound = value.inputs.map(_.name).toSet + value.output.name
-    value.copy(statements = statements(value.statements, bound)._1, tests = value.tests.map(test(value.name, _)))
+    val body = statements(value.statements, bound)._1
+    // A test picks its own types.
+    typeNames = Nil
+    value.copy(statements = body, tests = value.tests.map(test(value.name, _)))
 
   def test(callable: String, c: CallableTest): CallableTest =
     owner = s"$callable::${c.name}"

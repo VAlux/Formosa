@@ -43,6 +43,8 @@ object PolicySelection:
     val ordered = program.orderedFlows.map { f =>
       f.name -> (if replaced.contains(f.name) then f.copy(statements = Nil) else f)
     }.toMap
+    if program.source.flows.exists(f => f.name == root && f.params.nonEmpty) then
+      invalid(s"'$root' is generic. Export a flow with written types that calls it")
     val target = flows.getOrElse(root, invalid(s"Unknown policy flow '$root'"))
     if target.contract.ensures.isEmpty then invalid(s"Exported flow '$root' must declare @ensures")
     if target.contract.requires.nonEmpty then invalid(s"Exported flow '$root' cannot require unchecked preconditions")

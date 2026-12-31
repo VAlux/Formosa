@@ -13,11 +13,14 @@ import lang.model.FormosaType
   *   type found by the type checker.
   * @param keyword
   *   `and`, `or` or `not` for a conditional that the parser made from this operator
+  * @param types
+  *   type of each parameter in a call to a generic flow, found by the type checker
   */
 final case class NodeInfo(
     source: Option[SourceRef] = None,
     tpe: Option[FormosaType] = None,
-    keyword: Option[String] = None
+    keyword: Option[String] = None,
+    types: List[FormosaType] = Nil
 )
 
 object NodeInfo:

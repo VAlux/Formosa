@@ -244,6 +244,9 @@ final class TypeChecker(
       case Method(target, name @ ("map" | "fold"), args, _, _) =>
         val (result, tpe) = method(value.asInstanceOf[Method], Some(want), scope)
         compare(value, result, tpe, want)
+      case call: Call =>
+        val (result, tpe) = calling(call, scope, Some(want))
+        compare(value, result, tpe, want)
       case _ => switch(value, want, scope)
 
   /** Whether the operands can be checked against the expected result, because both have its type. */
@@ -332,7 +335,8 @@ final class TypeChecker(
           case Kind.Known(Array(t, _)) => Kind.Known(t)
           case Kind.Known(ListOf(t))   => Kind.Known(t)
           case Kind.Known(other) =>
-            report(s"Only an array or a list has an index, found ${other.render}", value.info.source)
+            val message = s"Only an array or a list has an index, found ${other.render}"
+            report(opaque(other, "it has no items").getOrElse(message), value.info.source)
             Kind.Failed
           case other => other
         give(element)(Index(base, offset, source))
@@ -409,7 +413,7 @@ final class TypeChecker(
     case Applied(_, args)  => args.exists(holdsUnit)
     case _                 => false
 
-  private def calling(call: Call, scope: Scope): (FlowExpr, Kind) =
+  private def calling(call: Call, scope: Scope, want: Option[Want] = None): (FlowExpr, Kind) =
     val Call(id, callee, args) = call
     def unusable(message: String): (FlowExpr, Kind) =
       report(message, call.info.source)
@@ -425,10 +429,10 @@ final class TypeChecker(
           val advice = table.suggestions(callee).map(name => s"'$name'")
           val hint = if advice.isEmpty then "" else s". Did you mean ${advice.mkString(" or ")}?"
           unusable(s"Unknown static asset, builtin, generated callable, or flow '$callee'$place$hint")
-        case Some(Signature(inputs, output)) =>
+        case Some(signature) if signature.params.nonEmpty => genericCall(call, signature, want, scope)
+        case Some(Signature(inputs, output, _)) =>
           if inputs.size != args.size then
-            val needed = if inputs.size == 1 then "1 argument" else s"${inputs.size} arguments"
-            report(s"'$callee' needs $needed, found ${args.size}", call.info.source)
+            wrongCount(call, inputs.size)
           val checked = args.zipWithIndex.map { (arg, i) =>
             inputs.lift(i) match
               case Some(port) =>
@@ -443,6 +447,45 @@ final class TypeChecker(
           }
           val tpe = kind(output.tpe)
           Call(id, callee, checked)(using record(call, tpe)) -> tpe
+
+  private def wrongCount(call: Call, size: Int): Unit =
+    val needed = if size == 1 then "1 argument" else s"$size arguments"
+    report(s"'${call.callee}' needs $needed, found ${call.args.size}", call.info.source)
+
+  /** A call to a generic flow. Its types are never written, so they follow from the arguments and the context. */
+  private def genericCall(call: Call, signature: Signature, want: Option[Want], scope: Scope): (FlowExpr, Kind) =
+    val Call(id, callee, args) = call
+    val Signature(inputs, output, params) = signature
+    if inputs.size != args.size then
+      wrongCount(call, inputs.size)
+      Call(id, callee, args.map(tolerate(_, scope)))(using call.info) -> Kind.Failed
+    else
+      val slots = inputs.zip(args).map { (port, arg) =>
+        Slot(port.tpe, arg, tpe => found => s"Expected $tpe for '${port.name}' of '$callee', found $found")
+      }
+      def unsolved(param: String): String =
+        val problem = s"Can't tell which type '$param' of '$callee' is"
+        if !FormosaType.params(output.tpe).contains(param) then
+          s"$problem. Write the type of the value, such as list<int>[]"
+        else
+          val sample = params.map { name =>
+            val list = slots.exists(s => s.declared == Param(name) && brackets(s.value))
+            name -> (if list then ListOf(Int32) else Int32)
+          }
+          val example = FormosaType.substitute(output.tpe, sample.toMap).render
+          s"$problem. Write it on the binding, such as x: $example = ..."
+      val expected = want.map(w => table.resolve(output.tpe) -> w.tpe)
+      val (checked, types) = solve(params, slots, expected, unsolved, call.info.source, scope)
+      val tpe = types match
+        case Some(found) => kind(FormosaType.substitute(output.tpe, params.zip(found).toMap))
+        case None        => Kind.Failed
+      val info = record(call, tpe).copy(types = types.getOrElse(Nil))
+      Call(id, callee, checked)(using info) -> tpe
+
+  /** A type parameter stands for any type, so nothing in a value of it can be read. */
+  private def opaque(tpe: FormosaType, limit: String): Option[String] = tpe match
+    case Param(name) => Some(s"'$name' can be any type, so $limit")
+    case _           => None
 
   // ───── structs ─────────────────────────────────────────────────────────────
 
@@ -631,7 +674,8 @@ final class TypeChecker(
         }
         give(checked, Some(definition), tpe)
       case Kind.Known(other) =>
-        report(s"'with' updates a struct, found ${other.render}", update.info.source)
+        val message = s"'with' updates a struct, found ${other.render}"
+        report(opaque(other, "it has no fields").getOrElse(message), update.info.source)
         give(unknown, None, Kind.Failed)
       case _ => give(unknown, None, Kind.Failed)
 
@@ -658,7 +702,8 @@ final class TypeChecker(
             table.struct(struct).get.fields.find(_.name == name) match
               case Some(f) => kind(f.tpe)
               case None    => missing(s"Struct '${struct.render}' has no field '$name'")
-          case Kind.Known(other) => missing(s"${other.render} has no field '$name'")
+          case Kind.Known(other) =>
+            missing(opaque(other, s"it has no field '$name'").getOrElse(s"${other.render} has no field '$name'"))
           case other             => other
         Field(target, name)(using record(field, result)) -> result
 
@@ -708,7 +753,8 @@ final class TypeChecker(
         case (ArrayLiteral(items, None, at), Kind.Known(Array(t, _))) =>
           ArrayLiteral(items, Some(t), at)(using inferred.info.copy(tpe = Some(ListOf(t)))) -> Kind.Known(t)
         case (_, Kind.Known(other)) =>
-          report(s"'$name' needs a list, found ${other.render}", call.info.source)
+          val message = s"'$name' needs a list, found ${other.render}"
+          report(opaque(other, "it isn't a list").getOrElse(message), call.info.source)
           inferred -> Kind.Failed
         case _ => inferred -> Kind.Failed
       val same = element match
@@ -830,10 +876,8 @@ final class TypeChecker(
     if arms.exists(_.pattern.isInstanceOf[FlowLiteral.Pattern]) then
       report("Named cases and membership require an enum operand", value.info.source)
     else if !matchable(tpe) then
-      report(
-        s"Match supports only int, long, double, bool, string and enum values, found ${tpe.render}",
-        value.info.source
-      )
+      val message = s"Match supports only int, long, double, bool, string and enum values, found ${tpe.render}"
+      report(opaque(tpe, "'match' has no cases for it").getOrElse(message), value.info.source)
     else
       arms.filterNot(arm => accepts(tpe, arm.pattern)).foreach { arm =>
         val found = literalType(arm.pattern).render
@@ -965,8 +1009,9 @@ final class TypeChecker(
               case Kind.Known(ListOf(t))   => Kind.Known(t)
               case Kind.Known(Array(t, _)) => Kind.Known(t)
               case Kind.Known(other) =>
+                val message = s"'for' needs a range such as 0..10, a list or an array, found ${other.render}"
                 report(
-                  s"'for' needs a range such as 0..10, a list or an array, found ${other.render}",
+                  opaque(other, "it has no items").getOrElse(message),
                   items.info.source.orElse(stmt.info.source)
                 )
                 Kind.Failed

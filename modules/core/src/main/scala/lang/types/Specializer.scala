@@ -1,18 +1,71 @@
 package lang.types
 
-import lang.model.FormosaType
+import lang.SourceRef
+import lang.model.{FormosaType, Port}
 import lang.model.flow.*
 import lang.model.flow.Flow.*
 import lang.model.flow.FlowExpr.*
 import lang.model.test.{TestAssertion, TestStmt}
 
-/** Turns checked flows into flows that use only concrete types. */
-final class Specializer(structs: ConcreteStructs):
-  def run(flows: List[Flow]): List[Flow] = flows.map(flow)
+import scala.collection.mutable
 
-  private def tpe(value: FormosaType): FormosaType = structs.concrete(value)
+/** Flows that use only concrete types.
+  *
+  * @param flows
+  *   flows without type parameters, followed by the copies of generic ones
+  * @param tests
+  *   a flow without a body for each generic flow that has tests
+  * @param origins
+  *   the generic flow of each copy
+  */
+final case class Specialized(flows: List[Flow], tests: List[Flow], origins: Map[String, String])
 
-  private def info(value: NodeInfo): NodeInfo = value.copy(tpe = value.tpe.map(tpe))
+/** Makes one copy of a generic flow for each set of types that a program uses. The flows are checked and don't call each
+  * other in a cycle, so there is an end to the copies.
+  *
+  * @param limit
+  *   number of copies that stops the build, because the number can double with each call
+  */
+final class Specializer(structs: ConcreteStructs, limit: Int = 10000):
+  private final case class Excess(callee: String, source: Option[SourceRef]) extends RuntimeException
+
+  private var generic = Map.empty[String, Flow]
+  private val origins = mutable.LinkedHashMap.empty[String, String]
+  private val waiting = mutable.Queue.empty[() => Flow]
+
+  /** Types of the parameters in the flow that is being copied. */
+  private var types = Map.empty[String, FormosaType]
+
+  def run(flows: List[Flow]): Either[TypeError, Specialized] =
+    generic = flows.filter(_.params.nonEmpty).map(f => f.name -> f).toMap
+    try
+      val simple = flows.filter(_.params.isEmpty).map(flow)
+      val tests = flows.filter(f => f.params.nonEmpty && f.tests.nonEmpty).map { f =>
+        Flow(f.name, Nil, Port("_", FormosaType.Unit), Nil, f.tests.map(test))
+      }
+      val copies = List.newBuilder[Flow]
+      while waiting.nonEmpty do copies += waiting.dequeue()()
+      Right(Specialized(simple ++ copies.result(), tests, origins.toMap))
+    catch
+      case Excess(callee, source) =>
+        Left(TypeError(s"'$callee' needs more than $limit copies for different types", source))
+
+  /** Name of the copy that a call needs. */
+  private def copy(callee: String, args: List[FormosaType], source: Option[SourceRef]): String =
+    val name = FormosaType.Applied(callee, args).render
+    if !origins.contains(name) then
+      if origins.size >= limit then throw Excess(callee, source)
+      origins(name) = callee
+      val original = generic(callee)
+      waiting += { () =>
+        types = original.params.zip(args).toMap
+        flow(original.copy(name = name, tests = Nil, params = Nil))
+      }
+    name
+
+  private def tpe(value: FormosaType): FormosaType = structs.concrete(FormosaType.substitute(value, types))
+
+  private def info(value: NodeInfo): NodeInfo = value.copy(tpe = value.tpe.map(tpe), types = Nil)
 
   private def flow(value: Flow): Flow =
     value.copy(
@@ -50,7 +103,9 @@ final class Specializer(structs: ConcreteStructs):
     value match
       case Var(name)            => Var(name)
       case Literal(literal)     => Literal(literal)
-      case Call(id, name, args) => Call(id, name, args.map(expr))
+      case Call(id, name, args) =>
+        val callee = if value.info.types.isEmpty then name else copy(name, value.info.types.map(tpe), value.info.source)
+        Call(id, callee, args.map(expr))
       case Field(target, name)  => Field(expr(target), name)
       case Method(target, name, args, source, result) =>
         Method(expr(target), name, args.map(expr), source, result.map(tpe))

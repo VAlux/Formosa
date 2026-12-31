@@ -3,7 +3,7 @@ package lang.parser
 import lang.*
 import lang.model.*
 import lang.model.flow.Flow.CallableTest
-import lang.model.flow.{FlowLiteral, FlowOperator, LoopSource, NodeInfo}
+import lang.model.flow.{FlowLiteral, Generic, FlowOperator, LoopSource, NodeInfo}
 
 /** Source-flow expression captured by the body parser before lowering and type checking.
   *
@@ -147,8 +147,9 @@ private[lang] case class RawFlow(
     tests: List[CallableTest] = Nil,
     declaredEffects: Option[EffectSet] = None,
     clauses: List[RawClause] = Nil,
-    outputLabel: Option[String] = None
-)
+    outputLabel: Option[String] = None,
+    params: List[String] = Nil
+) extends Generic
 
 /** Raw definitions from one source file or from several merged ones. Declarations have their full names, such as
   * `strings.length`, but references are still as written. No cross-definition validation has run yet.

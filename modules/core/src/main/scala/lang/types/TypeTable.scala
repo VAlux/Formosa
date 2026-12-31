@@ -4,7 +4,7 @@ import lang.model.FormosaType.*
 import lang.model.flow.Flow.StructDef
 import lang.model.{FormosaType, Port}
 
-final case class Signature(inputs: List[Port], output: Port)
+final case class Signature(inputs: List[Port], output: Port, params: List[String] = Nil)
 
 /** How one source file sees the modules of a program.
   *
