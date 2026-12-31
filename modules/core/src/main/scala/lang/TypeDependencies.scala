@@ -14,6 +14,7 @@ object TypeDependencies:
     case FormosaType.Array(element, _) => names(element)
     case FormosaType.ListOf(element)   => names(element)
     case FormosaType.Applied(name, args) => args.flatMap(names).toSet + name
+    case FormosaType.Function(in, out) => (out :: in).flatMap(names).toSet
     case _                             => Set.empty
 
   /** Visit nested expression regions, match arms, setup statements and both sides of assertions. */

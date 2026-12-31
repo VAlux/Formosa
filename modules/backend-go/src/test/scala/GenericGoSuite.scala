@@ -142,3 +142,94 @@ class GenericGoSuite extends munit.FunSuite:
         |    expect half(4.0) == 5.0
         |"""
     )
+
+  test("functions use the values around them"):
+    run("main.fz" ->
+      """flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
+        |  limit = 100
+        |  var total = 0
+        |  for x in items:
+        |    if wanted(x):
+        |      total := total + 1
+        |  _ = limit
+        |
+        |flow swap(a: int, b: int, f: (int, int) -> int) -> out: int
+        |  out = f(b, a)
+        |
+        |flow both(a: int, f: (int) -> int, g: (int) -> int) -> out: int
+        |  out = f(a) * 100 + g(a)
+        |
+        |flow over<T>(items: list<T>, wanted: (T) -> bool, other: T) -> total: int
+        |  x = 1
+        |  total = count(items, item => wanted(item) and wanted(other)) + x
+        |
+        |flow always(f: () -> int) -> out: int
+        |  out = f()
+        |
+        |flow seven() -> out: int
+        |  out = 7
+        |
+        |flow label(items: list<double>, scale: (double) -> double) -> out: string
+        |  out = f"{items.map(x => scale(x)).fold(0.0, (a, b) => a + b)}"
+        |
+        |struct Point
+        |  x: int
+        |  y: int
+        |
+        |flow repeated<T>(items: list<T>, least: int) -> total: int
+        |  total = count(items, x => count(items, y => y == x) > least)
+        |
+        |flow limits(xs: list<int>, limit: int) -> out: int
+        |  var sum = 0
+        |  for x in xs:
+        |    sum := sum + count(xs, item => item > limit) * 10 + count(xs, y => y == x)
+        |  out = sum
+        |
+        |  test uses its own limit and the loop variable
+        |    expect limits([1, 2, 3], 1) == 63
+        |
+        |  test inputs keep their order
+        |    expect swap(1, 10, (a, b) => a - b) == 9
+        |    expect swap(1, 10, (b, a) => a - b) == -9
+        |
+        |  test several functions
+        |    n = 3
+        |    expect both(2, x => x + n, x => x * n) == 506
+        |    expect both(2, x => { x } , x => x) == 202
+        |    expect always(seven) == 7
+        |
+        |  test functions pass through
+        |    x = 2
+        |    expect over([1, 2, 3], item => item > x, 9) == 2
+        |    expect over([1, 2, 3], total => total > x, 0) == 1
+        |
+        |  test nested functions
+        |    expect repeated([1, 2, 1, 3, 3, 3], 1) == 5
+        |    expect repeated(["a", "b"], 0) == 2
+        |    base = {x: 2, y: 3}
+        |    expect both(1, x => both(x + base.x, y => y * x, y => base.y), x => x) == 30301
+        |
+        |  test literals take the type of the input
+        |    expect label([1, 2.5], x => x * 2) == "7"
+        |""".replace("x => { x } ", "x => (x)")
+    )
+
+  test("a test can't pass a printing function to a pure flow"):
+    val program = unwrap(Parser.parseProgramDef(
+      """builtin say(text: string) -> unit
+        |  @effects io.print
+        |  func say(text string) { println(text) }
+        |
+        |flow loud(n: int) -> out: bool
+        |  say("x")
+        |  out = true
+        |
+        |flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
+        |  total = items.filter(x => wanted(x)).length
+        |
+        |  test prints
+        |    expect count([1], loud) == 1
+        |""".stripMargin
+    ))
+    val message = render(expectFailure(TestRunner.run(Core(GoBackend))(program)))
+    assert(message.contains("reached effectful flow"), message)

@@ -6,7 +6,9 @@ import lang.model.flow.FlowOperator
 import lang.model.{FormosaType, Port}
 import lang.types.TypeError.numeric
 
-final case class Signature(inputs: List[Port], output: Port, params: List[String] = Nil)
+final case class Signature(inputs: List[Port], output: Port, params: List[String] = Nil):
+  /** Whether each call uses its own copy of the flow. */
+  def isTemplate: Boolean = params.nonEmpty || inputs.exists(_.tpe.isInstanceOf[Function])
 
 /** How one source file sees the modules of a program.
   *
@@ -67,6 +69,7 @@ final class TypeTable(
     case Array(element, size) => Array(resolve(element), size)
     case ListOf(element)      => ListOf(resolve(element))
     case Applied(name, args)  => Applied(name, args.map(resolve))
+    case Function(in, out)    => Function(in.map(resolve), resolve(out))
     case other                => other
 
   /** Whether `==` accepts the type. A struct, array or list is compared by everything in it. */
@@ -93,6 +96,7 @@ final class TypeTable(
     case Array(element, _) => undeclared(element)
     case ListOf(element)   => undeclared(element)
     case Applied(id, args) => if structs.contains(id) then args.flatMap(undeclared).headOption else Some(id)
+    case Function(in, out) => (out :: in).flatMap(undeclared).headOption
     case _                 => None
 
   /** Whether a declared type has the right number of types and holds no `unit`. The name resolver reports the rest. */
@@ -101,4 +105,5 @@ final class TypeTable(
     case Array(element, _) => complete(element)
     case ListOf(element)   => complete(element)
     case Applied(_, args)  => struct(tpe).isDefined && args.forall(a => a != Unit && complete(a))
+    case Function(in, out) => in.forall(t => t != Unit && complete(t)) && !out.isInstanceOf[Function] && complete(out)
     case _                 => true

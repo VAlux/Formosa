@@ -186,7 +186,7 @@ private[parser] final class FlowExpressionGrammar(lines: SourceLines):
   private def recurExpr[$: P]: P[RawFlowExpr] =
     P(offset ~ "recur" ~ ws.rep ~ exprList).map((at, args) => RawFlowExpr.Recur(args)(using info(at)))
 
-  /** `x => x + 1` or `(sum, x) => sum + x`, accepted only as an argument of a list function. */
+  /** `x => x + 1` or `(sum, x) => sum + x`, accepted only as an argument. */
   private def lambdaExpr[$: P]: P[RawFlowExpr] =
     P(
       offset ~ (flowIdent.map(List(_)) |
@@ -196,7 +196,7 @@ private[parser] final class FlowExpressionGrammar(lines: SourceLines):
 
   /** Arguments of a list function, or of a call with a prefix such as `strings.length(name)`. */
   private def methodArgs[$: P]: P[List[RawFlowExpr]] =
-    P("(" ~ ws.rep ~ (lambdaExpr | callArg).rep(sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~ ws.rep ~ ")")
+    P("(" ~ ws.rep ~ argument.rep(sep = ws.rep ~ "," ~ ws.rep).map(_.toList) ~ ws.rep ~ ")")
 
   /** Parses left-associative field access, indexing and list function chains such as `state.items[0].x`. */
   private def postfixExpr[$: P]: P[RawFlowExpr] =
@@ -270,6 +270,8 @@ private[parser] final class FlowExpressionGrammar(lines: SourceLines):
 
   // ───── call-site arg lists ─────────────────────────────────────────────────
 
+  private def argument[$: P]: P[RawFlowExpr] = P(lambdaExpr | callArg)
+
   /** Accepts named (`name=expr`) or positional argument forms; named labels are currently discarded. */
   private def callArg[$: P]: P[RawFlowExpr] =
     P((ident ~ ws.rep ~ "=" ~ !"=" ~ ws.rep ~ flowExpr).map(_._2) | flowExpr)
@@ -278,7 +280,7 @@ private[parser] final class FlowExpressionGrammar(lines: SourceLines):
   private def exprList[$: P]: P[List[RawFlowExpr]] =
     P(
       "(" ~ ws.rep ~
-        (callArg ~ (ws.rep ~ "," ~ ws.rep ~ callArg).rep).?.map {
+        (argument ~ (ws.rep ~ "," ~ ws.rep ~ argument).rep).?.map {
           case None            => Nil
           case Some((h, tail)) => h :: tail.toList
         } ~

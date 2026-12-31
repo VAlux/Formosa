@@ -52,14 +52,18 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     case FormosaType.Array(element, size) => FormosaType.Array(resolve(element), size)
     case FormosaType.ListOf(element) => FormosaType.ListOf(resolve(element))
     case FormosaType.Applied(name, args) => FormosaType.Applied(name, args.map(resolve))
+    case FormosaType.Function(in, out) => FormosaType.Function(in.map(resolve), resolve(out))
     case other => other
   private def port(p: Port, source: Option[SourceRef]): Port = p.copy(tpe = names(source).tpe(p.tpe, source))
   private val rawFlows = raw.rawFlows.map { f =>
     def typed(p: Port): Port =
       val source = sources.flows.get(f.name)
-      val named = p.copy(tpe = names(source).tpe(p.tpe, source, f.params))
-      named.copy(tpe = resolve(named.tpe))
-    f.copy(inputs = f.inputs.map(typed), output = typed(f.output))
+      p.copy(tpe = resolve(names(source).tpe(p.tpe, source, f.params)))
+    def input(p: Port): Port =
+      val source = sources.flows.get(f.name)
+      if f.name.equalsIgnoreCase("Main") then typed(p)
+      else p.copy(tpe = resolve(names(source).input(p.tpe, source, f.params)))
+    f.copy(inputs = f.inputs.map(input), output = typed(f.output))
   }
   /** Structs as written, with their type parameters. */
   private val writtenStructs = raw.structs.map { s =>
@@ -84,7 +88,9 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
   private val builtins =
     writtenBuiltins.map(b => b.copy(inputs = b.inputs.map(concretePort), output = concretePort(b.output)))
   private val assets = writtenAssets.map(a => a.copy(inputs = a.inputs.map(concretePort)))
-  rawFlows.filter(_.params.isEmpty).foreach(f => (f.output :: f.inputs).foreach(concretePort))
+  rawFlows.filterNot(isTemplate).foreach(f => (f.output :: f.inputs).foreach(concretePort))
+
+  private def isTemplate(flow: RawFlow): Boolean = Signature(flow.inputs, flow.output, flow.params).isTemplate
 
   /** Flows with an error in their body or tests. Later phases skip them. */
   private val broken = scala.collection.mutable.Set.empty[String]
@@ -207,15 +213,32 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
   /** Copies generic flows. Without any, flows with mistakes still go on, so that later phases can report theirs. */
   private def specialize(flows: List[Flow]): Specialized =
-    val generic = typeParams.values.exists(_.nonEmpty) || rawFlows.exists(_.params.nonEmpty)
+    val generic = typeParams.values.exists(_.nonEmpty) || rawFlows.exists(isTemplate)
     if !generic then Specialized(flows, Nil, Map.empty)
     else if diagnostics.nonEmpty then Specialized(Nil, Nil, Map.empty)
     else
       Specializer(concrete).run(flows) match
-        case Right(result) => result
+        case Right(result) => result.copy(flows = effectsOfCopies(result.flows))
         case Left(error) =>
           add(error.message, error.source)
           Specialized(Nil, Nil, Map.empty)
+
+  /** A copy has the effects of the functions in it, which its source flow doesn't declare. */
+  private def effectsOfCopies(flows: List[Flow]): List[Flow] =
+    val byName = flows.map(f => f.name -> f).toMap
+    val order = DeclarationOrder(flows.map(_.name), name => callees(byName(name))).names
+    val builtinEffects = builtins.map(b => b.name -> b.effectiveEffects).toMap
+    val known = order.foldLeft(Map.empty[String, Flow]) { (done, name) =>
+      val flow = byName(name)
+      val inferencer = EffectInferencer(builtinEffects, done.view.mapValues(_.effectiveEffects).toMap)
+      val found = flow.statements.foldLeft(EffectSet.empty)((all, stmt) => all ++ inferencer.inferStmt(stmt))
+      val declared = flow.declaredEffects.filter(_ == found)
+      done + (name -> flow.copy(declaredEffects = declared, inferredEffects = found))
+    }
+    flows.map(f => known(f.name))
+
+  private def callees(flow: Flow): List[String] =
+    flow.statements.flatMap(CalleeCollector.collectStmtCallees).distinct.filter(_ != flow.name)
 
   private def validateTypeParams(): Unit =
     rawFlows.foreach(f => validateTypeParams(f.params, flowSource(f.name)))
@@ -227,6 +250,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       add(s"Type parameter '$name' has the same name as another declaration", source)
     }
 
+  private def isCopy(name: String): Boolean = name.exists(c => c == '<' || c == '#')
+
   /** Go names join the parts of `Pair<int, string>` with underscores, so another declaration can have the same one. */
   private def validateGeneratedNames(allStructs: List[StructDef], flows: List[Flow]): Unit =
     validateGeneratedNames(allStructs.map(_.name) ++ raw.enums.map(_.id), structSource)
@@ -234,10 +259,10 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     validateGeneratedNames(others ++ flows.map(_.name), name => sources.callable(name))
 
   private def validateGeneratedNames(names: List[String], declared: String => Option[SourceRef]): Unit =
-    names.distinct.groupBy(ProgramBuilder.joined).values.filter(same => same.size > 1 && same.exists(_.contains('<'))).foreach {
+    names.distinct.groupBy(ProgramBuilder.joined).values.filter(same => same.size > 1 && same.exists(isCopy)).foreach {
       same =>
-        val List(first, second) = same.sortBy(!_.contains('<')).take(2): @unchecked
-        val source = List(second, first).map(_.takeWhile(_ != '<')).flatMap(declared(_)).headOption
+        val List(first, second) = same.sortBy(!isCopy(_)).take(2): @unchecked
+        val source = List(second, first).map(_.takeWhile(c => c != '<' && c != '#')).flatMap(declared(_)).headOption
         add(s"'$first' and '$second' have the same name in generated code", source)
     }
 
@@ -463,8 +488,9 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
         if errors.nonEmpty || misplaced.nonEmpty then
           broken += flow.name
           Some(flow)
-        else if flow.params.nonEmpty then
-          rawFlow.clauses.headOption.foreach(c => add("A generic flow can't have contracts yet", Some(c.source)))
+        else if flow.isTemplate then
+          val kind = if flow.params.nonEmpty then "A generic flow" else "A flow with a function input"
+          rawFlow.clauses.headOption.foreach(c => add(s"$kind can't have contracts yet", Some(c.source)))
           Some(flow)
         else
           val label = rawFlow.outputLabel
@@ -510,9 +536,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     val builtinEffects = builtinMap.view.mapValues(_.effectiveEffects).toMap
 
     val byName = flows.map(f => f.name -> f).toMap
-    def callees(name: String): List[String] =
-      byName(name).statements.flatMap(CalleeCollector.collectStmtCallees).distinct.filter(_ != name)
-    val order = DeclarationOrder(flows.map(_.name), callees)
+    val order = DeclarationOrder(flows.map(_.name), name => callees(byName(name)))
     order.cycles.foreach { cycle =>
       add(s"Flows can't call each other in a cycle: ${cycle.mkString(" -> ")}", flowSource(cycle.head))
       broken ++= cycle
@@ -576,6 +600,6 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
 private[parser] object ProgramBuilder:
   /** Letters and digits of a name joined with underscores, as in generated code. */
-  private def joined(name: String): String = name.split("[^A-Za-z0-9_]+").mkString("_")
+  private def joined(name: String): String = name.replace("#", "_f").split("[^A-Za-z0-9_]+").mkString("_")
 
   def build(raw: RawProgramDef): Result[ProgramDef] = ProgramBuilder(raw).build()

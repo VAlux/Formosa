@@ -1,12 +1,12 @@
 package lang.parser
 
 import lang.SourceRef
-import lang.model.FormosaType
+import lang.model.{FormosaType, Port}
 import lang.model.flow.*
 import lang.model.flow.Flow.*
 import lang.model.flow.FlowExpr.*
 import lang.model.test.{TestAssertion, TestStmt}
-import lang.types.TypeChecker
+import lang.types.{FunctionCall, TypeChecker}
 
 /** Gives every reference in a flow or test the full name of its declaration, and replaces constants with their
   * literals. Later stages see only literals and names such as `strings.length`.
@@ -31,12 +31,20 @@ private[parser] final class NameResolver(
 
   private var owner = ""
   private var typeNames = List.empty[String]
+  private var functions = Set.empty[String]
   private var calls = 0
 
   private def full(kind: NameKind, written: String, source: Option[SourceRef]): String =
     val ResolvedName(name, problem) = scope.resolve(kind, written)
     problem.foreach(report(_, source))
     name
+
+  /** The type of a flow input. Only this can be a function, and its own inputs and result can't. */
+  def input(value: FormosaType, source: Option[SourceRef], params: List[String]): FormosaType = value match
+    case FormosaType.Function(in, out) =>
+      if in.contains(FormosaType.Unit) then report("A function can't take unit", source)
+      FormosaType.Function(in.map(tpe(_, source, params)), tpe(out, source, params))
+    case other => tpe(other, source, params)
 
   /** Gives a written type its full names, and reports a struct without the right number of types.
     *
@@ -66,6 +74,9 @@ private[parser] final class NameResolver(
         }
         if args.contains(FormosaType.Unit) then report("A type argument can't be unit", source)
         FormosaType.Applied(resolved, args.map(in))
+      case _: FormosaType.Function =>
+        report("Only a flow input can be a function", source)
+        FormosaType.misplacedFunction
       case FormosaType.Array(element, size) => FormosaType.Array(in(element), size)
       case FormosaType.ListOf(element)      => FormosaType.ListOf(in(element))
       case other                            => other
@@ -73,10 +84,12 @@ private[parser] final class NameResolver(
   def flow(value: Flow): Flow =
     owner = value.name
     typeNames = value.params
+    functions = value.inputs.collect { case Port(name, _: FormosaType.Function) => name }.toSet
     val bound = value.inputs.map(_.name).toSet + value.output.name
     val body = statements(value.statements, bound)._1
     // A test picks its own types.
     typeNames = Nil
+    functions = Set.empty
     value.copy(statements = body, tests = value.tests.map(test(value.name, _)))
 
   def test(callable: String, c: CallableTest): CallableTest =
@@ -137,6 +150,16 @@ private[parser] final class NameResolver(
     val source = value.info.source
     def in(e: FlowExpr): FlowExpr = expr(e, bound)
     def fields(values: List[(String, FlowExpr)]) = values.map((name, e) => name -> in(e))
+    /** An argument can also be the name of a flow or builtin. */
+    def argument(e: FlowExpr): FlowExpr =
+      def function(written: String, declared: Boolean): FlowExpr =
+        if !declared || constants.contains(scope.resolve(NameKind.Constant, written).full) then in(e)
+        else Var(full(NameKind.Callable, written, e.info.source))(using e.info)
+      e match
+        case Var(name) if !bound(name) => function(name, scope.declares(NameKind.Callable, name))
+        case Field(Var(prefix), name) if module(prefix) =>
+          function(s"$prefix.$name", scope.modules.get(prefix).exists(_.names.of(NameKind.Callable)(name)))
+        case _ => in(e)
     def module(name: String): Boolean = !bound(name) && scope.isModule(name)
     value match
       case Var(name)            => if bound(name) then value else named(name, value)
@@ -149,13 +172,14 @@ private[parser] final class NameResolver(
             if TypeChecker.listFunctions.contains(function) then
               report(s"'$local' is a local value here, so the result of '$name' is not used", source)
             Method(Var(local), function, args.map(in), source)
-          case None => Call(id, full(NameKind.Callable, name, source), args.map(in))
+          case None if functions(name) => Call(id, FunctionCall(name), args.map(argument))
+          case None                    => Call(id, full(NameKind.Callable, name, source), args.map(argument))
       case Field(Var(prefix), name) if module(prefix) => named(s"$prefix.$name", value)
       case Field(target, name)                        => Field(in(target), name)
       case Method(Var(prefix), name, args, _, _) if module(prefix) =>
         calls += 1
         val callee = full(NameKind.Callable, s"$prefix.$name", source)
-        Call(CallId(s"$owner#m$calls:$callee"), callee, args.map(in))
+        Call(CallId(s"$owner#m$calls:$callee"), callee, args.map(argument))
       case Method(target, name, args, src, t)  => Method(in(target), name, args.map(in), src, t)
       case StructLiteral(values)               => StructLiteral(fields(values))
       case StructUpdate(base, values, src, st) => StructUpdate(in(base), fields(values), src, st)

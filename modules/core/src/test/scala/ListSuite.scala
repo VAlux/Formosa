@@ -105,7 +105,7 @@ class ListSuite extends munit.FunSuite:
     rejects("  out = xs.fold((sum, x) => x)", "'fold' needs a first value and a function, found 1 argument(s)")
     rejects("  out = xs.fold(0, (x, x) => x)", "'fold' uses the name 'x' twice")
     rejects("  out = xs.take(big).length", "'take' needs an int, found long")
-    rejects("  out = run(x => x)", "Expected", None)
+    rejects("  out = [n].map(x => x + 1, x => x).length", "'map' needs one argument, found 2 argument(s)")
 
   test("reports unknown callees and effects inside functions"):
     rejects("  out = xs.map(x => missing(x)).length", "Unknown static asset, builtin, generated callable, or flow 'missing'")

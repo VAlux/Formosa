@@ -27,6 +27,7 @@ final class ConcreteStructs(declared: List[StructDef], enums: Set[String]):
   def concrete(tpe: FormosaType): FormosaType = tpe match
     case Array(element, size) => Array(concrete(element), size)
     case ListOf(element)      => ListOf(concrete(element))
+    case Function(in, out)    => Function(in.map(concrete), concrete(out))
     case Applied(name, args)  => copy(name, args.map(concrete))
     case Named(name) if definitions.contains(name) =>
       // The missing types have their own error.

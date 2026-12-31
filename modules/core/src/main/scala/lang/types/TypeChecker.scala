@@ -295,6 +295,8 @@ final class TypeChecker(
     value match
       case Var(name) =>
         scope.names.get(name) match
+          case Some(Kind.Known(_: Function)) =>
+            failed(s"'$name' is a function here, so it can only be called or given to a flow", value)
           case Some(tpe)                         => give(tpe)(Var(name))
           case None if value.info.source.isEmpty =>
             // Lowering reads the output at the end of a body with statements such as 'while'.
@@ -338,7 +340,8 @@ final class TypeChecker(
           case _                            => give(Kind.Failed)(ArrayLiteral(checked, None, source))
       case field: Field => fieldOf(field, scope)
       case call: Method => method(call, None, scope)
-      case _: Lambda    => failed("A function can only be given to a list function such as 'map'", value)
+      case _: Lambda    => 
+        failed("A function can only be given to a list function or to an input that takes one", value)
       case Index(target, index, source) =>
         val (base, tpe) = infer(target, scope)
         val offset = check(index, Want(Int32, found => s"An index must be int, found $found"), scope)
@@ -424,7 +427,18 @@ final class TypeChecker(
     case Applied(_, args)  => args.exists(holdsUnit)
     case _                 => false
 
-  private def calling(call: Call, scope: Scope, want: Option[Want] = None): (FlowExpr, Kind) =
+  private def calling(call: Call, scope: Scope, want: Option[Want] = None): (FlowExpr, Kind) = call.callee match
+    case FunctionCall(input) =>
+      functionOf(input, scope) match
+        case Some(tpe) => functionCall(call, tpe, scope)
+        case None =>
+          // Its type has an error, or an input of an inner function hides it.
+          if scope.names.get(input).exists(_ != Kind.Failed) then
+            report(s"'$input' is a value here, so it can't be called", call.info.source)
+          call.copy(args = call.args.map(tolerate(_, scope)))(using call.info) -> Kind.Failed
+    case _ => callingFlow(call, scope, want)
+
+  private def callingFlow(call: Call, scope: Scope, want: Option[Want]): (FlowExpr, Kind) =
     val Call(id, callee, args) = call
     def unusable(message: String): (FlowExpr, Kind) =
       report(message, call.info.source)
@@ -440,7 +454,7 @@ final class TypeChecker(
           val advice = table.suggestions(callee).map(name => s"'$name'")
           val hint = if advice.isEmpty then "" else s". Did you mean ${advice.mkString(" or ")}?"
           unusable(s"Unknown static asset, builtin, generated callable, or flow '$callee'$place$hint")
-        case Some(signature) if signature.params.nonEmpty => genericCall(call, signature, want, scope)
+        case Some(signature) if signature.isTemplate => genericCall(call, signature, want, scope)
         case Some(Signature(inputs, output, _)) =>
           if inputs.size != args.size then
             wrongCount(call, inputs.size)
@@ -459,9 +473,31 @@ final class TypeChecker(
           val tpe = kind(output.tpe)
           Call(id, callee, checked)(using record(call, tpe)) -> tpe
 
+  /** Name of a callee as written. */
+  private def shownName(call: Call): String = call.callee match
+    case FunctionCall(input) => input
+    case name                => name
+
+  /** Type of a function input in scope. */
+  private def functionOf(name: String, scope: Scope): Option[Function] = scope.names.get(name) match
+    case Some(Kind.Known(tpe: Function)) => Some(tpe)
+    case _                               => None
+
+  /** A call to a function that the flow takes as an input. */
+  private def functionCall(call: Call, tpe: Function, scope: Scope): (FlowExpr, Kind) =
+    if tpe.inputs.size != call.args.size then wrongCount(call, tpe.inputs.size)
+    val checked = call.args.zipWithIndex.map { (arg, i) =>
+      tpe.inputs.lift(i) match
+        case Some(t) =>
+          check(arg, Want(t, found => s"Expected ${t.render} for input ${i + 1} of '${shownName(call)}', found $found"), scope)
+        case None => tolerate(arg, scope)
+    }
+    val result = Kind.Known(tpe.output)
+    call.copy(args = checked)(using record(call, result)) -> result
+
   private def wrongCount(call: Call, size: Int): Unit =
     val needed = if size == 1 then "1 argument" else s"$size arguments"
-    report(s"'${call.callee}' needs $needed, found ${call.args.size}", call.info.source)
+    report(s"'${shownName(call)}' needs $needed, found ${call.args.size}", call.info.source)
 
   /** A call to a generic flow. Its types are never written, so they follow from the arguments and the context. */
   private def genericCall(call: Call, signature: Signature, want: Option[Want], scope: Scope): (FlowExpr, Kind) =
@@ -469,10 +505,12 @@ final class TypeChecker(
     val Signature(inputs, output, params) = signature
     if inputs.size != args.size then
       wrongCount(call, inputs.size)
-      Call(id, callee, args.map(tolerate(_, scope)))(using call.info) -> Kind.Failed
+      val functions = inputs.map(_.tpe.isInstanceOf[Function]).padTo(args.size, false)
+      val rest = args.zip(functions).map((arg, isFunction) => if isFunction then arg else tolerate(arg, scope))
+      Call(id, callee, rest)(using call.info) -> Kind.Failed
     else
       val slots = inputs.zip(args).map { (port, arg) =>
-        Slot(port.tpe, arg, tpe => found => s"Expected $tpe for '${port.name}' of '$callee', found $found")
+        Slot(port.name, port.tpe, arg, tpe => found => s"Expected $tpe for '${port.name}' of '$callee', found $found")
       }
       def unsolved(param: String): String =
         val problem = s"Can't tell which type '$param' of '$callee' is"
@@ -532,7 +570,7 @@ final class TypeChecker(
   ): (FlowExpr, Kind) =
     val slots = fields.map { (name, field) =>
       val declared = definition.fields.find(_.name == name).get.tpe
-      Slot(declared, field, tpe => found => s"Field '$name' has type $tpe, found $found")
+      Slot(name, declared, field, tpe => found => s"Field '$name' has type $tpe, found $found")
     }
     val written = Applied(definition.name, definition.params.map(_ => Int32)).render
     val unsolved = (param: String) =>
@@ -592,7 +630,8 @@ final class TypeChecker(
     val before = errors.size
     var done = Map.empty[Int, (FlowExpr, Kind)]
     val declared = slots.map(s => if kind(s.declared) == Kind.Failed then None else Some(table.resolve(s.declared)))
-    val open = slots.zipWithIndex.filter((_, i) => declared(i).exists(FormosaType.params(_).nonEmpty))
+    val (functions, values) = slots.zipWithIndex.partition((_, i) => declared(i).exists(_.isInstanceOf[Function]))
+    val open = values.filter((_, i) => declared(i).exists(FormosaType.params(_).nonEmpty))
 
     /** Learns from the type of brackets or a literal, or gives the reasons why it has none. The final check looks at
       * its items again.
@@ -641,6 +680,9 @@ final class TypeChecker(
     }
     waiting(plain).foreach(look)
 
+    // The types of their inputs are known by now.
+    functions.foreach((slot, i) => done = done.updated(i, function(user, slot, solver, scope) -> Kind.Never))
+
     if errors.size == before then solver.open.headOption.foreach(name => report(unsolved(name), source))
     val checked = slots.zipWithIndex.map { (slot, i) =>
       val known = declared(i).filterNot(solver.isOpen).map(solver(_))
@@ -655,6 +697,69 @@ final class TypeChecker(
         report(s"'$user' can't use unit as '$name'", source)
       }
     checked -> solver.solution.filter(_ => errors.size == before)
+
+  /** Checks a function given to a flow, and learns from its result.
+    *
+    * @param user
+    *   name of the flow that takes it
+    */
+  private def function(user: String, slot: Slot, solver: TypeSolver, scope: Scope): FlowExpr =
+    val declared = table.resolve(slot.declared).asInstanceOf[Function]
+    val value = slot.value
+    val count = declared.inputs.size
+    def misfit(found: Int): FlowExpr =
+      val needed = if count == 1 then "1 input" else s"$count inputs"
+      report(s"'${slot.name}' of '$user' needs a function with $needed, found $found", value.info.source)
+      value
+    def written(lambda: Lambda): FlowExpr =
+      val inputs = declared.inputs.map(solver(_))
+      if lambda.params.size != count then misfit(lambda.params.size)
+      else if declared.inputs.exists(solver.isOpen) then lambda
+      else
+        val named = lambda.params.filter(_ != "_")
+        named.diff(named.distinct).headOption.foreach { n =>
+          report(s"The function for '${slot.name}' uses the name '$n' twice", value.info.source)
+        }
+        val inner = lambda.params.zip(inputs.map(Kind.Known(_))).filter(_._1 != "_")
+        val around = Scope(scope.names ++ inner, None)
+        val problems =
+          if !solver.isOpen(declared.output) then Nil
+          else
+            val ((_, tpe), problems) = attempt(infer(lambda.body, around))
+            tpe match
+              case Kind.Known(found) if problems.isEmpty => solver.solve(declared.output, asLists(declared.output, found))
+              case _                                     => ()
+            problems
+        errors ++= problems
+        if problems.nonEmpty || solver.isOpen(declared.output) then lambda
+        else
+          val output = solver(declared.output)
+          val wanted = Want(output, found => s"The function for '${slot.name}' must give ${output.render}, found $found")
+          val info = value.info.copy(tpe = Some(Function(inputs, output)))
+          Lambda(lambda.params, check(lambda.body, wanted, around))(using info)
+    value match
+      case lambda: Lambda => written(lambda)
+      case Var(name) if functionOf(name, scope).isDefined =>
+        val found = functionOf(name, scope).get
+        solver.solve(declared, found)
+        val known = solver(declared)
+        if known != found && !solver.isOpen(declared) then
+          report(slot.say(known.render)(found.render), value.info.source)
+        Var(name)(using value.info.copy(tpe = Some(found)))
+      case Var(name) if !scope.names.contains(name) && table.callable(name).isDefined =>
+        val signature = table.callable(name).get
+        if signature.inputs.size != count then misfit(signature.inputs.size)
+        else
+          if signature.params.isEmpty then
+            declared.inputs.lazyZip(signature.inputs).foreach((t, port) => solver.solve(t, table.resolve(port.tpe)))
+          val params = signature.inputs.indices.map(i => s"in${i + 1}").toList
+          given NodeInfo = value.info
+          written(Lambda(params, Call(CallId(s"$owner#f:$name"), name, params.map(Var(_)))))
+      case _ =>
+        infer(value, scope)._2 match
+          case Kind.Known(found) => report(slot.say(solver(declared).render)(found.render), value.info.source)
+          case _                 => ()
+        value
 
   private def fieldMessage(name: String, tpe: FormosaType): String => String =
     found => s"Field '$name' has type ${table.resolve(tpe).render}, found $found"
@@ -1097,7 +1202,7 @@ object TypeChecker:
   private[types] final case class Want(tpe: FormosaType, say: String => String)
 
   /** Value for a declared type that can contain type parameters. `say` takes the complete type and the found one. */
-  private final case class Slot(declared: FormosaType, value: FlowExpr, say: String => String => String)
+  private final case class Slot(name: String, declared: FormosaType, value: FlowExpr, say: String => String => String)
 
   /** Names in scope, and the bindings of the enclosing loop. */
   private[types] final case class Scope(names: Map[String, Kind], recur: Option[List[(String, Kind)]] = None):

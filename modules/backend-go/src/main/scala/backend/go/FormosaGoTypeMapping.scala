@@ -269,9 +269,9 @@ object FormosaGoTypeMapping:
     s""""$escaped""""
 
   private def sanitizeToken(name: String): String =
-    // A concrete copy such as `Pair<int, string>` becomes `Pair_int_string`.
+    // A concrete copy such as `Pair<int, string>` becomes `Pair_int_string`, and `count<int>#1` becomes `count_int_f1`.
     val base =
-      if name.contains('<') then name.split("[^a-zA-Z0-9_]+").mkString("_") else name.replaceAll("[^a-zA-Z0-9_]", "_")
+      if name.exists(c => c == '<' || c == '#') then name.replace("#", "_f").split("[^a-zA-Z0-9_]+").mkString("_") else name.replaceAll("[^a-zA-Z0-9_]", "_")
     val nonEmpty = if base.isEmpty then "formosa" else base
     if nonEmpty.headOption.exists(_.isDigit) then s"formosa_$nonEmpty" else nonEmpty
 

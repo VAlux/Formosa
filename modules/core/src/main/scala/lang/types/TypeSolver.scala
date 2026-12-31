@@ -16,7 +16,10 @@ final class TypeSolver(params: List[String]):
     case (Array(a, _), Array(b, _))                  => solve(a, b)
     case (ListOf(a), ListOf(b))                      => solve(a, b)
     case (Applied(a, xs), Applied(b, ys)) if a == b  => xs.lazyZip(ys).foreach(solve)
-    case _                                           => ()
+    case (Function(xs, x), Function(ys, y)) =>
+      xs.lazyZip(ys).foreach(solve)
+      solve(x, y)
+    case _ => ()
 
   /** The type with every solved parameter filled in. */
   def apply(tpe: FormosaType): FormosaType = FormosaType.substitute(tpe, found.toMap)

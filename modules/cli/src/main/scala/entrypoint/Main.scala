@@ -286,9 +286,10 @@ object Main:
 
       if program.flows.nonEmpty then
         program.flows.foreach(flow => Logger.info("parse", flow.show()))
-      program.source.flows.filter(_.params.nonEmpty).foreach { flow =>
+      program.source.flows.filter(_.isTemplate).foreach { flow =>
+        val name = if flow.params.isEmpty then flow.name else flow.params.mkString(s"${flow.name}<", ", ", ">")
         val needs = program.source.needs.get(flow.name).fold("")(n => s"\n  needs=${Need.render(n)}")
-        Logger.info("parse", s"Generic flow: ${flow.name}<${flow.params.mkString(", ")}>$needs")
+        Logger.info("parse", s"Generic flow: $name$needs")
       }
       if program.flows.nonEmpty then
         program.orderedFlows.foreach(flow => Logger.debug("parse-anf", flow.show()))

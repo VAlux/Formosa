@@ -29,6 +29,9 @@ final case class Flow(
     contract: Contract = Contract(),
     params: List[String] = Nil
 ) extends Generic:
+  /** Whether calls use copies of this flow, because it has type parameters or takes functions. */
+  def isTemplate: Boolean = params.nonEmpty || inputs.exists(_.tpe.isInstanceOf[FormosaType.Function])
+
   /** Effective effect contract used by validation and developer-facing rendering. */
   def effectiveEffects: EffectSet = declaredEffects.getOrElse(inferredEffects)
 

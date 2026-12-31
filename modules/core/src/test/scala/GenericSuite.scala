@@ -1,3 +1,4 @@
+import lang.model.EffectSet
 import lang.ProgramDef
 import lang.parser.Parser
 import testsupport.TestSupport.*
@@ -242,7 +243,7 @@ class GenericSuite extends munit.FunSuite:
     }
     val source = chain.mkString("\n") + "\nflow f15<T>(x: T) -> n: int\n  n = 1\n\nflow run() -> n: int\n  n = f1(1)"
     val found = errors(source).map(_._1)
-    assertEquals(found, List("'f14' needs more than 10000 copies for different types"))
+    assertEquals(found, List("'f14' needs more than 10000 copies for different types or functions"))
 
   test("a contracted flow can call a generic one"):
     program(
@@ -368,3 +369,127 @@ class GenericSuite extends munit.FunSuite:
     val source = "builtin log(x: int) -> unit\n  @effects log.write\n  func log(x int) {}\n\n" +
       "flow run() -> out: int\n  @effects log.write\n  x = firstOr([], log(1))\n  out = 1"
     assertEquals(errors(source).map(_._1), List("'firstOr' can't use unit as 'T'"))
+
+  // Functions as inputs.
+
+  private val functions =
+    """builtin say(text: string) -> unit
+      |  @effects io.print
+      |  func say(text string) { println(text) }
+      |
+      |flow isEven(n: int) -> out: bool
+      |  out = n % 2 == 0
+      |
+      |flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
+      |  total = items.filter(x => wanted(x)).length
+      |
+      |flow countAll<T>(items: list<T>, wanted: (T) -> bool) -> total: int
+      |  total = count(items, wanted) + count(items, x => not wanted(x))
+      |
+      |flow apply<A, B>(value: A, f: (A) -> B) -> result: B
+      |  result = f(value)
+      |
+      |flow reduce<T, R>(items: list<T>, start: R, f: (R, T) -> R) -> result: R
+      |  result = items.fold(start, (total, x) => f(total, x))
+      |
+      |flow twice(n: int, f: (int) -> int) -> result: int
+      |  result = f(f(n))
+      |
+      |flow each<T>(items: list<T>, step: (T) -> unit) -> unit
+      |  for x in items:
+      |    step(x)
+      |
+      |flow same<T>(x: T) -> out: T
+      |  out = x
+      |
+      |""".stripMargin
+
+  private def copiesOf(name: String, body: String): List[String] =
+    program(s"${functions}flow run(xs: list<int>, names: list<string>, n: long) -> out: int\n$body\n  out = 1")
+      .flows.map(_.name).filter(_.startsWith(name))
+
+  test("a flow accepts a function"):
+    assertEquals(copiesOf("count<", "  a = count(xs, x => x > 1)"), List("count<int>#1"))
+    assertEquals(copiesOf("count<", "  a = count(xs, isEven)"), List("count<int>#1"))
+    assertEquals(copiesOf("count<", "  a = count([0.5], x => x > 1.5)\n  b = count(names, x => x == \"a\")").size, 2)
+    assertEquals(copiesOf("count<", "  a = countAll(xs, isEven)"), List("count<int>#1", "count<int>#2"))
+    assertEquals(copiesOf("apply<", "  a = apply(n, x => f\"{x}\")"), List("apply<long, string>#1"))
+    assertEquals(copiesOf("apply<", "  a: list<int> = apply(1, x => [x])"), List("apply<int, list<int>>#1"))
+    assertEquals(copiesOf("apply<", "  a = apply(1, same)"), List("apply<int, int>#1"))
+    assertEquals(copiesOf("reduce<", "  a = reduce(names, 0, (sum, x) => sum + 1)"), List("reduce<string, int>#1"))
+    assertEquals(copiesOf("twice", "  a = twice(1, x => x + 1)"), List("twice#1"))
+
+  test("equal functions share a copy"):
+    val body = "  a = count(xs, x => x > 1)\n  b = count(xs, y => y > 1)\n  c = count(xs, x => x > 2)\n" +
+      "  k = 1\n  m = 2\n  d = count(xs, x => x > k)\n  e = count(xs, x => x > m)"
+    assertEquals(copiesOf("count<", body), List("count<int>#1", "count<int>#2", "count<int>#3"))
+
+  test("only a flow input can be a function"):
+    val message = "Only a flow input can be a function"
+    def one(source: String) = errors(functions + source).map(_._1)
+    assertEquals(one("flow bad(f: (int) -> int) -> g: (int) -> int\n  g = f").count(_ == message), 1)
+    assertEquals(one("struct Bad\n  f: (int) -> int"), List(message))
+    assertEquals(one("flow bad(f: list<(int) -> int>) -> n: int\n  n = 1"), List(message))
+    assertEquals(one("flow bad(f: ((int) -> int) -> int) -> n: int\n  n = 1"), List(message))
+    assertEquals(one("flow bad(f: (int) -> int) -> n: int\n  g: (int) -> int = f\n  n = 1").head, message)
+    assertEquals(one("flow Main(f: (int) -> int) -> unit\n  _ = 1"), List(message))
+    assertEquals(one("builtin bad(f: (int) -> int) -> n: int\n  @effects io.print\n  func bad(f int32) int32 { return f }"), List(message))
+    val stored = "'f' is a function here, so it can only be called or given to a flow"
+    assertEquals(one("flow bad(f: (int) -> int) -> n: int\n  g = f\n  n = 1"), List(stored))
+    assertEquals(one("flow bad(f: (int) -> int) -> n: int\n  n = [f].length"), List(stored))
+    assertEquals(one("flow bad<T>(f: (int) -> T) -> out: T\n  out = f"), List(stored))
+
+  test("a function has to fit the input"):
+    def call(line: String) =
+      errors(s"${functions}flow run(xs: list<int>, names: list<string>) -> out: int\n  a = $line\n  out = 1").map(_._1)
+    assertEquals(call("count(xs, (a, b) => true)"), List("'wanted' of 'count' needs a function with 1 input, found 2"))
+    assertEquals(call("count(names, isEven)"), List("Expected int for 'n' of 'isEven', found string"))
+    assertEquals(call("count(xs, x => x + 1)"), List("Expected bool, but '+' gives int"))
+    assertEquals(call("count(xs, 3)"), List("Expected (int) -> bool for 'wanted' of 'count', found int"))
+    assertEquals(call("count(xs, missing)"), List("Unknown name 'missing'"))
+    assertEquals(call("reduce(xs, 0, isEven)"), List("'f' of 'reduce' needs a function with 2 inputs, found 1"))
+    assertEquals(call("count([], x => true)"),
+      List("Can't tell which type 'T' of 'count' is. Write the type of the value, such as list<int>[]"))
+    assertEquals(call("same(x => x)"), List("A function can only be given to a list function or to an input that takes one"))
+    assertEquals(call("twice(1, x => x).length").size, 1)
+
+  test("effects follow the function"):
+    val loud = "flow shout(xs: list<int>) -> unit\n  each(xs, x => say(f\"{x}\"))"
+    val result = program(functions + loud)
+    assertEquals(EffectSet.render(result.flows.find(_.name == "shout").get.effectiveEffects), "io.print")
+    assertEquals(EffectSet.render(result.flows.find(_.name == "each<int>#1").get.effectiveEffects), "io.print")
+    assertEquals(
+      errors(functions + "flow quiet(xs: list<int>) -> out: int\n  @effects io.read\n  out = count(xs, x => loud(x))\n\n" +
+        "flow loud(n: int) -> out: bool\n  say(\"x\")\n  out = true").map(_._1.takeWhile(_ != '{')),
+      List("Flow 'quiet' declared @effects ")
+    )
+
+  test("a flow declares only the effects of its own body"):
+    val source = functions +
+      """builtin ask() -> text: string
+        |  @effects io.read
+        |  func ask() string { return "" }
+        |
+        |flow answers(n: int, next: (int) -> string) -> out: string
+        |  @effects io.print
+        |  say("go")
+        |  out = next(n)
+        |
+        |flow run() -> out: string
+        |  @effects io.print, io.read
+        |  out = answers(1, x => ask()) + answers(1, x => "a")
+        |""".stripMargin
+    val effects = program(source).flows.map(f => f.name -> EffectSet.render(f.effectiveEffects)).toMap
+    assertEquals(effects("answers#1"), "io.print, io.read")
+    assertEquals(effects("answers#2"), "io.print")
+
+  test("a function input can share a name with a flow"):
+    assertEquals(errors(functions + "flow other(n: int, isEven: (int) -> int) -> out: int\n  out = isEven(n)"), Nil)
+    assertEquals(errors(functions + "flow other(xs: list<int>, f: (int) -> int) -> out: list<int>\n  out = xs.map(f => f(1))")
+      .map(_._1), List("'f' is a value here, so it can't be called"))
+
+  test("functions can't hide a cycle or a contract"):
+    assertEquals(errors(functions + "flow a(n: int) -> out: int\n  out = twice(n, x => a(x))").map(_._1),
+      List("Recursive calls to flow 'a' are unsupported"))
+    assertEquals(errors(functions + "flow a(f: (int) -> int) -> out: int\n  @ensures result == 1\n  out = 1").map(_._1),
+      List("A flow with a function input can't have contracts yet"))

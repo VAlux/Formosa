@@ -96,7 +96,7 @@ private[parser] final class FlowBodyParser(
 
   /** `name = value`, as opposed to an expression that contains `=` in a comparison, label or string. */
   private val assignmentStart =
-    """(?s)[A-Za-z0-9_]+[ \t]*(:[ \t]*[A-Za-z_\[][A-Za-z0-9_<>.:, \t\[\]]*)?=(?!=).*""".r
+    """(?s)[A-Za-z0-9_]+[ \t]*(:[ \t]*[A-Za-z_\[(][A-Za-z0-9_<>.:, \t\[\]()-]*)?=(?!=).*""".r
 
   private def isAssignment(text: String): Boolean = assignmentStart.matches(text)
 

@@ -28,6 +28,10 @@ enum FormosaType(name: String) derives CanEqual:
 
   /** Type parameter inside a generic declaration. It never reaches later stages. */
   case Param(name: String) extends FormosaType(name)
+
+  /** Type of a function that a flow takes as an input. It never reaches later stages. */
+  case Function(inputs: List[FormosaType], output: FormosaType)
+      extends FormosaType(inputs.map(_.render).mkString("(", ", ", ") -> ") + output.render)
   case Array(elementType: FormosaType, size: Int) extends FormosaType(s"[${elementType.render}: $size]")
   case ListOf(elementType: FormosaType) extends FormosaType(s"list<${elementType.render}>")
 
@@ -46,6 +50,8 @@ object FormosaType:
   def isKnownType(tpe: FormosaType, knownNamedTypes: Set[String]): Boolean = tpe match
     case Bytes | Html | _: Finite => true
     case _: Param                 => true
+    case Function(inputs, output) =>
+      (output :: inputs).forall(t => t == Unit || isKnownType(t, knownNamedTypes))
     case Applied(name, args) =>
       knownNamedTypes.contains(name) && args.forall(arg => arg == Unit || isKnownType(arg, knownNamedTypes))
     case Named(name)              => knownNamedTypes.contains(name)
@@ -53,12 +59,16 @@ object FormosaType:
     case ListOf(elementType)      => elementType != Unit && isKnownType(elementType, knownNamedTypes)
     case scalar                   => scalarTypes.contains(scalar)
 
+  /** Stands for a function type where none is allowed. It has no values, and its place already has an error. */
+  val misplacedFunction: FormosaType = Function(Nil, Function(Nil, Unit))
+
   /** The type with other types in place of its parameters. */
   def substitute(tpe: FormosaType, types: Map[String, FormosaType]): FormosaType = tpe match
     case Param(name)          => types.getOrElse(name, tpe)
     case Array(element, size) => Array(substitute(element, types), size)
     case ListOf(element)      => ListOf(substitute(element, types))
     case Applied(name, args)  => Applied(name, args.map(substitute(_, types)))
+    case Function(in, out)    => Function(in.map(substitute(_, types)), substitute(out, types))
     case other                => other
 
   /** Names of the type parameters in a type. */
@@ -67,6 +77,7 @@ object FormosaType:
     case Array(element, _) => params(element)
     case ListOf(element)   => params(element)
     case Applied(_, args)  => args.flatMap(params).toSet
+    case Function(in, out) => (out :: in).flatMap(params).toSet
     case _                 => Set.empty
 
   /** Returns true when the type tree or any reachable named struct field uses the builtin `bytes` type. */
