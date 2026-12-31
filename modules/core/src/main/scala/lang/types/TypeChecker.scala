@@ -89,7 +89,7 @@ final class TypeChecker(
 
   /** An undeclared type already has its own error where it is written. */
   private def kind(tpe: FormosaType): Kind =
-    if table.undeclared(tpe).isDefined then Kind.Failed else Kind.Known(table.resolve(tpe))
+    if table.undeclared(tpe).isDefined || !table.complete(tpe) then Kind.Failed else Kind.Known(table.resolve(tpe))
 
   private def record(node: FlowExpr, result: Kind): NodeInfo =
     val tpe = result match
@@ -207,9 +207,9 @@ final class TypeChecker(
       case Literal(literal) if numeric(literalType(literal)) && accepts(want.tpe, literal) =>
         Literal(FlowOperator.widen(literal, want.tpe).getOrElse(literal))
       case StructLiteral(fields) =>
-        want.tpe match
-          case Named(id) if table.structs.contains(id) => structValue(value, fields, table.structs(id), scope)
-          case _ =>
+        table.struct(want.tpe) match
+          case Some(definition) => structValue(value, fields, definition, want.tpe, scope)
+          case None =>
             report(want.say("a struct value"), value.info.source)
             value
       case ArrayLiteral(items, None, source) =>
@@ -309,6 +309,7 @@ final class TypeChecker(
         val element = table.resolve(written)
         table.undeclared(written) match
           case Some(id)                   => failed(s"Unknown type '$id' in a list literal", value)
+          case None if !table.complete(written) => value -> Kind.Failed
           case None if holdsUnit(element) => failed("A list can't hold unit values", value)
           case None =>
             val item = Want(element, found => s"A ${ListOf(element).render} can't hold $found")
@@ -405,6 +406,7 @@ final class TypeChecker(
     case FormosaType.Unit  => true
     case Array(element, _) => holdsUnit(element)
     case ListOf(element)   => holdsUnit(element)
+    case Applied(_, args)  => args.exists(holdsUnit)
     case _                 => false
 
   private def calling(call: Call, scope: Scope): (FlowExpr, Kind) =
@@ -448,6 +450,7 @@ final class TypeChecker(
       value: FlowExpr,
       fields: List[(String, FlowExpr)],
       definition: StructDef,
+      tpe: FormosaType,
       scope: Scope
   ): FlowExpr =
     val names = fields.map(_._1)
@@ -464,7 +467,108 @@ final class TypeChecker(
           tolerate(field, scope)
       )
     }
-    StructLiteral(checked)(using value.info.copy(tpe = Some(Named(definition.name))))
+    StructLiteral(checked)(using value.info.copy(tpe = Some(tpe)))
+
+  /** A value of a struct whose type parameters follow from the fields. */
+  private def genericValue(
+      value: FlowExpr,
+      fields: List[(String, FlowExpr)],
+      definition: StructDef,
+      scope: Scope
+  ): (FlowExpr, Kind) =
+    val slots = fields.map { (name, field) =>
+      val declared = definition.fields.find(_.name == name).get.tpe
+      Slot(declared, field, tpe => found => s"Field '$name' has type $tpe, found $found")
+    }
+    val written = Applied(definition.name, definition.params.map(_ => Int32)).render
+    val unsolved = (param: String) =>
+      s"Can't tell which type '$param' of '${definition.name}' is. Write the type, such as x: $written = {...}"
+    val (checked, types) = solve(definition.params, slots, None, unsolved, value.info.source, scope)
+    val tpe = types.fold(Kind.Failed)(args => Kind.Known(Applied(definition.name, args)))
+    StructLiteral(fields.map(_._1).zip(checked))(using record(value, tpe)) -> tpe
+
+  // ───── type parameters ─────────────────────────────────────────────────────
+
+  /** Whether the type of `value` can still follow the other arguments. */
+  private def flexible(value: FlowExpr): Boolean = value match
+    case StructLiteral(_)             => true
+    case ArrayLiteral(items, None, _) => items.forall(flexible)
+    case _                            => literalNumber(value).isDefined
+
+  /** Whether `value` consists only of empty brackets, which show no type. */
+  private def empty(value: FlowExpr): Boolean = value match
+    case ArrayLiteral(items, None, _) => items.forall(empty)
+    case _                            => false
+
+  /** The type of brackets as a list where the declaration has one. */
+  private def asLists(declared: FormosaType, found: FormosaType): FormosaType = (declared, found) match
+    case (ListOf(a), Array(b, _))    => ListOf(asLists(a, b))
+    case (Array(a, _), Array(b, n))  => Array(asLists(a, b), n)
+    case _                           => found
+
+  /** Checks values against types with parameters, and finds the type of each parameter.
+    *
+    * Values that show their own type come first, then the expected type, and then literals. Every value is finally
+    * checked against its complete type.
+    *
+    * @param expected
+    *   a type with parameters, and what the context needs it to be
+    * @param unsolved
+    *   message for a parameter that nothing shows
+    * @return
+    *   the checked values, and the types unless there was a mistake
+    */
+  private def solve(
+      params: List[String],
+      slots: List[Slot],
+      expected: Option[(FormosaType, FormosaType)],
+      unsolved: String => String,
+      source: Option[SourceRef],
+      scope: Scope
+  ): (List[FlowExpr], Option[List[FormosaType]]) =
+    val solver = TypeSolver(params)
+    val before = errors.size
+    var done = Map.empty[Int, (FlowExpr, Kind)]
+    val declared = slots.map(s => if kind(s.declared) == Kind.Failed then None else Some(table.resolve(s.declared)))
+    val open = slots.zipWithIndex.filter((_, i) => declared(i).exists(FormosaType.params(_).nonEmpty))
+
+    /** Learns from the type of brackets or a literal. The final check looks at its items again. */
+    def look(slot: Slot, i: Int): Unit =
+      val ((_, tpe), problems) = attempt(infer(slot.value, scope))
+      tpe match
+        case Kind.Known(found) if problems.isEmpty => solver.solve(declared(i).get, asLists(declared(i).get, found))
+        case _ =>
+          errors ++= problems
+          done = done.updated(i, slot.value -> Kind.Failed)
+
+    val (later, first) = open.partition((slot, _) => flexible(slot.value))
+    first.foreach { (slot, i) =>
+      if brackets(slot.value) then look(slot, i)
+      else
+        val (result, tpe) = infer(slot.value, scope)
+        done = done.updated(i, result -> tpe)
+        tpe match
+          case Kind.Known(found) => solver.solve(declared(i).get, found)
+          case _                 => ()
+    }
+    expected.foreach(solver.solve)
+    // Numbers that share a parameter agree on the widest type.
+    later
+      .filter((slot, i) => declared(i).get.isInstanceOf[Param] && literalNumber(slot.value).isDefined)
+      .groupBy((_, i) => declared(i).get)
+      .foreach((param, same) => widest(same.map(_._1.value)).foreach(solver.solve(param, _)))
+    later.foreach((slot, i) => if solver.isOpen(declared(i).get) && !empty(slot.value) then look(slot, i))
+
+    if errors.size == before then solver.open.headOption.foreach(name => report(unsolved(name), source))
+    val checked = slots.zipWithIndex.map { (slot, i) =>
+      val known = declared(i).filterNot(solver.isOpen).map(solver(_))
+      (done.get(i), known) match
+        case (Some((result, tpe)), Some(t)) => compare(slot.value, result, tpe, Want(t, slot.say(t.render)))
+        case (Some((result, _)), None)      => result
+        case (None, Some(t))                => check(slot.value, Want(t, slot.say(t.render)), scope)
+        case (None, None)                   => tolerate(slot.value, scope)
+    }
+    checked -> solver.solution.filter(_ => errors.size == before)
 
   private def fieldMessage(name: String, tpe: FormosaType): String => String =
     found => s"Field '$name' has type ${table.resolve(tpe).render}, found $found"
@@ -473,16 +577,22 @@ final class TypeChecker(
   private def structLiteral(value: FlowExpr, fields: List[(String, FlowExpr)], scope: Scope): (FlowExpr, Kind) =
     val names = fields.map(_._1).toSet
     val candidates = table.literalStructs.filter(_.fields.map(_.name).toSet == names)
-    def chosen(definition: StructDef, result: FlowExpr) = result -> Kind.Known(Named(definition.name))
+    def fill(definition: StructDef): (FlowExpr, Kind) =
+      val named = fields.map(_._1)
+      // Repeated fields have the same message for every struct.
+      if definition.params.nonEmpty && named.distinct == named then genericValue(value, fields, definition, scope)
+      else
+        val tpe = Named(definition.name)
+        structValue(value, fields, definition, tpe, scope) -> Kind.Known(tpe)
     candidates match
       case Nil =>
         val hint = table.moduleStructs(names).headOption.fold("")(s => s" here. Write the type, such as x: $s = {...}")
         failed(s"No struct has exactly the fields ${fields.map(_._1).mkString(", ")}$hint", value)
-      case List(only) => chosen(only, structValue(value, fields, only, scope))
+      case List(only) => fill(only)
       case many =>
-        val attempts = many.map(definition => definition -> attempt(structValue(value, fields, definition, scope)))
+        val attempts = many.map(definition => definition -> attempt(fill(definition)))
         attempts.collect { case (definition, (result, Nil)) => definition -> result } match
-          case List((definition, result)) => chosen(definition, result)
+          case List((_, result)) => result
           case Nil                        =>
             // An error that every struct gives has nothing to do with the choice.
             val shared = attempts.map(_._2._2).reduce((a, b) => a.filter(b.contains))
@@ -505,8 +615,8 @@ final class TypeChecker(
       StructUpdate(target, checked, source, struct)(using record(update, result)) -> result
     def unknown = fields.map((name, field) => name -> tolerate(field, scope))
     tpe match
-      case Kind.Known(Named(id)) if table.structs.contains(id) =>
-        val definition = table.structs(id)
+      case Kind.Known(struct) if table.struct(struct).isDefined =>
+        val definition = table.struct(struct).get
         val names = fields.map(_._1)
         names.diff(names.distinct).distinct.foreach { n =>
           report(s"Field '$n' is updated more than once", update.info.source)
@@ -515,7 +625,7 @@ final class TypeChecker(
           name -> (definition.fields.find(_.name == name) match
             case Some(f) => checkDeclared(field, f.tpe, fieldMessage(name, f.tpe), scope)
             case None =>
-              report(s"Struct '$id' has no field '$name'", field.info.source.orElse(update.info.source))
+              report(s"Struct '${definition.name}' has no field '$name'", field.info.source.orElse(update.info.source))
               tolerate(field, scope)
           )
         }
@@ -544,10 +654,10 @@ final class TypeChecker(
           case Kind.Known(list: ListOf) =>
             missing(s"${list.render} has no field '$name'. Use length, or call a list function")
           case Kind.Known(_: Finite) => missing(s"An enum has no field '$name'")
-          case Kind.Known(Named(id)) if table.structs.contains(id) =>
-            table.structs(id).fields.find(_.name == name) match
+          case Kind.Known(struct) if table.struct(struct).isDefined =>
+            table.struct(struct).get.fields.find(_.name == name) match
               case Some(f) => kind(f.tpe)
-              case None    => missing(s"Struct '$id' has no field '$name'")
+              case None    => missing(s"Struct '${struct.render}' has no field '$name'")
           case Kind.Known(other) => missing(s"${other.render} has no field '$name'")
           case other             => other
         Field(target, name)(using record(field, result)) -> result
@@ -778,6 +888,7 @@ final class TypeChecker(
       case (Some(tpe), _) =>
         table.undeclared(tpe) match
           case Some(id)               => invalid(s"Unknown type '$id'")
+          case None if !table.complete(tpe) => tolerate(body, scope) -> Kind.Failed
           case None if holdsUnit(tpe) => invalid(s"'$name' can't have the type ${tpe.render}")
           case None => known(body, Want(tpe, found => s"'$name' has type ${tpe.render}, found $found"), scope)
       case (None, ArrayLiteral(Nil, None, _)) =>
@@ -896,6 +1007,9 @@ object TypeChecker:
 
   /** Type that the context expects, and the message for a value of another type. */
   private[types] final case class Want(tpe: FormosaType, say: String => String)
+
+  /** Value for a declared type that can contain type parameters. `say` takes the complete type and the found one. */
+  private final case class Slot(declared: FormosaType, value: FlowExpr, say: String => String => String)
 
   /** Names in scope, and the bindings of the enclosing loop. */
   private[types] final case class Scope(names: Map[String, Kind], recur: Option[List[(String, Kind)]] = None):

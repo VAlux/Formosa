@@ -16,12 +16,15 @@ import lang.types.TypeChecker
   *
   * @param constants
   *   values by full name
+  * @param typeParams
+  *   type parameters of a declared struct or enum by full name, or `None` for an unknown type
   * @param report
   *   receives names that exist but can't be used here. The type checker reports names that don't exist
   */
 private[parser] final class NameResolver(
     scope: NameScope,
     constants: Map[String, FlowLiteral],
+    typeParams: String => Option[List[String]],
     report: (String, Option[SourceRef]) => Unit
 ):
   private type Bound = Set[String]
@@ -34,11 +37,37 @@ private[parser] final class NameResolver(
     problem.foreach(report(_, source))
     name
 
-  def tpe(value: FormosaType, source: Option[SourceRef]): FormosaType = value match
-    case FormosaType.Named(name)          => FormosaType.Named(full(NameKind.Type, name, source))
-    case FormosaType.Array(element, size) => FormosaType.Array(tpe(element, source), size)
-    case FormosaType.ListOf(element)      => FormosaType.ListOf(tpe(element, source))
-    case other                            => other
+  /** Gives a written type its full names, and reports a struct without the right number of types.
+    *
+    * @param params
+    *   type parameters of the declaration that contains the type
+    */
+  def tpe(value: FormosaType, source: Option[SourceRef], params: List[String] = Nil): FormosaType =
+    def in(inner: FormosaType) = tpe(inner, source, params)
+    def count(n: Int) = if n == 1 then "1 type" else s"$n types"
+    value match
+      case FormosaType.Named(name) if params.contains(name) => FormosaType.Param(name)
+      case FormosaType.Applied(name, _) if params.contains(name) =>
+        report(s"'$name' is a type parameter, so it takes no types", source)
+        FormosaType.Param(name)
+      case FormosaType.Named(name) =>
+        val resolved = full(NameKind.Type, name, source)
+        typeParams(resolved).filter(_.nonEmpty).foreach { needed =>
+          report(s"'$name' needs ${count(needed.size)}, such as $name${needed.mkString("<", ", ", ">")}", source)
+        }
+        FormosaType.Named(resolved)
+      case FormosaType.Applied(name, args) =>
+        val resolved = full(NameKind.Type, name, source)
+        typeParams(resolved).filter(_.size != args.size).foreach { needed =>
+          val problem =
+            if needed.isEmpty then "has no type parameters" else s"needs ${count(needed.size)}, found ${args.size}"
+          report(s"'$name' $problem", source)
+        }
+        if args.contains(FormosaType.Unit) then report("A type argument can't be unit", source)
+        FormosaType.Applied(resolved, args.map(in))
+      case FormosaType.Array(element, size) => FormosaType.Array(in(element), size)
+      case FormosaType.ListOf(element)      => FormosaType.ListOf(in(element))
+      case other                            => other
 
   def flow(value: Flow): Flow =
     owner = value.name

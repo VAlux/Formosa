@@ -19,7 +19,7 @@ final case class ModuleView(plain: String => Boolean = _ => true, modules: Map[S
   */
 final class TypeTable(
     enums: Map[String, Finite],
-    val structs: Map[String, StructDef],
+    structs: Map[String, StructDef],
     signatures: Map[String, Signature],
     view: ModuleView = ModuleView()
 ):
@@ -27,6 +27,16 @@ final class TypeTable(
 
   /** Structs that a literal without a type can mean. */
   lazy val literalStructs: List[StructDef] = structs.values.filter(s => view.plain(s.name)).toList.sortBy(_.name)
+
+  /** The definition of a struct type, with its types in place of the parameters. */
+  def struct(tpe: FormosaType): Option[StructDef] = tpe match
+    case Named(id) => structs.get(id).filter(_.params.isEmpty)
+    case Applied(id, args) =>
+      structs.get(id).filter(_.params.size == args.size).map { s =>
+        val types = s.params.zip(args).toMap
+        StructDef(tpe.render, s.fields.map(f => f.copy(tpe = FormosaType.substitute(f.tpe, types))))
+      }
+    case _ => None
 
   /** Structs with these fields in imported modules. A literal needs a written type to use them. */
   def moduleStructs(fields: Set[String]): List[String] =
@@ -54,6 +64,7 @@ final class TypeTable(
     case Named(id)            => enums.getOrElse(id, tpe)
     case Array(element, size) => Array(resolve(element), size)
     case ListOf(element)      => ListOf(resolve(element))
+    case Applied(name, args)  => Applied(name, args.map(resolve))
     case other                => other
 
   /** Whether `==` accepts the type. A struct, array or list is compared by everything in it. */
@@ -61,12 +72,20 @@ final class TypeTable(
     case Bytes | Unit      => false
     case Array(element, _) => equatable(element)
     case ListOf(element)   => equatable(element)
-    case Named(id)         => structs.get(id).forall(_.fields.forall(f => equatable(resolve(f.tpe))))
-    case _                 => true
+    case _                 => struct(tpe).forall(_.fields.forall(f => equatable(resolve(f.tpe))))
 
   /** Name of the first type in `tpe` that has no declaration. */
   def undeclared(tpe: FormosaType): Option[String] = tpe match
     case Named(id)         => Option.unless(structs.contains(id) || enums.contains(id))(id)
     case Array(element, _) => undeclared(element)
     case ListOf(element)   => undeclared(element)
+    case Applied(id, args) => if structs.contains(id) then args.flatMap(undeclared).headOption else Some(id)
     case _                 => None
+
+  /** Whether a declared type has the right number of types and holds no `unit`. The name resolver reports the rest. */
+  def complete(tpe: FormosaType): Boolean = tpe match
+    case Named(id)         => structs.get(id).forall(_.params.isEmpty)
+    case Array(element, _) => complete(element)
+    case ListOf(element)   => complete(element)
+    case Applied(_, args)  => struct(tpe).isDefined && args.forall(a => a != Unit && complete(a))
+    case _                 => true

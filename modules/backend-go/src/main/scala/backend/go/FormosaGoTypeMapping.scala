@@ -98,6 +98,7 @@ object FormosaGoTypeMapping:
     case FormosaType.Named(name)      => sanitizeTypeName(name)
     case FormosaType.Array(elem, len) => s"[$len]${mapType(elem)}"
     case FormosaType.ListOf(elem)     => s"[]${mapType(elem)}"
+    case _: (FormosaType.Applied | FormosaType.Param) => unspecialized(formosaType)
 
   def mapType(formosaType: FormosaType, knownStructs: Set[String]): String =
     mapType(formosaType)
@@ -131,6 +132,10 @@ object FormosaGoTypeMapping:
     case FormosaType.Named(name)      => sanitizeName(name)
     case FormosaType.Array(elem, len) => s"a_${sanitizeTypeToken(elem)}_$len"
     case FormosaType.ListOf(elem)     => s"l_${sanitizeTypeToken(elem)}"
+    case _: (FormosaType.Applied | FormosaType.Param) => unspecialized(tpe)
+
+  private def unspecialized(tpe: FormosaType): Nothing =
+    sys.error(s"Internal error in Go generation: '${tpe.render}' is not a concrete type")
 
   /** Normalize nested nil slices to empty lists for JSON without mutating the source. */
   def copyLists(src: String, tpe: FormosaType, structMap: Map[String, StructDef]): String =
@@ -264,7 +269,9 @@ object FormosaGoTypeMapping:
     s""""$escaped""""
 
   private def sanitizeToken(name: String): String =
-    val base = name.replaceAll("[^a-zA-Z0-9_]", "_")
+    // A concrete copy such as `Pair<int, string>` becomes `Pair_int_string`.
+    val base =
+      if name.contains('<') then name.split("[^a-zA-Z0-9_]+").mkString("_") else name.replaceAll("[^a-zA-Z0-9_]", "_")
     val nonEmpty = if base.isEmpty then "formosa" else base
     if nonEmpty.headOption.exists(_.isDigit) then s"formosa_$nonEmpty" else nonEmpty
 

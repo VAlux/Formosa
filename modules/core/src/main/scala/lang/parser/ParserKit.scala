@@ -130,7 +130,17 @@ private[lang] object ParserKit:
 
   /** Parses any source type expression, including recursive syntax like `[int: 16]` and `list<files.Stat>`. */
   def typeName[$: P]: P[FormosaType] =
-    P(listType | arrayType | (ident ~ ("." ~ ident).?).!.map(toNamedOrScalarType))
+    P(listType | arrayType | ((ident ~ ("." ~ ident).?).! ~ typeArguments.?).map {
+      case (name, None)       => toNamedOrScalarType(name)
+      case (name, Some(args)) => FormosaType.Applied(name, args)
+    })
+
+  private def typeArguments[$: P]: P[List[FormosaType]] =
+    P("<" ~ ws.rep ~ typeName.rep(1, sep = ws.rep ~ "," ~ ws.rep) ~ ws.rep ~ ">").map(_.toList)
+
+  /** Parses the names in `struct Pair<A, B>`. */
+  def typeParams[$: P]: P[List[String]] =
+    P("<" ~ ws.rep ~ ident.rep(1, sep = ws.rep ~ "," ~ ws.rep) ~ ws.rep ~ ">").map(_.toList)
 
   def listType[$: P]: P[FormosaType.ListOf] =
     P("list<" ~ ws.rep ~ typeName ~ ws.rep ~ ">").map(new FormosaType.ListOf(_))

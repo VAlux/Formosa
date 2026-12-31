@@ -6,7 +6,7 @@ import lang.model.*
 import lang.model.flow.{Flow, FlowLiteral, OrderedFlow}
 import lang.model.flow.Flow.{CallableTest, StructDef}
 import lang.source.{SourceTemplateEngine, TemplateProblem}
-import lang.types.{Signature, TypeChecker, TypeTable}
+import lang.types.{ConcreteStructs, Signature, Specializer, TypeChecker, TypeTable}
 import lang.verification.{ContractTypeChecker, FlowContracts}
 
 import scala.collection.mutable.ListBuffer
@@ -43,13 +43,15 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
 
   /** Resolves the names written in the file that contains `source`. */
   private def names(source: Option[SourceRef]): NameResolver =
-    NameResolver(modules.scope(source), constantValues, (message, at) => add(message, at.orElse(source)))
+    NameResolver(modules.scope(source), constantValues, typeParams.get, (message, at) => add(message, at.orElse(source)))
 
   private val domains = raw.enums.map(e => e.id -> e).toMap
+  private val typeParams = raw.structs.map(s => s.name -> s.params).toMap ++ domains.view.mapValues(_ => Nil)
   private def resolve(tpe: FormosaType): FormosaType = tpe match
     case FormosaType.Named(name) => domains.getOrElse(name, tpe)
     case FormosaType.Array(element, size) => FormosaType.Array(resolve(element), size)
     case FormosaType.ListOf(element) => FormosaType.ListOf(resolve(element))
+    case FormosaType.Applied(name, args) => FormosaType.Applied(name, args.map(resolve))
     case other => other
   private def port(p: Port, source: Option[SourceRef]): Port = p.copy(tpe = names(source).tpe(p.tpe, source))
   private val rawFlows = raw.rawFlows.map { f =>
@@ -58,19 +60,30 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       named.copy(tpe = resolve(named.tpe))
     f.copy(inputs = f.inputs.map(typed), output = typed(f.output))
   }
-  private val structs = raw.structs.map { s =>
+  /** Structs as written, with their type parameters. */
+  private val writtenStructs = raw.structs.map { s =>
     val source = sources.structs.get(s.name)
-    s.copy(fields = s.fields.map(f => f.copy(tpe = resolve(names(source).tpe(f.tpe, source)))))
+    s.copy(fields = s.fields.map(f => f.copy(tpe = resolve(names(source).tpe(f.tpe, source, s.params)))))
   }
-  private val builtins = raw.builtins.map { b =>
+  private val writtenBuiltins = raw.builtins.map { b =>
     val source = sources.builtins.get(b.name)
     b.copy(inputs = b.inputs.map(port(_, source)), output = port(b.output, source))
   }
-  private val assets = raw.assets.map { a =>
+  private val writtenAssets = raw.assets.map { a =>
     val source = sources.generatedCallables.get(a.name)
     val content = if a.templated then a.content.map(fullReferences(_, source)) else a.content
     a.copy(inputs = a.inputs.map(port(_, source)), content = content)
   }
+
+  // Later phases see one ordinary struct for each set of type arguments. Only the type checker needs the originals.
+  private val cyclic = structCycles.nonEmpty
+  private val concrete = ConcreteStructs(if cyclic then Nil else writtenStructs, domains.keySet)
+  private val structs = if cyclic then writtenStructs else concrete.simple
+  private def concretePort(p: Port): Port = p.copy(tpe = concrete.concrete(p.tpe))
+  private val builtins =
+    writtenBuiltins.map(b => b.copy(inputs = b.inputs.map(concretePort), output = concretePort(b.output)))
+  private val assets = writtenAssets.map(a => a.copy(inputs = a.inputs.map(concretePort)))
+  rawFlows.foreach(f => (f.output :: f.inputs).foreach(concretePort))
 
   /** Flows with an error in their body or tests. Later phases skip them. */
   private val broken = scala.collection.mutable.Set.empty[String]
@@ -102,6 +115,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       add(clash.message, source)
     }
     validateConstants()
+    validateTypeParams()
     validateStructFieldTypes()
     // Later phases follow struct fields, which has no end in a cycle.
     if reportStructCycles() then return Result.fromDiagnostics(diagnostics.toList, ProgramDef(staticAssets = Nil))
@@ -110,7 +124,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     reportUnsupportedDerives()
 
     val derivedResultStructs = synthesizeDerivedResultStructs(supportedDerives)
-    val allStructs = structs ++ derivedResultStructs
+    val allStructs = structs ++ derivedResultStructs ++ concrete.copies
     val allStructNames = allStructs.map(_.name).toSet
     val allStructMap = allStructs.map(s => s.name -> s).toMap
 
@@ -148,21 +162,31 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
         add(s"Main can't take html, because '${p.name}' comes from outside the program. Use string", flowSource(f.name))
       }
     }
-    val signatures = external ++ rawFlows.map(f => f.name -> (f.inputs, f.output))
-    val table = TypeTable(domains, allStructMap, signatures.toMap.view.mapValues(Signature(_, _)).toMap)
-    val flows = lowerRawFlows(table)
+    val written = writtenBuiltins.map(b => b.name -> (b.inputs, b.output)) ++ generatedCallables.map { g =>
+      g.name -> (writtenAssets.find(_.name == g.name).fold(g.inputs)(_.inputs), g.output)
+    }
+    val signatures = external ++ written ++ rawFlows.map(f => f.name -> (f.inputs, f.output))
+    val writtenTypes = (writtenStructs ++ derivedResultStructs).map(s => s.name -> s).toMap
+    val table = TypeTable(domains, writtenTypes, signatures.toMap.view.mapValues(Signature(_, _)).toMap)
+    val checked = lowerRawFlows(table, allStructMap)
+    // Without parameters, flows with mistakes still go on, so that later phases can report theirs.
+    val generic = typeParams.values.exists(_.nonEmpty)
+    val flows = if generic then Specializer(concrete).run(checked) else checked
+    val finalStructs = structs ++ derivedResultStructs ++ concrete.copies
+    val finalStructNames = finalStructs.map(_.name).toSet
+    validateGeneratedNames(finalStructs)
     val flowsWithEffects = inferFlowEffects(flows, builtinMap)
 
     validateFlowTests(flowsWithEffects)
 
     val orderedFlows = normalizeFlows(flowsWithEffects)
-    validateFlowPortTypes(flowsWithEffects, allStructNames)
+    validateFlowPortTypes(flowsWithEffects, finalStructNames)
 
     Result.fromDiagnostics(
       diagnostics.toList,
       ProgramDef(
-        allStructs, staticAssets, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources, raw.enums,
-        constants
+        finalStructs, staticAssets, builtins, generatedCallables, flowsWithEffects, orderedFlows, sources, raw.enums,
+        constants, SourceDefs(checked, writtenStructs ++ derivedResultStructs)
       )
     )
 
@@ -179,9 +203,28 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       add(s"Constant '${c.name}' has the same name as another declaration", Some(c.source))
     }
 
+  private def validateTypeParams(): Unit =
+    raw.structs.foreach(s => validateTypeParams(s.params, structSource(s.name)))
+
+  private def validateTypeParams(params: List[String], source: Option[SourceRef]): Unit =
+    val scope = modules.scope(source)
+    params.find(p => scope.declares(NameKind.Type, p) || scope.declares(NameKind.Constant, p)).foreach { name =>
+      add(s"Type parameter '$name' has the same name as another declaration", source)
+    }
+
+  /** Go names join the parts of `Pair<int, string>` with underscores, so another declaration can have the same one. */
+  private def validateGeneratedNames(allStructs: List[StructDef]): Unit =
+    val names = (allStructs.map(_.name) ++ raw.enums.map(_.id)).distinct
+    names.groupBy(ProgramBuilder.joined).values.filter(same => same.size > 1 && same.exists(_.contains('<'))).foreach {
+      same =>
+        val List(first, second) = same.sortBy(!_.contains('<')).take(2): @unchecked
+        val source = List(second, first).map(_.takeWhile(_ != '<')).flatMap(structSource).headOption
+        add(s"'$first' and '$second' have the same name in generated code", source)
+    }
+
   private def validateStructFieldTypes(): Unit =
-    val names = structs.map(_.name).toSet
-    structs.foreach { structDef =>
+    val names = writtenStructs.map(_.name).toSet
+    writtenStructs.foreach { structDef =>
       structDef.fields.foreach { field =>
         if !FormosaType.isKnownType(field.tpe, names) then
           add(
@@ -192,18 +235,14 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     }
 
   private def reportStructCycles(): Boolean =
-    val fields = structs.map(s => s.name -> s.fields.flatMap(f => namedType(f.tpe))).toMap
-    val cycles = DeclarationOrder(structs.map(_.name), fields).cycles
-    cycles.foreach { cycle =>
+    structCycles.foreach { cycle =>
       add(s"Struct '${cycle.head}' contains itself: ${cycle.mkString(" -> ")}", structSource(cycle.head))
     }
-    cycles.nonEmpty
+    cyclic
 
-  private def namedType(tpe: FormosaType): Option[String] = tpe match
-    case FormosaType.Named(id)         => Some(id)
-    case FormosaType.Array(element, _) => namedType(element)
-    case FormosaType.ListOf(element)   => namedType(element)
-    case _                             => None
+  private lazy val structCycles: List[List[String]] =
+    val fields = writtenStructs.map(s => s.name -> s.fields.flatMap(f => TypeDependencies.names(f.tpe))).toMap
+    DeclarationOrder(writtenStructs.map(_.name), fields).cycles
 
   private def reportUnsupportedDerives(): Unit =
     derives.foreach { derive =>
@@ -386,13 +425,15 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     }
 
   /** Checks each flow. A flow with errors stays in the result, so that its callers get none because of it. */
-  private def lowerRawFlows(table: TypeTable): List[Flow] =
+  private def lowerRawFlows(table: TypeTable, concreteStructs: Map[String, StructDef]): List[Flow] =
     val placement = FlowSemanticChecker(flowSource)
     rawFlows.flatMap { rawFlow =>
       try
         val source = flowSource(rawFlow.name)
         val scope = modules.scope(source)
+        val before = diagnostics.size
         val lowered = names(source).flow(FlowParser.toFlowSource(rawFlow))
+        if diagnostics.size > before then broken += rawFlow.name
         val misplaced = placement.check(lowered)
         val seen = table.seenBy(scope.view)
         val (body, errors) = TypeChecker(seen, lowered.name, mayCallItself(rawFlow)).flow(lowered)
@@ -408,7 +449,8 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
           val bound = flow.inputs.map(_.name).toSet ++ label
           val enums = scope.spellings(NameKind.Type, domains, bound)
           val visible = visibleConstants(scope, flow.inputs, label)
-          val contract = FlowContracts.check(flow, rawFlow.clauses, table.structs, enums, label, visible)
+          val ports = flow.copy(inputs = flow.inputs.map(concretePort), output = concretePort(flow.output))
+          val contract = FlowContracts.check(ports, rawFlow.clauses, concreteStructs, enums, label, visible)
           Some(flow.copy(contract = contract))
       catch
         case error: FlowTypeError =>
@@ -511,4 +553,7 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     s"${format.token.toUpperCase} derive"
 
 private[parser] object ProgramBuilder:
+  /** Letters and digits of a name joined with underscores, as in generated code. */
+  private def joined(name: String): String = name.split("[^A-Za-z0-9_]+").mkString("_")
+
   def build(raw: RawProgramDef): Result[ProgramDef] = ProgramBuilder(raw).build()

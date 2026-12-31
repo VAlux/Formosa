@@ -64,8 +64,12 @@ object Flow:
   /** Named field in a Formosa struct declaration. */
   final case class FieldDef(name: String, tpe: FormosaType)
 
-  /** Source-level struct declaration shared by generated flow and runtime Go files. */
-  final case class StructDef(name: String, fields: List[FieldDef])
+  /** Source-level struct declaration shared by generated flow and runtime Go files.
+    *
+    * @param params
+    *   type parameters, which only a declaration as written has
+    */
+  final case class StructDef(name: String, fields: List[FieldDef], params: List[String] = Nil)
 
   private def renderLiteral(literal: FlowLiteral): String = literal match
     case FlowLiteral.Int32(value)   => value.toString

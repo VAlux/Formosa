@@ -55,7 +55,7 @@ private[parser] object TestParser:
     if exprText.isEmpty then sys.error(s"$ownerName test '$testName' has an empty expect statement")
 
     // The brackets of a literal such as `list<int>[1]` aren't comparisons.
-    val code = "\\blist<[\\w.<>\\[\\]: ]*>(?=\\[)".r
+    val code = "\\blist<[\\w.<>\\[\\]:, ]*?>(?=\\[)".r
       .replaceAllIn(ParserKit.maskStrings(exprText).getOrElse(exprText), m => "_" * m.matched.length)
     val comparison = if ExpectSplitter.isLogical(code) then None else ExpectSplitter.split(exprText, code)
     val assertion = comparison match

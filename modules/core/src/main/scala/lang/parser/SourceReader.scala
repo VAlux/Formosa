@@ -106,7 +106,7 @@ private[parser] final class SourceReader(src: String, path: String):
     case failure: Parsed.Failure  => sys.error(s"Invalid $label. ${failure.trace().longAggregateMsg}")
 
   private def portsOnly[$: P] = P(portList ~ End)
-  private def structName[$: P] = P(ident ~ End)
+  private def structName[$: P] = P(ident ~ typeParams.?.map(_.getOrElse(Nil)) ~ End)
   private def field[$: P] = P(ident ~ ws.rep ~ ":" ~ ws.rep ~ typeName ~ End).map(FieldDef(_, _))
   private def constant[$: P]: P[(String, FlowLiteral)] =
     P(ident ~ ws.rep ~ "=" ~ ws.rep ~ (boolLiteral | numberLiteral | stringLiteral.map(FlowLiteral.Str(_))) ~ End)
@@ -147,10 +147,11 @@ private[parser] final class SourceReader(src: String, path: String):
         if variants.isEmpty then sys.error(s"Enum '$name' requires at least one variant")
         enums += FormosaType.Finite(name, variants.toVector)
       case "struct" =>
-        val name = checked(parse(rest, structName(using _)), "struct name")
+        val (name, params) = checked(parse(rest, structName(using _)), "struct name")
+        checkParams(params)
         if FormosaType.builtinNames(name) then sys.error(s"Struct '$name' conflicts with a builtin type")
         sources = sources.copy(structs = sources.structs.updated(name, source(start)))
-        readStruct(name)
+        readStruct(name, params)
       case "block" | "effect" =>
         sys.error(s"Unsupported '$kind' declaration. Use a flow with an executable body and optional @effects.")
       case "asset" =>
@@ -194,13 +195,20 @@ private[parser] final class SourceReader(src: String, path: String):
       sys.error(s"Invalid enum identifier '$text'")
     text
 
-  private def readStruct(name: String): Unit =
+  private def checkParams(params: List[String]): Unit =
+    params.find(!_.head.isUpper).foreach { name =>
+      sys.error(s"Type parameter '$name' must start with a capital letter")
+    }
+    params.diff(params.distinct).headOption.foreach(name => sys.error(s"Type parameter '$name' appears more than once"))
+
+  private def readStruct(name: String, params: List[String]): Unit =
     val fields = ListBuffer.empty[FieldDef]
     while inBody do
       val line = indented(cursor, 2).stripTrailing
       line match
         case "" => ()
         case l if l.startsWith("//") => ()
+        case derivePattern(format, _, _) if params.nonEmpty => sys.error(s"A generic struct can't derive $format")
         case derivePattern(format, encoder, decoder) if fields.isEmpty =>
           val derive = RawDeriveDef(name, format, encoder, Option(decoder))
           derives += derive
@@ -209,7 +217,7 @@ private[parser] final class SourceReader(src: String, path: String):
         case _ => fields += checked(parse(line, field(using _)), "struct field")
       cursor += 1
     if fields.isEmpty then sys.error(s"Expected fields for struct '$name'")
-    structs += StructDef(name, fields.toList)
+    structs += StructDef(name, fields.toList, params)
 
   /** Reads the literal body of an inline template. Its problems are reported later, once all structs are known. */
   private def readTemplate(name: String, inputs: List[Port]): Unit =

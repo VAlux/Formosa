@@ -2,8 +2,6 @@ package lang.model
 
 import lang.model.flow.Flow.StructDef
 
-import scala.annotation.tailrec
-
 /** Semantic type understood by the parser, flow IR, linker, and code generators.
   *
   * Arrays are fixed-size and homogeneous. They render as `[element: size]` in source and lower to Go fixed arrays.
@@ -23,6 +21,13 @@ enum FormosaType(name: String) derives CanEqual:
   case Html extends FormosaType("html")
   case Finite(id: String, variants: Vector[String]) extends FormosaType(id)
   case Named(name: String) extends FormosaType(name)
+
+  /** Generic struct with its types, such as `Pair<int, string>`. After type checking it becomes a [[Named]] struct. */
+  case Applied(name: String, args: List[FormosaType])
+      extends FormosaType(args.map(_.render).mkString(s"$name<", ", ", ">"))
+
+  /** Type parameter inside a generic declaration. It never reaches later stages. */
+  case Param(name: String) extends FormosaType(name)
   case Array(elementType: FormosaType, size: Int) extends FormosaType(s"[${elementType.render}: $size]")
   case ListOf(elementType: FormosaType) extends FormosaType(s"list<${elementType.render}>")
 
@@ -38,13 +43,31 @@ object FormosaType:
   val builtinNames: Set[String] = (scalarTypes + Bytes + Html).map(_.render)
 
   /** Returns true when a type tree only references builtin scalars or named types known in the current program. */
-  @tailrec
   def isKnownType(tpe: FormosaType, knownNamedTypes: Set[String]): Boolean = tpe match
     case Bytes | Html | _: Finite => true
+    case _: Param                 => true
+    case Applied(name, args) =>
+      knownNamedTypes.contains(name) && args.forall(arg => arg == Unit || isKnownType(arg, knownNamedTypes))
     case Named(name)              => knownNamedTypes.contains(name)
     case Array(elementType, size) => size >= 0 && isKnownType(elementType, knownNamedTypes)
     case ListOf(elementType)      => elementType != Unit && isKnownType(elementType, knownNamedTypes)
     case scalar                   => scalarTypes.contains(scalar)
+
+  /** The type with other types in place of its parameters. */
+  def substitute(tpe: FormosaType, types: Map[String, FormosaType]): FormosaType = tpe match
+    case Param(name)          => types.getOrElse(name, tpe)
+    case Array(element, size) => Array(substitute(element, types), size)
+    case ListOf(element)      => ListOf(substitute(element, types))
+    case Applied(name, args)  => Applied(name, args.map(substitute(_, types)))
+    case other                => other
+
+  /** Names of the type parameters in a type. */
+  def params(tpe: FormosaType): Set[String] = tpe match
+    case Param(name)       => Set(name)
+    case Array(element, _) => params(element)
+    case ListOf(element)   => params(element)
+    case Applied(_, args)  => args.flatMap(params).toSet
+    case _                 => Set.empty
 
   /** Returns true when the type tree or any reachable named struct field uses the builtin `bytes` type. */
   def containsBytes(

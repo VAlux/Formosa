@@ -18,5 +18,11 @@ final case class ProgramDef(
     orderedFlows: List[OrderedFlow] = Nil,
     sources: ProgramSources = ProgramSources.empty,
     enums: List[FormosaType.Finite] = Nil,
-    constants: List[ConstantDef] = Nil
+    constants: List[ConstantDef] = Nil,
+    source: SourceDefs = SourceDefs()
 )
+
+/** Checked declarations as they were written. A generic flow or struct appears once here, while [[ProgramDef]] has a
+  * concrete copy for each set of types in use.
+  */
+final case class SourceDefs(flows: List[Flow] = Nil, structs: List[StructDef] = Nil)

@@ -13,6 +13,7 @@ object TypeDependencies:
     case FormosaType.Finite(id, _)     => Set(id)
     case FormosaType.Array(element, _) => names(element)
     case FormosaType.ListOf(element)   => names(element)
+    case FormosaType.Applied(name, args) => args.flatMap(names).toSet + name
     case _                             => Set.empty
 
   /** Visit nested expression regions, match arms, setup statements and both sides of assertions. */
