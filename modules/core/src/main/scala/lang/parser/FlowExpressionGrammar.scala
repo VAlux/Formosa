@@ -274,7 +274,7 @@ private[parser] final class FlowExpressionGrammar(lines: SourceLines):
 
   /** Accepts named (`name=expr`) or positional argument forms; named labels are currently discarded. */
   private def callArg[$: P]: P[RawFlowExpr] =
-    P((ident ~ ws.rep ~ "=" ~ !"=" ~ ws.rep ~ flowExpr).map(_._2) | flowExpr)
+    P((ident ~ ws.rep ~ "=" ~ !CharIn("=>") ~ ws.rep ~ (lambdaExpr | flowExpr)).map(_._2) | flowExpr)
 
   /** Parses a comma-separated list of flow expressions inside parens: `(a, 1, add(b, 2))` or `()`. */
   private def exprList[$: P]: P[List[RawFlowExpr]] =

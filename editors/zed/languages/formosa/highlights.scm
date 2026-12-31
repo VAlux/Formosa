@@ -23,6 +23,7 @@
 (case_clause (identifier) @constant)
 (struct_declaration (identifier) @type)
 (named_type (identifier) @type)
+(type_parameters (identifier) @type)
 (module_statement name: (identifier) @type)
 (primitive_type) @type
 (list_type ["list<" ">"] @type)

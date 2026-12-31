@@ -145,9 +145,46 @@ flow countdown(from: int) -> steps: list<int>
   second key first: `entries.sortBy(e => e.name).sortBy(e => -e.score)`. Negate a number for the highest first. The smallest
   `int` has no positive counterpart, so `-x` leaves it first.
 - An index out of range stops the program. `take` and `drop` accept any count.
-- Functions such as `x => x + 1` hold one inline expression and work only as arguments of `map`, `filter`, `fold` and `sortBy`. Call a
-  helper flow for longer logic, and use `for` for actions without a result.
-- `==` between lists works in tests only. Lists can't be `Main` inputs, and flows that use them can't be proven.
+- Functions such as `x => x + 1` hold one inline expression and work only as arguments. Call a helper flow for longer logic, and
+  use `for` for actions without a result.
+- `==` compares lists item by item. Lists can't be `Main` inputs, and flows that use them can't be proven.
+
+## Generic flows and structs
+
+Write a helper once for every type. Type parameters start with a capital letter.
+
+```fz
+struct Pair<A, B>
+  first: A
+  second: B
+
+flow firstOr<T>(items: list<T>, fallback: T) -> item: T
+  item = if items.length > 0 then items[0] else fallback
+
+flow largest<T>(items: list<T>, start: T) -> top: T
+  top = items.fold(start, (best, x) => if x > best then x else best)
+
+flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
+  total = items.filter(x => wanted(x)).length
+
+flow Main(limit: int) -> big: int
+  big = count([3, 8, 12], x => x > limit)
+
+  test finds the types
+    expect firstOr([], "none") == "none"
+    expect largest([1.5, 0.5], 0) == 1.5
+    p: Pair<int, string> = {first: 1, second: "a"}
+    expect firstOr([p], p) == p
+    expect Main(5) == 2
+```
+
+- Call a generic flow like any other. There is no `firstOr<int>(...)`. If nothing shows the type, write it on the binding, as in
+  `x: list<int> = firstOr([], [])`, or on the value, as in `list<int>[]`.
+- Use any operator on a `T`. A call with a type that lacks the operator is an error at that call. There are no constraints to declare.
+- A `T` has no fields, items or `match`. Take a function as an input for these, such as `name: (T) -> string`.
+- Pass `x => ...` or the name of a flow. Only a flow input can be a function, so it can't be stored, returned or put in a struct.
+- A function that prints gives its effect to the flow that passes it.
+- Generic flows and flows with function inputs can't have contracts or call themselves. A generic struct can't derive `json`.
 
 ## Constants
 
@@ -197,8 +234,8 @@ flow twice(n: int) -> answer: int
 - Operators bind from tightest to loosest as unary `-`, then `* / %`, then `+ -`, then one comparison
   (`== != < <= > >=`), then `not`, `and`, `or`. Comparisons cannot be chained. Both sides must have the same type.
   A number literal takes the type of the other side. Convert other values with `intToLong` or `longToInt`.
-  Integers wrap. Dividing or taking a remainder by zero gives zero. `==` and `!=` also work on `bool`, `string` and
-  enums, as in `phase == Phase.Focus`. `<`, `<=`, `>` and `>=` also order strings by code point, so `"Z" < "a"`. `+` also joins
+  Integers wrap. Dividing or taking a remainder by zero gives zero. `==` and `!=` work on every type
+  that holds no `bytes`, also structs and lists. `<`, `<=`, `>` and `>=` also order strings by code point, so `"Z" < "a"`. `+` also joins
   strings.
 - Put values into text with `f"{won} won of {played}"`. Braces accept any inline expression that gives a number, `bool` or
   `string`, such as `f"{padLeft(name, 8)}: {score + 1}"`. Convert an enum with `match` first. Write `{{` and `}}` for braces.

@@ -241,7 +241,7 @@ object Main:
               DiagnosticReport.one(
                 Diagnostic(
                   DiagnosticDomain.internal,
-                  "No MAIN flow found. Available flows: " + program.flows.map(_.name).mkString(", ")
+                  "No MAIN flow found. Available flows: " + program.source.flows.map(_.name).mkString(", ")
                 )
               )
             )
@@ -288,8 +288,9 @@ object Main:
         program.flows.foreach(flow => Logger.info("parse", flow.show()))
       program.source.flows.filter(_.isTemplate).foreach { flow =>
         val name = if flow.params.isEmpty then flow.name else flow.params.mkString(s"${flow.name}<", ", ", ">")
+        val inputs = flow.inputs.map(p => s"${p.name}: ${p.tpe}").mkString(", ")
         val needs = program.source.needs.get(flow.name).fold("")(n => s"\n  needs=${Need.render(n)}")
-        Logger.info("parse", s"Generic flow: $name$needs")
+        Logger.info("parse", s"Copied for each use: $name($inputs) -> ${flow.output.name}: ${flow.output.tpe}$needs")
       }
       if program.flows.nonEmpty then
         program.orderedFlows.foreach(flow => Logger.debug("parse-anf", flow.show()))

@@ -417,6 +417,7 @@ class GenericSuite extends munit.FunSuite:
     assertEquals(copiesOf("apply<", "  a: list<int> = apply(1, x => [x])"), List("apply<int, list<int>>#1"))
     assertEquals(copiesOf("apply<", "  a = apply(1, same)"), List("apply<int, int>#1"))
     assertEquals(copiesOf("reduce<", "  a = reduce(names, 0, (sum, x) => sum + 1)"), List("reduce<string, int>#1"))
+    assertEquals(copiesOf("count<", "  a = count(xs, wanted = x => x > 1)"), List("count<int>#1"))
     assertEquals(copiesOf("twice", "  a = twice(1, x => x + 1)"), List("twice#1"))
 
   test("equal functions share a copy"):

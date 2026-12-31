@@ -130,6 +130,9 @@ body	newGame	60900e0a27b8acca
 body	nextSeed	f29d71fa80f0ae6e
 body	noise	0d7a918ecd950dd1
 body	noiseStaysInside	6c6a1fbcc59c0abf
+body	numbered<Entry>#1	efe67fc0e849f0cd
+body	numbered<int>#1	97d362cdc3c67b1c
+body	numbered<string>#1	67c5314c90a99951
 body	occupied	ad00d154ed003102
 body	opponent	f32ce0a5bf9e8a9a
 body	padLeft	c6bb7d03caf7c9b2
@@ -173,7 +176,7 @@ body	returned	382e614f5df850d4
 body	rivalMove	a06e51b0bfaeb294
 body	routeId	415faaa6d131a677
 body	routeId	5dad0acbd99ebc21
-body	rows	bedc3b60a4b542f2
+body	rows	d54ecdcf9764b099
 body	runFullScreen	cba3da3d31ad9cd5
 body	runFullScreen	ea056e42cd67e14d
 body	runTimer	0642f492ad065182
@@ -342,6 +345,7 @@ raw	newGame	0a6f72442ef068df
 raw	nextSeed	0b0f6ff59dac06b1
 raw	noise	7cc581646233841d
 raw	noiseStaysInside	8c609cc386a2e524
+raw	numbered	0bf6e68fe3129670
 raw	occupied	bf68b14fa28d94d4
 raw	opponent	8bdd881c2bb30166
 raw	padLeft	f86c3372c8fbdd73
@@ -385,7 +389,7 @@ raw	returned	41e0edb170a343a7
 raw	rivalMove	02e4268b18517627
 raw	routeId	66406d2fec4cddbe
 raw	routeId	8b44310e7f96ac95
-raw	rows	4012c7b33391e81c
+raw	rows	72f78df58837299f
 raw	runFullScreen	110e384cfb06ab7a
 raw	runFullScreen	97986367dac13a90
 raw	runTimer	1d9f0149c3711a03

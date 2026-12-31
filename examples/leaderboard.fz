@@ -16,6 +16,16 @@ struct Board
   @derives json as boardToJson, boardFromJson
   entries: list<Entry>
 
+// Numbers the lines from one.
+flow numbered<T>(items: list<T>, show: (T) -> string) -> lines: list<string>
+  var lines = []
+  for item in items:
+    lines := lines + [f"{padLeft(f"{lines.length + 1}", 2)}. {show(item)}"]
+
+  test works for any item
+    expect numbered(["Ada", "Alan"], name => name) == [" 1. Ada", " 2. Alan"]
+    expect numbered([90], score => f"{score}") == [" 1. 90"]
+
 // Sorting keeps the order of equal scores, so an entry goes below earlier ones.
 flow record(board: Board, entry: Entry) -> updated: Board
   updated = {entries: (board.entries + [entry]).sortBy(e => -e.score).take(Places)}
@@ -36,10 +46,7 @@ flow record(board: Board, entry: Entry) -> updated: Board
     expect record(board, {name: "Late", score: 1}) == board
 
 flow rows(board: Board) -> lines: list<string>
-  var lines = []
-  for entry in board.entries:
-    place = padLeft(f"{lines.length + 1}", 2)
-    lines := lines + [f"{place}. {padRight(entry.name, 16)}{padLeft(f"{entry.score}", 8)}"]
+  lines = numbered(board.entries, e => padRight(e.name, 16) + padLeft(f"{e.score}", 8))
 
   test numbers the places
     board = {entries: list<Entry>[{name: "Ada", score: 120}, {name: "Grace", score: 90}]}

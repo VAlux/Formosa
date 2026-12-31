@@ -396,6 +396,7 @@ Use UTF-8 `.fz` files. Start declarations in the first column and indent each le
 | Group related fields | `struct` with typed fields | [Focus timer state](examples/focus-timer/timer.fz) |
 | Repeat work | `var`, `while` and `:=` | [Focus timer loop](examples/focus-timer/main.fz) |
 | Count through numbers | `for x in 0..10:` | [Console pong court](examples/console-pong/view.fz) |
+| Write a helper for every type | `flow firstOr<T>(items: list<T>, fallback: T) -> item: T` | [Leaderboard](examples/leaderboard.fz) |
 | Keep any number of values | `list<int>` with `map`, `filter`, `fold`, `sortBy` and `for x in xs:` | [Leaderboard](examples/leaderboard.fz) |
 | Read input or print text | Import terminal functions | [Focus timer](examples/focus-timer/main.fz) |
 | Describe a side effect | `flow` with inferred or declared `@effects` | [Console snake](examples/console-snake.fz) |
@@ -433,6 +434,16 @@ flow title(name: string, timer: timers.Timer) -> s: string
 Write `private flow` for a helper that only its own file can use. Files without `@module` share one namespace, so each name can exist only once.
 
 **Text.** Join strings with `+`, or write `f"{won} won of {played}"` to put values into text. Braces accept any expression that gives a number, `bool` or `string`. Write `{{` and `}}` for literal braces. Strings without the `f` stay as written.
+
+**Generic flows and structs.** Give a flow or struct type parameters to use it with many types. A flow can also take a function.
+
+```fz
+flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
+  total = items.filter(x => wanted(x)).length
+```
+
+`count(scores, x => x > 10)` works for any list. Formosa finds the types itself, and reports a call whose type lacks an operator
+that the flow uses.
 
 **Struct updates.** Write `{timer with paused: true}` to copy a struct and replace the named fields. The original value stays the same.
 

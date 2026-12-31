@@ -4,14 +4,14 @@ Formosa should let people and AI agents change a program and see which of its gu
 is how much work it takes to make the **thirtieth change** to a program and show that nothing else broke.
 
 A team can already write a policy, prove it, see what a change affects and ship it inside a Go service. The next milestones
-make Formosa practical for whole programs. Generic types come first, because much of the library needs them.
+make Formosa practical for whole programs. Enums with values come first, because much of the library needs them.
 
 ## Milestones
 
 | # | Milestone | Result | Needs | Size | Status |
 | --- | --- | --- | --- | --- | --- |
-| 2 | [Generic flows and structs](docs/roadmap/02-generics.md) | One `firstOr` or `Pair` for every type | | L | Not started, next |
-| 3 | [Enums with values](docs/roadmap/03-enum-values.md) | `Option` and `Result`, written in Formosa | 2 | L | Not started |
+| 2 | [Generic flows and structs](docs/roadmap/02-generics.md) | One `firstOr` or `Pair` for every type | | L | **Done** 2026-12-31, unreleased |
+| 3 | [Enums with values](docs/roadmap/03-enum-values.md) | `Option` and `Result`, written in Formosa | 2 | L | Not started, next |
 | 4 | Generic blocks | One implementation of a function such as sorting | | M | **Dropped** 2026-12-30. Flows replaced blocks, and sorting is built in as `sortBy` |
 | 5 | [Module names](docs/roadmap/05-module-names.md) | `strings.length` can't clash with your own `length` | | M | **Done** 2026-12-30, unreleased |
 | 6 | [Core library](docs/roadmap/06-core-library.md) | Numbers, text, lists and maps without copied helpers | Stage 2 needs 2 and 3 | L | In progress. Stage 1 is partly done |
@@ -25,7 +25,7 @@ Milestone 1 is under [Completed](#completed).
 
 ### Recommended order
 
-1. **Milestones 2 and 3.** They turn the type system from built-in cases into something the library can use.
+1. **Milestone 3.** With milestone 2, it turns the type system from built-in cases into something the library can use.
 2. **Milestone 6, then 7 and 8.** The two toolkits don't depend on each other.
 
 Milestones 9 and 10 run alongside. Start the study before the library grows, so that it can show what the library changes.
@@ -68,6 +68,7 @@ These fit between milestones. [Batteries included](docs/plans/batteries-included
 | Explain the impact of a change | An offline preview of what an edit affects | [README](README.md#preview-the-impact-of-an-edit) |
 | Export a policy | A Go package that a service can import, with replaceable code | [Export walkthrough](examples/flight-control-system/verification.md#export-swap-and-restore) |
 | 1. [Complete type checker](docs/roadmap/01-type-checker.md) | Every type mistake reported at its line, bindings with a written type, and declarations in any order. Done 2026-12-28, unreleased | [Typing rules](CAPABILITIES.md#types) |
+| 2. [Generic flows and structs](docs/roadmap/02-generics.md) | One definition for many types, with types found at the call, and functions as flow inputs. Done 2026-12-31, unreleased | [Type parameters](CAPABILITIES.md#type-parameters-and-functions-as-inputs) |
 | 5. [Module names](docs/roadmap/05-module-names.md) | `strings.length` can't clash with your own `length`, and files can hide helpers. Done 2026-12-30, unreleased | [Module rules](CAPABILITIES.md#modules) |
 
 Work outside the milestones added operators, text interpolation, constants, struct updates, `for` loops, lists, typed HTML

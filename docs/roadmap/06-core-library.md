@@ -23,7 +23,7 @@ page covers the order and the choices that affect it.
 
 - **Write flows where possible.** Decimal functions, bit operations and column widths need pure builtins. So do text functions
   that would be slow as a flow over `characters(text)`.
-- `split` and `join` need only `list<string>`, so they can ship now. `shuffle` starts with `list<int>` and becomes generic later.
+- `split` and `join` need only `list<string>`, so they can ship now. `shuffle` can be generic from the start.
 - **Wait for `Option` with functions that can fail**, such as `parseInt` and `find`. Shipping them with an `ok` field first would mean
   changing them soon after.
 - Document how each function counts text. `length` counts Unicode code points. `displayWidth` counts terminal columns.

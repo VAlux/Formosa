@@ -3,8 +3,9 @@ package lang.impact
 import lang.*
 import lang.backend.LanguageBackend
 import lang.model.{AssetReferences, FormosaType, GeneratedCallableDef}
-import lang.model.flow.{FlowExpr, FlowLiteral, OrderedFlow}
+import lang.model.flow.{Flow, FlowExpr, FlowLiteral, OrderedFlow}
 import lang.parser.{Parser, RawProgramDef}
+import lang.types.FunctionCall
 import lang.verification.{ConfiguredVerifier, Contract}
 import java.nio.file.Path
 import versioning.Fingerprint.hash
@@ -13,7 +14,7 @@ final case class ProgramDependencies(snapshot: ProgramSnapshot, program: Result[
 
 object ProgramDependencies:
   private def call(name: String) = "call:" + name
-  private def typ(name: String) = "type:" + name
+  private def typ(name: String) = "type:" + Flow.declaredName(name)
   private def const(name: String) = "const:" + name
   private def testId(owner: String, name: String) = s"test:$owner / $name"
   private def types(ports: List[Port]) = ports.flatMap(p => TypeDependencies.names(p.tpe)).map(typ)
@@ -61,6 +62,7 @@ object ProgramDependencies:
       ProgramDependencies(ProgramSnapshot(entry, backend.id.value, nodes.sortBy(_.id), rawHashes), program)
     }
 
+  /** Builds the graph from the declarations as written, so a generic flow or struct is one node. */
   private final class GraphBuilder(
       p: ProgramDef,
       backend: LanguageBackend,
@@ -73,7 +75,8 @@ object ProgramDependencies:
         p.orderedFlows
           .filter(f => f.name.equalsIgnoreCase("Main") || t.flows.contains(f.name))
           .flatMap(f => OrderedFlow.getCalleeNames(f) + f.name)
-    }.toSet
+    }.map(Flow.declaredName).toSet
+    private val structs = p.source.structs
     private val all = List.newBuilder[Declaration]
 
     private def add(d: Declaration): Unit =
@@ -90,7 +93,7 @@ object ProgramDependencies:
             edges(
               "owner" -> List(call(owner)),
               "calls" -> Parser.collectTestCallees(test).map(call),
-              "types" -> TypeDependencies.literals(test, p.structs).map(typ)
+              "types" -> TypeDependencies.literals(test, structs).map(typ)
             )
           )
         )
@@ -111,7 +114,7 @@ object ProgramDependencies:
           )
         )
       }
-      p.structs.foreach { s =>
+      structs.foreach { s =>
         add(
           Declaration(
             typ(s.name),
@@ -124,9 +127,10 @@ object ProgramDependencies:
       }
 
     private def flows(): Unit =
-      p.flows.foreach { f =>
-        val calls = f.statements.flatMap(Parser.collectStmtCallees)
-        val bodyTypes = TypeDependencies.literals(f.statements, p.structs).map(typ)
+      p.source.flows.foreach { f =>
+        // A call to a function input depends on nothing. The caller already depends on the function that it passes.
+        val calls = f.statements.flatMap(Parser.collectStmtCallees).filter(FunctionCall.unapply(_).isEmpty)
+        val bodyTypes = TypeDependencies.literals(f.statements, structs).map(typ)
         val contractTypes = f.contract.clauses.flatMap { c =>
           val ids = Set.newBuilder[String]
           TypeDependencies.visit(c.predicate) { case t: FormosaType => ids ++= TypeDependencies.names(t) }

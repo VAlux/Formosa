@@ -1,0 +1,90 @@
+==================
+Type parameters, type arguments and function types
+==================
+
+struct Pair<A, B>
+  first: A
+  second: lists.Box<list<B>>
+
+flow count<T>(items: list<T>, wanted: (T, int) -> bool) -> total: Pair<T, int>
+  x: Pair<int, string> = apply(items, x => x < 1, f=(a, b) => a > b)
+  total = a < b
+
+---
+
+(source_file
+  (struct_declaration
+    (identifier)
+    (type_parameters
+      (identifier)
+      (identifier))
+    (field
+      (identifier)
+      (named_type
+        (identifier)))
+    (field
+      (identifier)
+      (named_type
+        (identifier)
+        (identifier)
+        (type_arguments
+          (list_type
+            (named_type
+              (identifier)))))))
+  (flow_declaration
+    (signature
+      (identifier)
+      (type_parameters
+        (identifier))
+      (parameters
+        (parameter
+          (identifier)
+          (list_type
+            (named_type
+              (identifier))))
+        (parameter
+          (identifier)
+          (function_type
+            (named_type
+              (identifier))
+            (primitive_type)
+            (primitive_type))))
+      (identifier)
+      (named_type
+        (identifier)
+        (type_arguments
+          (named_type
+            (identifier))
+          (primitive_type))))
+    (assignment
+      (identifier)
+      (named_type
+        (identifier)
+        (type_arguments
+          (primitive_type)
+          (primitive_type)))
+      (call
+        (identifier)
+        (arguments
+          (identifier)
+          (lambda
+            (lambda_parameter
+              (identifier))
+            (binary
+              (identifier)
+              (number)))
+          (named_argument
+            (identifier)
+            (lambda
+              (lambda_parameter
+                (identifier))
+              (lambda_parameter
+                (identifier))
+              (binary
+                (identifier)
+                (identifier)))))))
+    (assignment
+      (identifier)
+      (binary
+        (identifier)
+        (identifier)))))

@@ -250,8 +250,6 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
       add(s"Type parameter '$name' has the same name as another declaration", source)
     }
 
-  private def isCopy(name: String): Boolean = name.exists(c => c == '<' || c == '#')
-
   /** Go names join the parts of `Pair<int, string>` with underscores, so another declaration can have the same one. */
   private def validateGeneratedNames(allStructs: List[StructDef], flows: List[Flow]): Unit =
     validateGeneratedNames(allStructs.map(_.name) ++ raw.enums.map(_.id), structSource)
@@ -259,10 +257,10 @@ private[parser] final class ProgramBuilder(raw: RawProgramDef):
     validateGeneratedNames(others ++ flows.map(_.name), name => sources.callable(name))
 
   private def validateGeneratedNames(names: List[String], declared: String => Option[SourceRef]): Unit =
-    names.distinct.groupBy(ProgramBuilder.joined).values.filter(same => same.size > 1 && same.exists(isCopy)).foreach {
+    names.distinct.groupBy(ProgramBuilder.joined).values.filter(same => same.size > 1 && same.exists(Flow.isCopy)).foreach {
       same =>
-        val List(first, second) = same.sortBy(!isCopy(_)).take(2): @unchecked
-        val source = List(second, first).map(_.takeWhile(c => c != '<' && c != '#')).flatMap(declared(_)).headOption
+        val List(first, second) = same.sortBy(!Flow.isCopy(_)).take(2): @unchecked
+        val source = List(second, first).map(Flow.declaredName).flatMap(declared(_)).headOption
         add(s"'$first' and '$second' have the same name in generated code", source)
     }
 

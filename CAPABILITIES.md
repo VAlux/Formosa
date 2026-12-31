@@ -57,6 +57,7 @@ The source language currently supports these major concepts:
 - `const` declarations for number, string and Boolean literals, usable in flows, contracts and tests
 - closed `enum` types with named variants, exhaustive matching and finite membership
 - `Struct` declarations for named product types
+- type parameters on flows and structs, and functions as flow inputs
 - `static asset` declarations with literal bodies that become part of the binary
 - `asset` declarations: inline HTML templates with typed inputs, which return `html`
 - `Builtin` declarations for capabilities implemented by backend runtime functions
@@ -111,7 +112,7 @@ literals or `[...]`. The others are checked against it. If all are number litera
 | `x: T = e`, `var x: T = e` | `e` is checked against `T`. Works in flows, tests, `do:` and `loop` bindings |
 | `var x = e`, `x := e` | Updates are checked against the first value. A literal in a `var` that is the output takes the output type |
 | Output | Every flow with an output assigns it |
-| `expect a == b` | Operand rules apply. Tests also compare structs, arrays, lists and `bytes` |
+| `expect a == b` | Operand rules apply. Tests also compare `bytes` |
 
 Flows can call flows, and structs can use structs, that are declared later. Cycles are errors, except for direct recursion with
 `@decreases`. Effects are inferred in call order.
@@ -191,7 +192,8 @@ Every enum match lists each variant exactly once, without `default`. Scalar matc
 Flow operators bind in the order unary `-`, `* / %`, `+ -`, one comparison, `not`, `and`, `or`. Operands share one type.
 A number literal takes the type of the other side or its destination. Integers wrap, and
 dividing or taking a remainder by zero gives zero for every numeric type. `+` also joins strings. `%` needs integers.
-Ordering needs numbers or strings, which compare by Unicode code point. Equality also accepts `bool`, `string` and enums.
+Ordering needs numbers or strings, which compare by Unicode code point. Equality accepts every type that holds no `bytes`.
+Structs, arrays and lists are equal if everything in them is.
 `FlowNormalizer` folds constant arithmetic with the same rules. The verifier maps operators to contract terms and reports `/`, `%` and strings as unsupported.
 
 `f"{won} won"` is an interpolated string in flows and flow tests. Braces hold any inline expression of type `int`,
@@ -200,6 +202,40 @@ escapes match plain strings. Decimals print without an exponent, with the fewest
 `2.0` gives `2`. There are no width or precision options. The parser produces `FlowExpr.Format`, `TypeChecker` checks and
 records the part types, and `FlowNormalizer` lowers it to `+` with `OrderedAtom.Text` around numbers and Booleans. Scanners that
 run before the expression grammar must use `ParserKit.maskStrings`, because braces can contain quotes. Plain strings keep literal braces.
+
+### Type parameters and functions as inputs
+
+```fz
+struct Pair<A, B>
+  first: A
+  second: B
+
+flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
+  total = items.filter(x => wanted(x)).length
+```
+
+- **Parameters** start with a capital letter and can't share a name with a visible type or constant. A type argument is any type
+  except `unit`. Written types always have all their arguments, as in `Pair<int, string>`.
+- **Calls never list types.** `TypeChecker` takes them from arguments that show their type, then from the expected type, then from
+  literals, then from the results of functions. Numbers that share a parameter agree on the widest type. A parameter that stays
+  open is an error. A struct literal without a type works the same way.
+- **A `T` can only be moved around**, compared or calculated with. It has no fields, items or `match`. `TypeNeeds` works out from
+  the checked body which operators `T` needs, and each call checks its types. The error is at the call, also when the operator is
+  in another generic flow. There are no named constraints. A whole number that fits an `int` can be a `T`.
+- **A function type** such as `(T) -> bool` is allowed only for a flow input. `Main`, builtins and assets can't have one. Pass
+  `x => x > limit`, or the name of a flow, builtin or asset. The flow can only call the function or pass it on.
+- **Effects follow the function.** `@effects` covers the flow's own body, and the caller also has the effects of what it passes.
+- **Limits.** These flows can't have contracts or call themselves. A generic struct can't derive `json`, but an ordinary struct with
+  a `Pair<int, string>` field can.
+
+After checking, `Specializer` makes a concrete copy for each set of types, such as `count<int>`, and `ConcreteStructs` does the same
+for structs. A copy with functions contains their bodies, gets the values that they use as extra inputs, and has a number, as in
+`count<int>#1`. The build stops after 10,000 copies. Effects of copies, normalization, proofs and Go see only copies, so no
+`Param`, `Applied` or `Function` type reaches them. `ProgramDef.source` keeps the declarations as written, for `parse` and
+`impact`, where a generic flow is one entry. In Go the names are `count_int_f1` and `Pair_int_string`. If two names become equal,
+`parse` reports both.
+
+### Struct updates and statements
 
 `{value with field: x}` copies a struct and replaces the named fields. The value before `with` is evaluated once and doesn't
 change. `TypeChecker` checks field names and types and records the struct. `FlowNormalizer` lowers the update to a full
@@ -221,8 +257,7 @@ the body doesn't need the number. `TypeChecker` checks the bounds and records th
 fixed array, and the two don't convert. `TypeChecker` settles this and records the item type in `FlowExpr.ArrayLiteral`.
 Lists have `length`, indexing, `+`, `map`, `filter`, `fold`, `sortBy`, `take` and `drop`. `take` and `drop` limit their count
 to the list. `sortBy` orders items by the key that its function gives, smallest first. Items with equal keys keep their order.
-`for x in xs:` goes through a list or array, evaluated once. Arrays also have `length`. Flow `==` on lists isn't supported,
-but tests compare them. List functions use method syntax, so they add no names to the shared namespace.
+`for x in xs:` goes through a list or array, evaluated once. Arrays also have `length`. List functions use method syntax, so they add no names to the shared namespace.
 
 `x => value` and `(total, x) => value` are accepted only as arguments of list functions. Functions aren't values.
 `FlowNormalizer` lowers `map`, `filter`, `fold` and `for x in xs` to `OrderedStmt.Repeat`, so later stages see only loops, and

@@ -57,6 +57,58 @@ class ImpactCliSuite extends munit.FunSuite:
       "Z3 required"
     )
 
+  test("a generic flow is one entry that affects every caller"):
+    withCache { root =>
+      val file = Files.writeString(
+        root.resolve("main.fz"),
+        """struct Pair<A, B>
+          |  first: A
+          |  second: B
+          |
+          |flow isBig(n: int) -> out: bool
+          |  out = n > 10
+          |
+          |flow count<T>(items: list<T>, wanted: (T) -> bool) -> total: int
+          |  total = items.filter(x => wanted(x)).length
+          |
+          |flow swap<A, B>(p: Pair<A, B>) -> out: Pair<B, A>
+          |  out = {first: p.second, second: p.first}
+          |
+          |  test swaps
+          |    expect swap({first: 1, second: "a"}).first == "a"
+          |
+          |flow big(xs: list<int>) -> n: int
+          |  n = count(xs, isBig)
+          |
+          |flow words(xs: list<string>) -> n: int
+          |  n = count(xs, x => x == "a")
+          |
+          |flow unused<T>(x: T) -> out: T
+          |  out = x
+          |
+          |flow Main(n: int) -> out: int
+          |  out = big([n]) + words([]) + swap({first: "a", second: n}).first
+          |""".stripMargin
+      )
+      val target = root.resolve("baseline.json")
+      invoke(root, 0, "snapshot", file.toString, "--output", target.toString)
+      val entries = ujson.read(Files.readString(target))("declarations").arr
+      val ids = entries.map(_("id").str).toList
+      assertEquals(ids.filter(_.exists("<#(".contains(_))), Nil)
+      assertEquals(ids.count(_ == "call:count"), 1)
+      def reachable(name: String) = entries.find(_("id").str == s"call:$name").get("reachable").bool
+      assert(reachable("count") && reachable("swap") && !reachable("unused"))
+      val flags = List("--baseline", target.toString)
+      def affected(from: String, to: String): Set[String] =
+        edit(file, from, to)
+        val report = impact(root, file, flags = flags)
+        edit(file, to, from)
+        names(report, "changes") ++ names(report, "review")
+      assert(Set("big", "words", "Main").subsetOf(affected("wanted(x)).length", "wanted(x)).length + 1")))
+      assertEquals(affected("n > 10", "n > 11") -- Set("isBig"), Set("big", "Main"))
+      assert(Set("swap", "Main").subsetOf(affected("  first: A\n  second: B", "  second: B\n  first: A")))
+    }
+
   test("local and explicit snapshots are stable and failed writes preserve the baseline"):
     withCache { root =>
       val file = Files.writeString(

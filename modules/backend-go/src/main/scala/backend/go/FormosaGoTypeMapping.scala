@@ -1,6 +1,7 @@
 package backend.go
 
 import lang.model.FormosaType
+import lang.model.flow.Flow
 import lang.model.flow.Flow.{StructDef}
 import lang.model.flow.FlowLiteral
 import lang.model.flow.FlowLiteral.*
@@ -271,7 +272,7 @@ object FormosaGoTypeMapping:
   private def sanitizeToken(name: String): String =
     // A concrete copy such as `Pair<int, string>` becomes `Pair_int_string`, and `count<int>#1` becomes `count_int_f1`.
     val base =
-      if name.exists(c => c == '<' || c == '#') then name.replace("#", "_f").split("[^a-zA-Z0-9_]+").mkString("_") else name.replaceAll("[^a-zA-Z0-9_]", "_")
+      if Flow.isCopy(name) then name.replace("#", "_f").split("[^a-zA-Z0-9_]+").mkString("_") else name.replaceAll("[^a-zA-Z0-9_]", "_")
     val nonEmpty = if base.isEmpty then "formosa" else base
     if nonEmpty.headOption.exists(_.isDigit) then s"formosa_$nonEmpty" else nonEmpty
 

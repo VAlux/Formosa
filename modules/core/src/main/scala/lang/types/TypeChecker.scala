@@ -340,7 +340,7 @@ final class TypeChecker(
           case _                            => give(Kind.Failed)(ArrayLiteral(checked, None, source))
       case field: Field => fieldOf(field, scope)
       case call: Method => method(call, None, scope)
-      case _: Lambda    => 
+      case _: Lambda    =>
         failed("A function can only be given to a list function or to an input that takes one", value)
       case Index(target, index, source) =>
         val (base, tpe) = infer(target, scope)

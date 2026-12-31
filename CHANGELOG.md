@@ -21,6 +21,11 @@
 - **Breaking.** Static assets are part of the binary. Remove `@path`
 - **Breaking.** `html`, `trustedHtml` and `htmlText` are reserved names
 
+- Write a flow or struct once for many types, as in `flow firstOr<T>(items: list<T>, fallback: T) -> item: T` and
+  `struct Pair<A, B>`. Calls need no types, and a call whose type lacks an operator that the flow uses is an error at that line
+- Give a flow a function, as in `count(scores, x => x > limit)` or `count(scores, isEven)`. Its effects belong to the caller
+- Compare structs, arrays and lists with `==` and `!=` in flows
+
 - Sort a list with `entries.sortBy(e => -e.score)`. A key is a number or string, and items with equal keys keep their order
 - Order strings with `<`, `<=`, `>` and `>=`, by Unicode code point
 

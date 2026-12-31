@@ -16,7 +16,14 @@ flow largest<T>(items: list<T>, start: T) -> top: T
 
 **Outcome.** Library authors write a helper once. Callers use it like any other flow, without writing types at the call.
 
-**Status: not started.** This is the next milestone. Ordering for strings, part of step 1, was done on 2026-12-30.
+**Status: done on 2026-12-31**, not yet released. The rules now live in
+[current capabilities](../../CAPABILITIES.md#type-parameters-and-functions-as-inputs). This page keeps the original reasoning.
+Four things differ from it.
+
+- Calls between generic flows can't form any cycle, so a generic flow can't call itself. Recursion needs `@decreases`, which is a contract.
+- Flows with function inputs can't have contracts either, even without type parameters.
+- `Pair<int, string>` is its own case in `FormosaType` instead of arguments on `Named`.
+- `leaderboard.fz` uses a generic helper but got longer, because one use doesn't pay for a signature and a test.
 
 **Needs** nothing. It builds on the finished [type checker](01-type-checker.md). [Back to the roadmap](../../ROADMAP.md)
 

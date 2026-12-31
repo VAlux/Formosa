@@ -36,6 +36,12 @@ final case class Flow(
   def effectiveEffects: EffectSet = declaredEffects.getOrElse(inferredEffects)
 
 object Flow:
+  /** Name of the declaration that a concrete copy such as `Pair<int, string>` or `count<int>#1` comes from. */
+  def declaredName(copy: String): String = copy.takeWhile(c => c != '<' && c != '#')
+
+  /** Whether the name belongs to a concrete copy. */
+  def isCopy(name: String): Boolean = declaredName(name) != name
+
   /** Source-level call-site identity. Unlike the current wire IR, multiple calls to the same callee in one flow must be
     * distinguishable.
     */
