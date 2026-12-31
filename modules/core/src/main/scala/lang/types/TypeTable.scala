@@ -56,6 +56,14 @@ final class TypeTable(
     case ListOf(element)      => ListOf(resolve(element))
     case other                => other
 
+  /** Whether `==` accepts the type. A struct, array or list is compared by everything in it. */
+  def equatable(tpe: FormosaType): Boolean = tpe match
+    case Bytes | Unit      => false
+    case Array(element, _) => equatable(element)
+    case ListOf(element)   => equatable(element)
+    case Named(id)         => structs.get(id).forall(_.fields.forall(f => equatable(resolve(f.tpe))))
+    case _                 => true
+
   /** Name of the first type in `tpe` that has no declaration. */
   def undeclared(tpe: FormosaType): Option[String] = tpe match
     case Named(id)         => Option.unless(structs.contains(id) || enums.contains(id))(id)

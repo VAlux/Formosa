@@ -63,6 +63,43 @@ class TestRunnerSuite extends munit.FunSuite:
     )
     unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
 
+  test("compares structs, arrays and lists in flows"):
+    val file = writeTempProgram(
+      """struct Item
+        |  name: string
+        |  sizes: list<int>
+        |
+        |struct Box
+        |  corners: [Item: 2]
+        |  items: list<Item>
+        |
+        |flow item(name: string, last: int) -> out: Item
+        |  out = {name: name, sizes: [1, last]}
+        |
+        |flow box(last: int, extra: bool) -> out: Box
+        |  items = [item("c", last)] + (if extra then list<Item>[item("d", 0)] else [])
+        |  out = {corners: [item("a", 1), item("b", 2)], items: items}
+        |
+        |flow same(a: Box, b: Box) -> out: bool
+        |  out = a == b
+        |
+        |flow differs(a: Box, b: Box) -> out: bool
+        |  out = a != b
+        |
+        |flow empty(xs: list<Item>) -> out: bool
+        |  out = xs == [] and [] == xs
+        |
+        |  test compares every level
+        |    expect same(box(3, false), box(3, false))
+        |    expect not differs(box(3, true), box(3, true))
+        |    expect differs(box(3, false), box(4, false))
+        |    expect not same(box(3, false), box(3, true))
+        |    expect empty([])
+        |    expect not empty([item("a", 1)])
+        |""".stripMargin
+    )
+    unwrap(TestRunner.run(core)(unwrap(Parser.parseProgramDef(file))))
+
   test("joins and interpolates strings"):
     val file = writeTempProgram(
       """const Limit = 3

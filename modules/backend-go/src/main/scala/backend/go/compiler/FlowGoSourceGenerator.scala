@@ -213,7 +213,10 @@ object FlowGoSourceGenerator:
       case OrderedAtom.Literal(FlowLiteral.Int64(n)) => n != 0
       case _                                         => false
     op match
-      case _ if tpe.isInstanceOf[FormosaType.ListOf] =>
+      case FlowOperator.Eq => GoEquality.render(l, r, tpe, env.structMap)
+      case FlowOperator.Ne if FormosaType.containsList(tpe, env.structMap) =>
+        s"!${GoEquality.render(l, r, tpe, env.structMap)}"
+      case _ if !op.equality && tpe.isInstanceOf[FormosaType.ListOf] =>
         if env.indexOwner.isDefined then s"__formosa_join($l, $r...)" else s"append(append($goType{}, $l...), $r...)"
       case FlowOperator.Div | FlowOperator.Mod if !nonzero =>
         s"func(a, b $goType) $goType { if b == 0 { return 0 }; return a ${op.token} b }($l, $r)"

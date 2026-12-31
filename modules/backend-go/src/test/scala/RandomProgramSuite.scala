@@ -114,7 +114,9 @@ class RandomProgramSuite extends munit.FunSuite:
               case "bool" =>
                 val t = pick(numbers)
                 val (a, b) = two(t)
+                val value = pick(types)
                 List(
+                  () => s"(${next(value, typed = false)} ${pick(List("==", "!="))} ${next(value)})",
                   () => s"($a ${pick(List("<", "<=", "==", "!="))} $b)",
                   () => s"(${next("bool")} ${pick(List("and", "or"))} not ${next("bool")})",
                   () => s"(${next("Color", typed = false)} in {Red})"

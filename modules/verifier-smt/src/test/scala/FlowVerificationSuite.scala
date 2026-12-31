@@ -102,6 +102,17 @@ class FlowVerificationSuite extends munit.FunSuite:
     )
     assert(message.contains("operator '/'"), message)
 
+  test("reports a comparison of structs as unsupported in proofs"):
+    val message = failure(
+      """struct Point
+        |  x: int
+        |
+        |flow same(a: Point, b: Point) -> out: bool
+        |  @ensures result == true or result == false
+        |  out = a == b"""
+    )
+    assert(message.contains("Unsupported verification of 'same'"), message)
+
   test("signed overflow fails exactly at both integer maxima and is excluded by a precondition"):
     for (tpe, min, max) <- List(
         ("int", Int.MinValue.toString, Int.MaxValue.toString),

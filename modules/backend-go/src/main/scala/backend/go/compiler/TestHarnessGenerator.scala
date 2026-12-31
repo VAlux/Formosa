@@ -140,35 +140,9 @@ object TestHarnessGenerator:
       rhsSrc: String,
       tpe: FormosaType,
       structMap: Map[String, StructDef]
-  ): RenderedCondition = tpe match
-    case FormosaType.Bytes =>
-      RenderedCondition(s"bytes.Equal($lhsSrc, $rhsSrc)", Set("bytes"))
-    case FormosaType.Named(name) if structMap.contains(name) =>
-      val checks = structMap(name).fields.map(field =>
-        renderEquality(
-          s"$lhsSrc.${_root_.backend.go.FormosaGoTypeMapping.fieldName(field.name)}",
-          s"$rhsSrc.${_root_.backend.go.FormosaGoTypeMapping.fieldName(field.name)}",
-          field.tpe,
-          structMap
-        )
-      )
-      RenderedCondition.combine(checks, "&&")
-    case arrayType: FormosaType.Array =>
-      val checks = (0 until arrayType.size).toList.map { idx =>
-        renderEquality(s"$lhsSrc[$idx]", s"$rhsSrc[$idx]", arrayType.elementType, structMap)
-      }
-      RenderedCondition.combine(checks, "&&")
-    case list: FormosaType.ListOf =>
-      val goType = _root_.backend.go.FormosaGoTypeMapping.mapType(list)
-      val item = renderEquality("a[i]", "b[i]", list.elementType, structMap)
-      val items = s"for i := range a { if !(${item.condition}) { return false } }"
-      item.copy(condition =
-        s"func(a, b $goType) bool { if len(a) != len(b) { return false }; $items; return true }($lhsSrc, $rhsSrc)"
-      )
-    case FormosaType.Unit =>
-      sys.error("Cannot compare unit in tests")
-    case _ =>
-      RenderedCondition(s"(($lhsSrc) == ($rhsSrc))", Set.empty)
+  ): RenderedCondition =
+    val imports = if FormosaType.containsBytes(tpe, structMap) then Set("bytes") else Set.empty[String]
+    RenderedCondition(GoEquality.render(lhsSrc, rhsSrc, tpe, structMap), imports)
 
   private def renderComparison(
       lhsSrc: String,
@@ -282,10 +256,5 @@ object TestHarnessGenerator:
     RenderedTest(test.name, lines.toList, imports)
 
   private final case class RenderedCondition(condition: String, imports: Set[String])
-
-  private object RenderedCondition:
-    def combine(items: List[RenderedCondition], op: String): RenderedCondition =
-      if items.isEmpty then RenderedCondition("true", Set.empty)
-      else RenderedCondition(items.map(_.condition).mkString("(", s" $op ", ")"), items.flatMap(_.imports).toSet)
 
   private final case class RenderedTest(name: String, lines: List[String], imports: Set[String])

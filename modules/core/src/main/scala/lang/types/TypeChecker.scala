@@ -77,7 +77,7 @@ final class TypeChecker(
         val operator = operatorOf(op)
         val (List(a, b), tpe) = agree(List(left, right), scope, sides(operator)): @unchecked
         tpe match
-          case Kind.Known(t) if operator == FlowOperator.Eq || operator == FlowOperator.Ne =>
+          case Kind.Known(t) if operator.equality =>
             if t == FormosaType.Unit then report("'expect' can't compare calls that give no value", left.info.source)
           case Kind.Known(t) => operator.resultType(t).left.foreach(report(_, left.info.source))
           case _             => ()
@@ -339,7 +339,7 @@ final class TypeChecker(
         val (List(a, b), operand) = agree(List(left, right), scope, sides(op)): @unchecked
         val result = operand match
           case Kind.Known(tpe) =>
-            op.resultType(tpe) match
+            resultOf(op, tpe) match
               case Right(t) => Kind.Known(t)
               case Left(message) =>
                 val advice = tpe match
@@ -391,6 +391,15 @@ final class TypeChecker(
           case (arg, _) => tolerate(arg, scope)
         }
         give(Kind.Never)(Recur(checked))
+
+  private def resultOf(op: FlowOperator, operand: FormosaType): Either[String, FormosaType] =
+    if !op.equality then op.resultType(operand)
+    else if table.equatable(operand) then Right(Bool)
+    else
+      val reason = operand match
+        case Bytes | FormosaType.Unit => ""
+        case _                        => ", because it holds bytes"
+      Left(s"Operator '${op.token}' can't compare ${operand.render}$reason")
 
   private def holdsUnit(tpe: FormosaType): Boolean = tpe match
     case FormosaType.Unit  => true

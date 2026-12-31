@@ -258,3 +258,23 @@ class TypeCheckerSuite extends munit.FunSuite:
     )
     assertEquals(program.flows.map(f => f.name -> f.inferredEffects).toMap.apply("Main"), Set("log.write"))
     assertEquals(program.flows.map(_.name), List("one", "Main", "say"))
+
+  test("equality on structs, arrays and lists"):
+    accepts("  out = p == p", "bool")
+    accepts("  out = xs != [1]", "bool")
+    accepts("  out = [p] == [p] and list<Point>[p] == [p]", "bool")
+    accepts("  other: Named = {label: text, at: p}\n  out = other == {other with label: \"b\"}", "bool")
+    rejects("  out = p == xs", "Both sides of '==' must have the same type, found Point and list<int>", output = "bool")
+
+  test("equality needs values without bytes"):
+    val blob = "struct Blob\n  data: bytes\n\n"
+    def flow(input: String, body: String) = s"${blob}flow same($input) -> out: bool\n  out = $body"
+    assertEquals(
+      errors(flow("b: Blob", "b == b")),
+      List("Operator '==' can't compare Blob, because it holds bytes" -> Some(5))
+    )
+    assertEquals(
+      errors(flow("bs: list<Blob>", "bs != []")),
+      List("Operator '!=' can't compare list<Blob>, because it holds bytes" -> Some(5))
+    )
+    assertEquals(errors(flow("d: bytes", "d == d")), List("Operator '==' can't compare bytes" -> Some(5)))
